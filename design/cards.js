@@ -1,0 +1,116 @@
+const COURT_ART_MANIFEST = Object.freeze({
+  "H-J": "assets/cards/court/H-J-lahire.webp",
+  "D-K": "assets/cards/court/D-K-caesar.webp",
+  "S-J": "assets/cards/court/S-J.webp",
+  "S-Q": "assets/cards/court/S-Q.webp",
+  "S-K": "assets/cards/court/S-K.webp",
+  "H-Q": "assets/cards/court/H-Q.webp",
+  "H-K": "assets/cards/court/H-K.webp",
+  "D-J": "assets/cards/court/D-J.webp",
+  "D-Q": "assets/cards/court/D-Q.webp",
+  "C-J": "assets/cards/court/C-J.webp",
+  "C-Q": "assets/cards/court/C-Q.webp",
+  "C-K": "assets/cards/court/C-K.webp",
+  "JOKER-RED": "assets/cards/court/joker-red.webp",
+  "JOKER-BLACK": "assets/cards/court/joker-black.webp"
+});
+
+const PaperCards = (() => {
+  const symbols = { S: "♠", H: "♥", D: "♦", C: "♣" };
+  const values = "3 4 5 6 7 8 9 10 J Q K A 2".split(" ");
+  const pack = values.flatMap((rank, value) => Object.keys(symbols).map(suit =>
+    ({ id: `${suit}-${rank}`, rank, value, suit, red: suit === "H" || suit === "D" })
+  ));
+  for (const red of [false, true]) {
+    pack.push({ id: `JOKER-${red ? "RED" : "BLACK"}`, rank: "JOKER", suit: "star", red, value: red ? 14 : 13 });
+  }
+
+  const definitions = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  definitions.setAttribute("width", "0");
+  definitions.setAttribute("height", "0");
+  definitions.setAttribute("aria-hidden", "true");
+  definitions.innerHTML = `<defs>
+    <symbol id="H" viewBox="0 0 32 32"><path d="M16 30C13 25 1 18 1 10A8 8 0 0 1 16 6a8 8 0 0 1 15 4c0 8-12 15-15 20"/></symbol>
+    <symbol id="D" viewBox="0 0 32 32"><path d="M16 0 30 16 16 32 2 16Z"/></symbol>
+    <symbol id="S" viewBox="0 0 32 32"><path d="M16 0C13 5 1 12 1 19 1 26 10 30 14.7 22L11 31H21L17.3 22C22 30 31 26 31 19 31 12 19 5 16 0"/></symbol>
+    <symbol id="C" viewBox="0 0 32 32"><path d="M11 31 15 22C9 32 0 26 0 19a7 7 0 0 1 11-6C4-4 28-4 21 13a7 7 0 0 1 11 6c0 7-9 13-15 3l4 9Z"/></symbol>
+    <symbol id="star" viewBox="0 0 32 32"><path d="m16 0 4 10 10-5-5 11 7 7-11-1-5 10-5-10-11 1 7-7L2 5l10 5Z"/></symbol>
+    <pattern id="tiles" width="18" height="18" patternUnits="userSpaceOnUse">
+      <path fill="none" stroke="#294E8F" stroke-width="1" d="m0 0 18 18m0-18L0 18"/>
+      <path fill="#294E8F" d="m9 4 4 5-4 5-4-5Z"/>
+    </pattern>
+    <symbol id="back" viewBox="0 0 120 172">
+      <rect x="6" y="6" width="108" height="160" rx="3" fill="none" stroke="#294E8F" stroke-width="2"/>
+      <rect x="10" y="10" width="100" height="152" fill="url(#tiles)" stroke="#294E8F"/>
+      <path d="M60 44 94 86 60 128 26 86Z" fill="#FDFDFB" stroke="#294E8F" stroke-width="2"/>
+      <path fill="#294E8F" d="m60 50 5 25 15-9-8 15 17 5-17 5 8 15-15-9-5 25-5-25-15 9 8-15-17-5 17-5-8-15 15 9Z"/>
+      <path fill="#FDFDFB" d="m60 78 6 8-6 8-6-8Z"/>
+    </symbol>
+  </defs>`;
+  document.body.prepend(definitions);
+
+  function pip(suit, horizontal, vertical, size) {
+    const flip = vertical > 86 ? `transform="rotate(180 ${horizontal} ${vertical})"` : "";
+    return `<use href="#${suit}" x="${horizontal - size / 2}" y="${vertical - size / 2}" width="${size}" height="${size}" ${flip}/>`;
+  }
+
+  function spots({ rank, suit }) {
+    if (rank === "A") return pip(suit, 60, 86, 60);
+    const count = Number(rank);
+    const rows = count < 4 ? [] : count < 6 ? [47, 129] : count < 9 ? [44, 86, 128] : [40, 70, 102, 132];
+    const middle = { 2: [42, 130], 3: [42, 86, 130], 5: [86], 7: [62], 8: [62, 110], 9: [86], 10: [55, 117] };
+    return rows.map(row => pip(suit, 41, row, 20) + pip(suit, 79, row, 20)).join("") +
+      (middle[count] || []).map(row => pip(suit, 60, row, count < 4 ? 26 : 20)).join("");
+  }
+
+  function fallback({ rank, suit }) {
+    const hat = {
+      J: `<path fill="var(--blue)" d="M19 40Q14 6 50 11L68 35 32 30Z"/><path fill="var(--red)" d="M45 13Q78-20 77 30L63 12 49 19Z"/>
+        <path fill="var(--ink)" d="M75 99V15L80 4 84 15V99ZM67 73H91V78H67Z"/>`,
+      K: `<path fill="var(--red)" d="M21 28 14 2 31 14 43 0 53 14 70 3 62 29Z"/>
+        <path fill="var(--ink)" d="M69 105V25H74V105ZM74 29 87 16Q100 38 86 54L74 44Z"/>`,
+      Q: `<path fill="var(--mint)" d="M18 29 16 7 34 17 42 2 53 16 69 8 63 29Z"/><path d="M74 98V63" stroke="var(--blue)" stroke-width="3"/><use href="#H" x="65" y="49" width="20" height="20" fill="var(--red)"/>`,
+      JOKER: `<path fill="var(--red)" d="M2 34Q4-9 35 17L47 0 55 15Q92-3 88 33L71 16 61 36 25 35 15 15Z"/><path d="M9 68 21 91 34 78 49 95 66 73 81 82 62 60Z" fill="var(--mint)"/>`
+    };
+    return `<svg class="fallback" viewBox="0 0 92 113"><path fill="var(--blue)" d="M0 113 9 81 35 62 53 63 83 96 84 113Z"/>
+      <path fill="var(--ink)" d="M20 29 36 12 62 27 65 61 54 71 37 66 15 76 23 58 13 48Z"/>
+      <path fill="var(--paper)" d="M24 28 52 31 43 47 45 56 24 56 24 49 15 46Z"/>
+      <path d="M24 37H35L28 40Z"/>${hat[rank]}${pip(suit, 33, 94, 21)}</svg>`;
+  }
+
+  function create(card, preview = false) {
+    const element = document.createElement(preview ? "span" : "button");
+    element.className = preview ? "sample" : "card";
+    element.classList.toggle("red-card", card.red);
+    element.classList.toggle("clubs", card.suit === "C");
+    if (!preview) {
+      element.type = "button";
+      element.dataset.id = card.id;
+    }
+    const imagePath = COURT_ART_MANIFEST[card.id];
+    const joker = card.rank === "JOKER";
+    card.name = joker ? (card.red ? "大王" : "小王") : symbols[card.suit] + card.rank;
+    const corner = joker
+      ? `<text x="15" y="12" font-size="12">${[..."JOKER"].map(letter => `<tspan x="15" dy="12">${letter}</tspan>`).join("")}</text>${pip("star", 15, 83, 15)}`
+      : `<text x="15" y="28" font-size="${card.rank === "10" ? 21 : 29}">${card.rank}</text>${pip(card.suit, 15, 43, 21)}`;
+    element.setAttribute("aria-label", card.name);
+    element.innerHTML = `<span class="face"><svg viewBox="0 0 120 172">${corner}
+      <g transform="rotate(180 60 86)">${corner}</g>${imagePath ? "" : spots(card)}</svg>
+      ${imagePath ? `<span class="art">${fallback(card)}</span>` : ""}</span>`;
+    if (!preview) element.insertAdjacentHTML("beforeend",
+      `<span class="back"><svg viewBox="0 0 120 172"><use href="#back"/></svg></span>`);
+    if (imagePath) {
+      const frame = element.querySelector(".art");
+      const image = new Image();
+      image.alt = "";
+      image.draggable = false;
+      image.className = "court-art";
+      image.onerror = () => image.remove();
+      image.onload = () => frame.replaceChildren(image);
+      image.src = imagePath;
+    }
+    return element;
+  }
+
+  return { pack, create, preview: card => create(card, true) };
+})();

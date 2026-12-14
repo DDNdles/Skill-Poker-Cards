@@ -1,0 +1,145 @@
+import { z } from "zod";
+import { STANDARD_DECK } from "./cards.js";
+import type { CharacterId, PlayableCharacterId, ReactionMode, SeatIndex } from "./types.js";
+
+const VALID_CARD_IDS = new Set<string>(STANDARD_DECK.map((card) => card.id));
+
+export const SeatIndexSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+
+export const PlayableCharacterIdSchema = z.enum(["lahire", "caesar"]);
+
+export const CharacterIdSchema = z.enum([
+  "lahire",
+  "caesar",
+  "s_k_david",
+  "h_k_charles",
+  "c_k_alexandre",
+  "s_q_pallas",
+  "h_q_judith",
+  "d_q_rachel",
+  "c_q_argine",
+  "s_j_ogier",
+  "d_j_hector",
+  "c_j_lancelot",
+  "joker_red",
+  "joker_black",
+]);
+
+export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
+
+export const BidValueSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+export const CardIdSchema = z.string().refine((value) => VALID_CARD_IDS.has(value), {
+  message: "Invalid card ID",
+});
+
+export const GameCommandSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("select_character"),
+    seat: SeatIndexSchema,
+    characterId: CharacterIdSchema,
+  }),
+  z.object({
+    type: z.literal("start_round"),
+    seed: z.number().int().optional(),
+    startingBidder: SeatIndexSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("place_bid"),
+    seat: SeatIndexSchema,
+    bid: BidValueSchema,
+  }),
+  z.object({
+    type: z.literal("confirm_landlord"),
+    seat: SeatIndexSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("play_cards"),
+    seat: SeatIndexSchema,
+    cardIds: z.array(CardIdSchema).min(1).max(20),
+  }),
+  z.object({
+    type: z.literal("pass"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
+    type: z.literal("caesar_cut"),
+    seat: SeatIndexSchema,
+    removeCardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
+  z.object({
+    type: z.literal("reaction_pass"),
+    seat: SeatIndexSchema,
+    hesitated: z.boolean().optional(),
+    timedOut: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("set_reaction_mode"),
+    seat: SeatIndexSchema,
+    mode: ReactionModeSchema,
+  }),
+  z.object({
+    type: z.literal("rematch"),
+    seed: z.number().int().optional(),
+  }),
+]);
+
+/**
+ * Network client-to-server message schemas.
+ * The server binds `seat` authoritatively from client session identity rather than trusting client input.
+ */
+export const ClientMessageSchemas = {
+  select_character: z.object({
+    characterId: PlayableCharacterIdSchema,
+  }),
+  set_ready: z.object({
+    ready: z.boolean(),
+  }),
+  fill_ai_and_start: z.object({}).optional().default({}),
+  place_bid: z.object({
+    bid: BidValueSchema,
+  }),
+  confirm_landlord: z.object({}).optional().default({}),
+  play_cards: z.object({
+    cardIds: z.array(CardIdSchema).min(1).max(20),
+  }),
+  pass: z.object({}).optional().default({}),
+  caesar_cut: z.object({
+    removeCardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
+  reaction_pass: z.object({}).optional().default({}),
+  set_reaction_mode: z.object({
+    mode: ReactionModeSchema,
+  }),
+  rematch: z.object({}).optional().default({}),
+} as const;
+
+export type ClientMessageType = keyof typeof ClientMessageSchemas;
+
+export type ClientMessagePayload<T extends ClientMessageType> = z.infer<(typeof ClientMessageSchemas)[T]>;
+
+export const ClientActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("select_character"), characterId: PlayableCharacterIdSchema }),
+  z.object({ type: z.literal("set_ready"), ready: z.boolean() }),
+  z.object({ type: z.literal("fill_ai_and_start") }),
+  z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
+  z.object({ type: z.literal("confirm_landlord") }),
+  z.object({ type: z.literal("play_cards"), cardIds: z.array(CardIdSchema).min(1).max(20) }),
+  z.object({ type: z.literal("pass") }),
+  z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
+  z.object({ type: z.literal("reaction_pass") }),
+  z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
+  z.object({ type: z.literal("rematch") }),
+]);
+
+export type ClientAction = z.infer<typeof ClientActionSchema>;
+
+export const RoomCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{6}$/, "房间号必须为 6 位数字");
+
+export type ParsedSeatIndex = SeatIndex;
+export type ParsedCharacterId = CharacterId;
+export type ParsedPlayableCharacterId = PlayableCharacterId;
+export type ParsedReactionMode = ReactionMode;

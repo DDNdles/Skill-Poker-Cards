@@ -1,0 +1,327 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600">
+  <title>大王 红王 · Le Vagabond</title>
+  <view id="bust" viewBox="28 0 354 308"/>
+  <defs>
+    <filter id="layer" x="-40%" y="-40%" width="190%" height="200%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="2" dy="4" stdDeviation="2.2" flood-color="#1B1C1E" flood-opacity=".38"/>
+    </filter>
+    <filter id="fold" x="-45%" y="-45%" width="200%" height="210%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="1" dy="2" stdDeviation="1" flood-color="#1B1C1E" flood-opacity=".42"/>
+    </filter>
+    <style>
+      .blue{fill:#294E8F}.red{fill:#E14E3B}.mint{fill:#A4C9B8}.ink{fill:#1B1C1E}.paper{fill:#FDFDFB}
+      .layer{filter:url(#layer)}.fold{filter:url(#fold)}.shade{fill:#1B1C1E;opacity:.24}
+      .rim{fill:none;stroke:#FDFDFB;stroke-width:1.6;stroke-opacity:.7}
+    </style>
+  </defs>
+  <g class="layer">
+    <path class="red" d="M149 176 87 203 119 272 50 358 92 348 76 407 172 326Z"/>
+    <path class="blue" d="M144 201 84 357 147 314Z"/>
+    <g transform="translate(76 407) rotate(0) scale(0.79)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="blue" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+  </g>
+  <g class="layer">
+    <path class="paper" d="M139 317 210 358 149 542 105 510ZM205 343 246 324 288 426 237 534 197 519 234 430Z"/>
+    <path class="red" d="M124 417 175 435 169 454 119 437ZM116 458 165 474 159 492 112 477ZM227 356 249 337 288 426 237 534 214 529 259 424Z"/>
+    <path class="red" d="M239 437l9 12-9 12-9-12Z"/>
+    <path class="red" d="M230 463l9 12-9 12-9-12Z"/>
+    <path class="red" d="M221 489l9 12-9 12-9-12Z"/>
+    <path class="red layer" d="M107 484 167 508 140 548 147 569 123 579 111 572Q38 580 46 534Q62 552 92 538Z"/>
+    <path class="ink fold" d="M192 489 257 502 225 535Q249 564 288 544Q292 575 213 573L173 533Z"/>
+    <path class="blue fold" d="M101 484 170 502 164 522 137 510 121 525 115 503 93 504Z"/>
+    <path class="red fold" d="M191 485 259 494 246 517 226 505 208 517 198 498 182 505Z"/>
+    <g transform="translate(47 529) rotate(0) scale(1)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="mint" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+    <g transform="translate(288 540) rotate(0) scale(1)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="red" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+  </g>
+  <g class="layer">
+    <path class="paper" d="M128 196 256 181 245 299 278 370 213 391 186 367 150 384 102 344 146 288Z"/>
+    <path class="red fold" d="M131 203 179 195 202 295 185 367 150 384 102 344 146 288ZM189 212 257 195 244 299 221 313Z"/>
+    <path class="blue" d="M127 328 183 312 153 375ZM231 306 268 366 215 381Z"/>
+    <path class="ink layer" d="M138 278 247 292 253 315 135 302Z"/>
+    <g transform="translate(199 299) rotate(0) scale(1.03)">
+      <g class="layer">
+        <path class="mint" d="M0-25Q3-3 20 0Q3 3 0 25Q-3 3-20 0Q-3-3 0-25Z"/>
+      </g>
+      <g class="fold">
+        <g transform="translate(0 0) rotate(0) scale(0.77)">
+          <path class="red" d="M0-25Q3-3 20 0Q3 3 0 25Q-3 3-20 0Q-3-3 0-25Z"/>
+        </g>
+      </g>
+      <path class="rim" d="M-7-10l-4 6"/>
+    </g>
+    <circle class="paper fold" cx="185" cy="254" r="9"/>
+    <circle class="blue fold" cx="197" cy="276" r="7"/>
+    <g transform="translate(151 387) rotate(0) scale(1)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="mint" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+    <g transform="translate(216 391) rotate(0) scale(1)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="mint" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+  </g>
+  <g class="layer">
+    <path class="red" d="M127 186Q67 182 64 256L121 323 154 294 118 254 152 227Z"/>
+    <path class="paper layer" d="M79 218 119 251 140 224 95 193ZM64 254 99 261 112 297 86 281Z"/>
+    <path class="blue fold" d="M100 301 139 269 154 291 109 332Z"/>
+    <path class="paper" d="M128 291l7.5 10-7.5 10-7.5-10Z"/>
+  </g>
+  <g class="layer">
+    <path class="paper" d="M120 308 139 295 155 309 159 331 143 345 126 338Z"/>
+    <path class="paper fold" d="M131 310 154 303 170 315Q176 322 168 322L154 315 145 321Z"/>
+    <g transform="translate(130 319) rotate(0) scale(1)">
+      <path class="paper fold" d="M-4-6 4-5 6 9 10 13Q10 18 5 17L0 12Z"/>
+    </g>
+    <g transform="translate(136.8 320) rotate(0) scale(1)">
+      <path class="paper fold" d="M-4-6 4-5 6 8 10 12Q10 17 5 16L0 12Z"/>
+    </g>
+    <g transform="translate(143.6 321) rotate(0) scale(1)">
+      <path class="paper fold" d="M-4-6 4-5 6 7 10 11Q10 16 5 15L0 12Z"/>
+    </g>
+    <g transform="translate(150.4 322) rotate(0) scale(1)">
+      <path class="paper fold" d="M-4-6 4-5 6 6 10 10Q10 15 5 14L0 12Z"/>
+    </g>
+  </g>
+  <g class="layer">
+    <path class="red" d="M237 198Q270 178 299 237L324 207 343 237 308 293 281 290 245 247Z"/>
+    <path class="paper fold" d="M257 198 275 210 264 259 252 246ZM280 232 293 237 288 287 275 281Z"/>
+    <path class="blue layer" d="M297 216 320 193 352 230 331 268Z"/>
+    <path class="mint" d="M323 217l9 12-9 12-9-12Z"/>
+  </g>
+  <path class="paper fold" d="M182 149H218L221 190 200 212 176 188Z"/>
+  <path class="mint" d="M182 157 218 162 218 175 186 183Z"/>
+  <g class="layer">
+    <g transform="translate(200 158) rotate(-70) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(-56) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(-42) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(-28) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(-14) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(0) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(14) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(28) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(42) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(56) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 158) rotate(70) scale(1)">
+      <path class="red fold" d="M-6 12-21 61-3 87 21 68 6 12Z"/>
+      <path class="shade" d="M0 22-3 87 20 68Z"/>
+      <path class="paper" d="M0 59l5.25 7-5.25 7-5.25-7Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(-68) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(-51) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(-34) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(-17) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(0) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(17) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(34) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(51) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+    <g transform="translate(200 156) rotate(68) scale(1)">
+      <path class="paper fold" d="M0 13-15 49 0 66 15 48Z"/>
+      <path class="mint" d="M0 35V65L11 49Z"/>
+    </g>
+  </g>
+  <g transform="translate(196 231) rotate(0) scale(0.76)">
+    <g class="layer">
+      <path class="blue" d="M0-25Q3-3 20 0Q3 3 0 25Q-3 3-20 0Q-3-3 0-25Z"/>
+    </g>
+    <g class="fold">
+      <g transform="translate(0 0) rotate(0) scale(0.77)">
+        <path class="paper" d="M0-25Q3-3 20 0Q3 3 0 25Q-3 3-20 0Q-3-3 0-25Z"/>
+      </g>
+    </g>
+    <path class="rim" d="M-7-10l-4 6"/>
+  </g>
+  <g transform="rotate(7 200 132)">
+    <g class="layer">
+      <path class="ink" d="M142 105Q122 134 150 138Q133 157 167 162L188 138 238 108 225 85Z"/>
+    </g>
+    <g class="layer">
+      <path class="paper" d="M163 111Q177 78 213 88L237 106 237 136 232 154 217 172 206 173Q192 168 176 149Q158 150 160 132L166 129Z"/>
+      <path class="mint" d="M166 136Q172 132 173 143L168 139 167 143ZM178 146 196 164 207 172 195 168 181 155ZM210 128 214 137 221 144 211 146 216 143Z"/>
+      <path class="ink" d="M181 124Q191 110 204 119L203 122Q191 116 181 124M219 125Q231 111 237 123L229 121 220 128Z"/>
+      <g transform="translate(194 133) rotate(2) scale(1)">
+        <path class="ink" d="M-12-1Q-1-11 12-1 3 9-8 3Z"/>
+        <path class="paper" d="M-9 0Q0-6 10-1Q1 6-9 0Z"/>
+        <circle class="ink" cx="3" cy="-0.4" r="3.8"/>
+        <circle class="paper" cx="4" cy="-2" r="1.05"/>
+      </g>
+      <g transform="translate(227 131) rotate(-9) scale(0.79)">
+        <path class="ink" d="M-12-1Q-1-11 12-1 3 9-8 3Z"/>
+        <path class="paper" d="M-9 0Q0-6 10-1Q1 6-9 0Z"/>
+        <circle class="ink" cx="3" cy="-0.4" r="3.8"/>
+        <circle class="paper" cx="4" cy="-2" r="1.05"/>
+      </g>
+      <path class="ink" d="M198 150Q211 158 228 148Q214 167 198 150Z"/>
+    </g>
+    <path class="ink fold" d="M145 100 171 134 189 108Q203 123 218 105L234 114 234 91Z"/>
+    <g class="layer">
+      <path class="blue" d="M156 92Q137 11 195 26L241 35Q188 48 203 86Z"/>
+      <g transform="translate(236 36) rotate(0) scale(1)">
+        <g class="layer">
+          <circle class="ink" cx="0" cy="9" r="5"/>
+          <path class="red" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+          <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+          <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+        </g>
+      </g>
+      <path class="red layer" d="M205 86Q258 10 293 127Q257 87 229 108Z"/>
+      <path class="paper" d="M228 62Q255 53 271 81L255 75 249 94 237 75Z"/>
+      <g transform="translate(293 126) rotate(0) scale(1)">
+        <g class="layer">
+          <circle class="ink" cx="0" cy="9" r="5"/>
+          <path class="mint" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+          <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+          <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+        </g>
+      </g>
+      <path class="red layer" d="M213 98Q161-12 76 119Q132 74 159 116Z"/>
+      <path class="paper" d="M102 86 143 65 138 87 157 83 149 106 129 92Z"/>
+      <g transform="translate(77 118) rotate(0) scale(1)">
+        <g class="layer">
+          <circle class="ink" cx="0" cy="9" r="5"/>
+          <path class="mint" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+          <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+          <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+        </g>
+      </g>
+      <path class="red fold" d="M145 84Q191 70 247 81L249 104Q199 92 150 114Z"/>
+      <path class="paper" d="M160 88l6.75 9-6.75 9-6.75-9Z"/>
+      <path class="paper" d="M179 86l6.75 9-6.75 9-6.75-9Z"/>
+      <path class="paper" d="M198 84l6.75 9-6.75 9-6.75-9Z"/>
+      <path class="paper" d="M217 86l6.75 9-6.75 9-6.75-9Z"/>
+      <path class="paper" d="M236 88l6.75 9-6.75 9-6.75-9Z"/>
+    </g>
+  </g>
+  <g class="layer">
+    <path class="ink" d="M329 136H339L348 441 337 449Z"/>
+    <path class="paper" d="M332 143H336L346 435 342 436Z"/>
+    <path class="red fold" d="M318 136 351 136 343 157H327Z"/>
+    <g transform="translate(335 111) rotate(0) scale(2.28)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="red" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+    <g transform="translate(343 448) rotate(0) scale(0.84)">
+      <g class="layer">
+        <circle class="ink" cx="0" cy="9" r="5"/>
+        <path class="red" d="M-14 7Q-9 4-10-1Q-9-14 0-13Q11-13 10-1Q10 5 14 7Z"/>
+        <path class="shade" d="M4-11Q5 3 0 7H13Q8 2 9-4Z"/>
+        <path class="rim" d="M-6-3Q-6-8-1-9M-10 4H9"/>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(335 207) rotate(0) scale(1)">
+    <g class="layer" transform="scale(1 1)">
+      <path class="paper" d="M-24-12-7-19 9-13 10 10 1 16-20 12Z"/>
+      <g transform="translate(-2 -9) rotate(0) scale(1)">
+        <g transform="translate(0 0) rotate(0) scale(1)">
+          <path class="paper fold" d="M-9-4H11Q17-1 11 3H-8L-13 1Z"/>
+        </g>
+        <g transform="translate(1.6 7) rotate(0) scale(1)">
+          <path class="paper fold" d="M-9-4H9Q15-1 9 3H-8L-13 1Z"/>
+        </g>
+        <g transform="translate(3.2 14) rotate(0) scale(1)">
+          <path class="paper fold" d="M-9-4H7Q13-1 7 3H-8L-13 1Z"/>
+        </g>
+        <g transform="translate(4.800000000000001 21) rotate(0) scale(1)">
+          <path class="paper fold" d="M-9-4H5Q11-1 5 3H-8L-13 1Z"/>
+        </g>
+      </g>
+      <path class="paper fold" d="M-20-5-15-17-1-23 11-19Q15-15 9-13L1-15-9-7Z"/>
+    </g>
+  </g>
+</svg>

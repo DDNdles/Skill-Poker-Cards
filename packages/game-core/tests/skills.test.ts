@@ -1,0 +1,414 @@
+import { describe, expect, it } from "vitest";
+import {
+  analyzeCombo,
+  createGameState,
+  dispatch,
+  getCardById,
+  previewCaesarCut,
+  verifyDeckConservation,
+} from "../src/index.js";
+import type { Card, GameState, SeatIndex } from "../src/index.js";
+
+function cards(...ids: string[]): Card[] {
+  return ids.map((id) => {
+    const c = getCardById(id);
+    if (!c) throw new Error(`Unknown card id: ${id}`);
+    return c;
+  });
+}
+
+/**
+ * Helper to create a clean turn_play state with controlled hands while keeping all 54 cards conserved.
+ */
+function setupControlledPlayState(opts: {
+  landlordSeat: SeatIndex;
+  characters: [GameState["seats"][0]["characterId"], GameState["seats"][1]["characterId"], GameState["seats"][2]["characterId"]];
+  hands: [string[], string[], string[]];
+  currentSeat?: SeatIndex;
+  bid?: 1 | 2 | 3;
+}): GameState {
+  const base = createGameState({
+    seed: 42,
+    seats: [
+      { characterId: opts.characters[0], isAI: false },
+      { characterId: opts.characters[1], isAI: true },
+      { characterId: opts.characters[2], isAI: true },
+    ],
+  });
+  let r = dispatch(base, { type: "start_round", seed: 42, startingBidder: opts.landlordSeat });
+  expect(r.ok).toBe(true);
+  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 3 });
+  expect(r.ok).toBe(true);
+  r = dispatch(r.state, { type: "confirm_landlord" });
+  expect(r.ok).toBe(true);
+
+  const state = r.state;
+  const used = new Set<string>([...opts.hands[0], ...opts.hands[1], ...opts.hands[2]]);
+  const allCards = [...state.seats[0].hand, ...state.seats[1].hand, ...state.seats[2].hand];
+  const rest = allCards.filter((c) => !used.has(c.id));
+
+  state.seats[0].hand = cards(...opts.hands[0]);
+  state.seats[1].hand = cards(...opts.hands[1]);
+  state.seats[2].hand = cards(...opts.hands[2]);
+  state.bottomCards = [];
+  state.tableCards = [];
+  state.tableCombo = null;
+  state.discardPile = rest;
+  state.currentSeat = opts.currentSeat ?? opts.landlordSeat;
+  state.highestBid = opts.bid ?? 3;
+  state.multiplier = opts.bid ?? 3;
+
+  expect(verifyDeckConservation(state)).toEqual({ ok: true });
+  return state;
+}
+
+describe("Bidding & redeal rules", () => {
+  it("redeals up to 2 times when all 3 pass and forces 1-point landlord on the 3rd deal", () => {
+    let state = createGameState({ seed: 100 });
+    let res = dispatch(state, { type: "start_round", seed: 100, startingBidder: 0 });
+    expect(res.ok).toBe(true);
+    state = res.state;
+
+    // Deal 0: all 3 pass -> redealCount becomes 1
+    for (const s of [0, 1, 2] as const) {
+      res = dispatch(state, { type: "place_bid", seat: s, bid: 0 });
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(state.phase).toBe("bidding");
+    expect(state.redealCount).toBe(1);
+
+    // Deal 1: all 3 pass -> redealCount becomes 2
+    for (const s of [0, 1, 2] as const) {
+      res = dispatch(state, { type: "place_bid", seat: s, bid: 0 });
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(state.phase).toBe("bidding");
+    expect(state.redealCount).toBe(2);
+
+    // Deal 2 (3rd deal): all 3 pass -> startingBidder (0) forced as landlord with bid 1
+    for (const s of [0, 1, 2] as const) {
+      res = dispatch(state, { type: "place_bid", seat: s, bid: 0 });
+      expect(res.ok).toBe(true);
+      state = res.state;
+    }
+    expect(state.phase).toBe("landlord_reveal");
+    expect(state.landlordSeat).toBe(0);
+    expect(state.highestBid).toBe(1);
+    expect(res.events.some((e) => e.type === "LANDLORD_DECIDED" && e.forced)).toBe(true);
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+  });
+});
+
+describe("La Hire (♥J) double-receive skill rules", () => {
+  it("awakens at 10 cards as landlord and enforces progressive 2-step double-receive & anti-deadlock check", () => {
+    const state0 = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["lahire", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        // Landlord La Hire: 10-card straight (3..Q) + single 5 + single A
+        ["S-3", "S-4", "S-5", "S-6", "S-7", "S-8", "S-9", "S-10", "S-J", "S-Q", "H-5", "H-A"],
+        // Next seat (seat 1): holds 6, 8, K (can do 6 -> 8, cannot do K -> nothing!)
+        ["D-6", "D-8", "D-K"],
+        // Seat 2
+        ["C-A", "C-2"],
+      ],
+    });
+    expect(state0.seats[0].skillState).toEqual({
+      kind: "lahire",
+      progress: 0,
+      threshold: 10,
+      awakened: false,
+    });
+
+    // Play 10-card straight -> awakens immediately (10/10) and activates doubleReceive on seat 1!
+    let r = dispatch(state0, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "S-4", "S-5", "S-6", "S-7", "S-8", "S-9", "S-10", "S-J", "S-Q"],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "LA_HIRE_AWAKENED")).toBe(true);
+    expect(r.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
+
+    // Seat 1 passes -> clears doubleReceive
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.state.doubleReceive).toBeNull();
+    // Seat 2 passes -> trick clears, back to seat 0
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.state.currentSeat).toBe(0);
+
+    // Awakened La Hire leads single H-5 -> seat 1 gets doubleReceive!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-5"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
+
+    // Anti-deadlock check: seat 1 tries to play D-K as 1st hand (leaves D-6, D-8 -> neither beats K!) -> REJECTED!
+    const badFirst = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-K"] });
+    expect(badFirst.ok).toBe(false);
+    expect(badFirst.error?.code).toBe("DOUBLE_RECEIVE_NO_FOLLOWUP");
+
+    // Seat 1 plays D-6 (1st hand) -> accepted, still seat 1's turn for 2nd hand!
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-6"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.doubleReceive).toMatchObject({ targetSeat: 1, completed: 1 });
+
+    // Seat 1 cannot pass on 2nd hand when follow-up exists
+    const illegalPass = dispatch(r.state, { type: "pass", seat: 1 });
+    expect(illegalPass.ok).toBe(false);
+    expect(illegalPass.error?.code).toBe("DOUBLE_RECEIVE_MUST_CONTINUE");
+
+    // Seat 1 plays D-8 (beats own D-6!) -> completes doubleReceive and advances turn to seat 2
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-8"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.doubleReceive).toBeNull();
+    expect(r.state.currentSeat).toBe(2);
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+  });
+
+  it("counts teammate farmer plays toward 13-card threshold, allows bomb break and 1st-hand win", () => {
+    // Farmer La Hire at seat 1, teammate farmer at seat 2, landlord at seat 0
+    const state = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["h_q_judith", "lahire", "c_j_lancelot"],
+      hands: [
+        ["S-3", "S-4", "S-5", "S-6", "S-7", "S-8", "S-9", "S-2"],
+        ["H-4", "H-5", "H-6", "H-7", "H-8", "H-9", "H-10", "D-3"],
+        ["C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "C-J", "S-K", "H-K", "D-K", "C-K"],
+      ],
+    });
+    expect(state.seats[1].skillState).toMatchObject({ threshold: 13, progress: 0, awakened: false });
+
+    // Landlord plays 7-card straight 3..9
+    let r = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "S-4", "S-5", "S-6", "S-7", "S-8", "S-9"],
+    });
+    // Seat 1 (La Hire) beats with 7-card straight 4..10 -> progress = 7/13
+    r = dispatch(r.state, {
+      type: "play_cards",
+      seat: 1,
+      cardIds: ["H-4", "H-5", "H-6", "H-7", "H-8", "H-9", "H-10"],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.state.seats[1].skillState).toMatchObject({ progress: 7, awakened: false });
+
+    // Seat 2 (teammate farmer) beats with 7-card straight 5..J -> farmer total = 7+7 = 14 >= 13 -> La Hire awakens!
+    r = dispatch(r.state, {
+      type: "play_cards",
+      seat: 2,
+      cardIds: ["C-5", "C-6", "C-7", "C-8", "C-9", "C-10", "C-J"],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "LA_HIRE_AWAKENED" && e.seat === 1)).toBe(true);
+    expect(r.state.seats[1].skillState).toMatchObject({ progress: 14, awakened: true });
+    // Teammate's play does NOT trigger doubleReceive (only La Hire's own plays do)
+    expect(r.state.doubleReceive).toBeNull();
+
+    // Test Bomb breaking double-receive in 1 hand
+    const bombState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["lahire", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        ["S-3", "H-3"],
+        ["S-8", "H-8", "D-8", "C-8", "S-4"],
+        ["S-2", "H-2"],
+      ],
+    });
+    if (bombState.seats[0].skillState.kind === "lahire") {
+      bombState.seats[0].skillState.progress = 10;
+      bombState.seats[0].skillState.awakened = true;
+    }
+    r = dispatch(bombState, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
+    expect(r.state.doubleReceive).toMatchObject({ targetSeat: 1, completed: 0 });
+    // Seat 1 drops bomb 8888 -> breaks doubleReceive immediately and advances to seat 2!
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-8", "H-8", "D-8", "C-8"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.doubleReceive).toBeNull();
+    expect(r.state.currentSeat).toBe(2);
+    expect(r.events.some((e) => e.type === "DOUBLE_RECEIVE_UPDATED" && e.status === "broken_by_bomb")).toBe(true);
+
+    // Test 1st-hand endgame win protection (seat 1 has only 1 card left and beats La Hire -> immediate win!)
+    const winState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["lahire", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        ["S-3", "H-3"],
+        ["S-A"],
+        ["S-2", "H-2"],
+      ],
+    });
+    if (winState.seats[0].skillState.kind === "lahire") {
+      winState.seats[0].skillState.progress = 10;
+      winState.seats[0].skillState.awakened = true;
+    }
+    r = dispatch(winState, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-A"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("round_end");
+    expect(r.state.settlement?.winnerSeat).toBe(1);
+  });
+});
+
+describe("Caesar (♦K) Divide & Conquer response window rules", () => {
+  it("validates previewCaesarCut accurately and blocks illegal remaining combos", () => {
+    const bombA = cards("S-A", "H-A", "D-A", "C-A");
+    const cut3 = previewCaesarCut(bombA, ["S-A", "H-A", "D-A"], 3);
+    expect(cut3.legal).toBe(true);
+    expect(cut3.remainingCombo).toEqual(analyzeCombo(cards("C-A")));
+
+    // Leaving 0 cards is forbidden
+    const cutAll = previewCaesarCut(bombA, ["S-A", "H-A", "D-A", "C-A"], 4);
+    expect(cutAll.legal).toBe(false);
+
+    // Cutting middle card from 6-card straight 345678 leaves 34578 -> illegal combo!
+    const straight6 = cards("S-3", "S-4", "S-5", "S-6", "S-7", "S-8");
+    const badCut = previewCaesarCut(straight6, ["S-6"], 3);
+    expect(badCut.legal).toBe(false);
+    expect(badCut.reason).toBe("INVALID_REMAINING_COMBO");
+
+    // Cutting edge card S-8 from 6-card straight leaves valid 5-card straight 34567!
+    const goodCut = previewCaesarCut(straight6, ["S-8"], 3);
+    expect(goodCut.legal).toBe(true);
+    expect(goodCut.remainingCombo?.kind).toBe("straight");
+    expect(goodCut.remainingCombo?.length).toBe(5);
+  });
+
+  it("applies 4-condition silent gating, cuts bomb, deducts 2 charges / 4 quota, and handles timeout", () => {
+    const state = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["h_q_judith", "caesar", "c_j_lancelot"],
+      hands: [
+        ["S-3", "S-4", "S-5", "S-6", "S-7", "S-K", "H-K", "D-K", "C-K", "S-9", "H-9", "D-2"],
+        ["H-3", "H-4", "H-5", "H-6", "H-A"],
+        ["C-3", "C-4", "C-5", "C-2"],
+      ],
+    });
+
+    // Condition 2: single card -> 100% silent bypass
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("turn_play");
+    expect(r.state.pendingResolve).toBeNull();
+
+    // Seat 1 & 2 pass back to seat 0
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+
+    // Condition 2b: 5-card straight has NO legal 1..3 card cut -> 100% silent bypass!
+    // (Rebuild straight with S-4..S-8? Use S-4,S-5,S-6,S-7 + already played S-3 -> use fresh state for 5-straight)
+    const straightState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["h_q_judith", "caesar", "c_j_lancelot"],
+      hands: [
+        ["S-3", "S-4", "S-5", "S-6", "S-7", "D-2"],
+        ["H-3", "H-4", "H-A"],
+        ["C-3", "C-4", "C-2"],
+      ],
+    });
+    const straightRes = dispatch(straightState, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "S-4", "S-5", "S-6", "S-7"],
+    });
+    expect(straightRes.ok).toBe(true);
+    expect(straightRes.state.phase).toBe("turn_play");
+    expect(straightRes.state.pendingResolve).toBeNull();
+
+    // Condition 3: OFF mode -> 100% silent bypass even on bomb!
+    let offState = dispatch(r.state, { type: "set_reaction_mode", seat: 1, mode: "OFF" }).state;
+    const offBomb = dispatch(offState, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-K", "H-K", "D-K", "C-K"],
+    });
+    expect(offBomb.ok).toBe(true);
+    expect(offBomb.state.phase).toBe("turn_play");
+    expect(offBomb.state.pendingResolve).toBeNull();
+
+    // Normal AUTO mode: bomb K opens pending_resolve for Caesar (seat 1)
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-K", "H-K", "D-K", "C-K"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("pending_resolve");
+    expect(r.state.pendingResolve?.responderSeat).toBe(1);
+    expect(r.state.pendingResolve?.maxRemovable).toBe(3);
+
+    // Timeout defaults 100% to reaction_pass without spending resources
+    const timedOut = dispatch(r.state, { type: "reaction_pass", seat: 1, timedOut: true });
+    expect(timedOut.ok).toBe(true);
+    expect(timedOut.state.phase).toBe("turn_play");
+    expect(timedOut.state.seats[1].skillState).toMatchObject({ charges: 2, quota: 4 });
+    expect(timedOut.events.some((e) => e.type === "RESPONSE_WINDOW_CLOSED" && e.reason === "timeout")).toBe(true);
+
+    // Cut 3 Ks from bomb -> remaining table combo becomes single K, resources become 1 charge / 1 quota
+    r = dispatch(r.state, { type: "caesar_cut", seat: 1, removeCardIds: ["S-K", "H-K", "D-K"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("turn_play");
+    expect(r.state.tableCards.map((c) => c.id)).toEqual(["C-K"]);
+    expect(r.state.tableCombo?.kind).toBe("single");
+    expect(r.state.tableCombo?.mainRank).toBe(13);
+    expect(r.state.seats[1].skillState).toMatchObject({ charges: 1, quota: 1 });
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    // Seat 1 can now beat the single K with single H-A!
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["H-A"] });
+    expect(r.ok).toBe(true);
+
+    // Condition 4: Endgame anti-resurrection protection (playing last pair wins immediately, NO response window!)
+    const endState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["h_q_judith", "caesar", "c_j_lancelot"],
+      hands: [
+        ["S-9", "H-9"],
+        ["H-A", "H-2"],
+        ["C-3", "C-4"],
+      ],
+    });
+    const endRes = dispatch(endState, { type: "play_cards", seat: 0, cardIds: ["S-9", "H-9"] });
+    expect(endRes.ok).toBe(true);
+    expect(endRes.state.phase).toBe("round_end");
+    expect(endRes.state.pendingResolve).toBeNull();
+    expect(endRes.events.some((e) => e.type === "RESPONSE_WINDOW_OPENED")).toBe(false);
+    expect(verifyDeckConservation(endRes.state)).toEqual({ ok: true });
+  });
+});
+
+describe("Multiplier & Spring settlement formula", () => {
+  it("computes bid * 2^(bomb+rocket) * springFactor accurately with optional cap", () => {
+    const state = setupControlledPlayState({
+      landlordSeat: 0,
+      bid: 3,
+      characters: ["h_q_judith", "c_j_lancelot", "s_q_pallas"],
+      hands: [
+        // Landlord plays bomb then rocket without farmers ever playing -> Spring!
+        ["S-8", "H-8", "D-8", "C-8", "JOKER-BLACK", "JOKER-RED"],
+        ["S-3", "H-3"],
+        ["S-4", "H-4"],
+      ],
+    });
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-8", "H-8", "D-8", "C-8"] });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["JOKER-BLACK", "JOKER-RED"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("round_end");
+    // bid(3) * 2^(1 bomb + 1 rocket) * spring(2) = 3 * 4 * 2 = 24
+    expect(r.state.settlement).toMatchObject({
+      winnerSide: "landlord",
+      bid: 3,
+      bombCount: 1,
+      rocketCount: 1,
+      spring: true,
+      antiSpring: false,
+      springFactor: 2,
+      multiplier: 24,
+      deltas: [48, -24, -24],
+    });
+  });
+});

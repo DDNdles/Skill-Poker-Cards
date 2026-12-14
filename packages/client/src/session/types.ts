@@ -1,0 +1,63 @@
+import type {
+  ClientAction,
+  GameEvent,
+  PlayableCharacterId,
+  PlayerViewState,
+  SeatIndex,
+} from "@skill-poker/game-core";
+
+export interface SessionTimerInfo {
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "pending_resolve";
+  readonly seat: SeatIndex;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly bufferMs: number;
+}
+
+export interface SessionReactionBudget {
+  readonly turnRemainingMs: number;
+  readonly matchRemainingMs: number;
+  readonly matchMuted: boolean;
+}
+
+export interface SessionRoomInfo {
+  readonly mode: "local" | "online";
+  readonly roomCode?: string;
+  readonly roomId?: string;
+  readonly hostSeat: SeatIndex;
+  readonly mySeat: SeatIndex;
+  readonly connected: boolean;
+  readonly waitingForPlayers: boolean;
+  readonly humanCount: number;
+  readonly timer: SessionTimerInfo | null;
+  readonly reactionBudget?: SessionReactionBudget;
+}
+
+export interface SessionConnectOptions {
+  readonly action?: "create" | "join" | "quick" | "reconnect";
+  readonly roomCode?: string;
+  readonly characterId?: PlayableCharacterId;
+  readonly playerName?: string;
+  readonly seed?: number;
+}
+
+export interface SessionDispatchOutcome {
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly error?: string;
+}
+
+export interface SessionListener {
+  onSnapshot(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void;
+  onEvents(events: readonly GameEvent[]): void;
+  onError?(code: string, message: string): void;
+  onDisconnected?(reason?: string): void;
+}
+
+export interface GameSessionAdapter {
+  readonly mode: "local" | "online";
+  connect(options?: SessionConnectOptions): Promise<void>;
+  dispatch(action: ClientAction): Promise<SessionDispatchOutcome>;
+  subscribe(listener: SessionListener): () => void;
+  disconnect(): Promise<void>;
+}

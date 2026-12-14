@@ -1,0 +1,694 @@
+import { Room, type Client } from "@colyseus/core";
+import {
+  CHARACTER_REGISTRY,
+  ClientMessageSchemas,
+  createGameState,
+  decideBid,
+  decideCaesarReaction,
+  decideTurnAction,
+  dispatch,
+  getCharacterDefinition,
+  projectStateForSeat,
+  sanitizeEventsForSeat,
+  setSeatMatchResponseMuted,
+  type CharacterId,
+  type ClientMessageType,
+  type GameEvent,
+  type GameState,
+  type PlayableCharacterId,
+  type SeatIndex,
+} from "@skill-poker/game-core";
+import { defaultRoomRegistry, type RoomCodeRegistry } from "./roomRegistry.js";
+
+export interface SkillPokerRoomConfig {
+  readonly turnTimeoutMs: number;
+  readonly bidTimeoutMs: number;
+  readonly landlordRevealMs: number;
+  readonly responseScheduleMs: readonly [number, number, number];
+  readonly animationBufferMs: number;
+  readonly turnResponseBudgetMs: number;
+  readonly matchResponseBudgetMs: number;
+  readonly reconnectionSeconds: number;
+  readonly aiThinkDelayMs: number;
+  readonly registry: RoomCodeRegistry;
+}
+
+export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
+  turnTimeoutMs: 20_000,
+  bidTimeoutMs: 20_000,
+  landlordRevealMs: 3_000,
+  responseScheduleMs: [6_000, 4_000, 3_000],
+  animationBufferMs: 350,
+  turnResponseBudgetMs: 20_000,
+  matchResponseBudgetMs: 60_000,
+  reconnectionSeconds: 30,
+  aiThinkDelayMs: 680,
+  registry: defaultRoomRegistry,
+};
+
+export interface SkillPokerJoinOptions {
+  readonly mode?: "create" | "quick";
+  readonly roomCode?: string;
+  readonly playerName?: string;
+  readonly characterId?: PlayableCharacterId;
+  readonly seed?: number;
+}
+
+interface SeatRuntime {
+  sessionId: string | null;
+  isHuman: boolean;
+  autoPlay: boolean;
+  turnBudgetUsedMs: number;
+  matchBudgetUsedMs: number;
+}
+
+export interface ActiveTimerInfo {
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "pending_resolve";
+  readonly seat: SeatIndex;
+  readonly startedAt: number;
+  readonly durationMs: number;
+  readonly bufferMs: number;
+}
+
+const AI_FALLBACK_CHARACTERS: readonly CharacterId[] = CHARACTER_REGISTRY.filter((c) => !c.playable).map(
+  (c) => c.id,
+);
+
+export class SkillPokerRoom extends Room {
+  override maxClients = 3;
+
+  private roomConfig: SkillPokerRoomConfig = DEFAULT_ROOM_CONFIG;
+  private roomCode = "";
+  private hostSeat: SeatIndex = 0;
+  private gameState!: GameState;
+  private seatMeta!: [SeatRuntime, SeatRuntime, SeatRuntime];
+  private activeTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeTimerInfo: ActiveTimerInfo | null = null;
+  private pendingWindowMeta: {
+    readonly seat: SeatIndex;
+    readonly openedAt: number;
+    readonly effectiveMs: number;
+  } | null = null;
+  private isDisposed = false;
+
+  override onCreate(options: Partial<SkillPokerJoinOptions> & { config?: Partial<SkillPokerRoomConfig> }): void {
+    this.roomConfig = {
+      ...DEFAULT_ROOM_CONFIG,
+      ...(options.config ?? {}),
+      registry: options.config?.registry ?? DEFAULT_ROOM_CONFIG.registry,
+    };
+
+    this.roomCode = this.roomConfig.registry.allocateCode(this.roomId, options.roomCode);
+
+    const initialSeed = options.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+    this.gameState = createGameState({
+      seed: initialSeed,
+      config: {
+        defaultResponseDurationMs: this.roomConfig.responseScheduleMs[0],
+      },
+      seats: [
+        { name: "等待入座", characterId: "lahire", isAI: false, connected: false, ready: false },
+        { name: "等待入座", characterId: "caesar", isAI: false, connected: false, ready: false },
+        { name: "等待入座", characterId: "h_q_judith", isAI: false, connected: false, ready: false },
+      ],
+    });
+
+    this.seatMeta = [
+      { sessionId: null, isHuman: false, autoPlay: false, turnBudgetUsedMs: 0, matchBudgetUsedMs: 0 },
+      { sessionId: null, isHuman: false, autoPlay: false, turnBudgetUsedMs: 0, matchBudgetUsedMs: 0 },
+      { sessionId: null, isHuman: false, autoPlay: false, turnBudgetUsedMs: 0, matchBudgetUsedMs: 0 },
+    ];
+
+    void this.setMetadata({
+      roomCode: this.roomCode,
+      mode: options.mode ?? "create",
+      phase: this.gameState.phase,
+    });
+
+    this.registerMessageHandlers();
+  }
+
+  private registerMessageHandlers(): void {
+    const bind = <T extends ClientMessageType>(
+      type: T,
+      handler: (client: Client, seat: SeatIndex, payload: ReturnType<(typeof ClientMessageSchemas)[T]["parse"]>) => void,
+    ): void => {
+      this.onMessage(type, (client, rawPayload) => {
+        const seat = this.findSeatBySessionId(client.sessionId);
+        if (seat === null) {
+          this.sendError(client, "SEAT_NOT_FOUND", "当前连接未绑定有效席位");
+          return;
+        }
+        const parsed = ClientMessageSchemas[type].safeParse(rawPayload ?? {});
+        if (!parsed.success) {
+          const issue = parsed.error.issues[0];
+          this.sendError(
+            client,
+            "INVALID_PAYLOAD",
+            issue ? `${issue.path.join(".")}: ${issue.message}` : "消息参数校验失败",
+          );
+          return;
+        }
+        handler(client, seat, parsed.data as ReturnType<(typeof ClientMessageSchemas)[T]["parse"]>);
+      });
+    };
+
+    bind("select_character", (client, seat, payload) => {
+      const res = dispatch(this.gameState, {
+        type: "select_character",
+        seat,
+        characterId: payload.characterId,
+      });
+      if (!res.ok) {
+        this.sendError(client, res.error?.code ?? "SELECT_FAILED", res.error?.message ?? "选角失败");
+        return;
+      }
+      this.gameState = res.state;
+      this.broadcastState(res.events);
+    });
+
+    bind("set_ready", (_client, seat, payload) => {
+      if (this.gameState.phase !== "character_select" && this.gameState.phase !== "round_end") {
+        return;
+      }
+      this.gameState.seats[seat].ready = payload.ready;
+      this.broadcastState([]);
+
+      // Auto-start when all 3 seats are occupied humans and ready
+      const allHumansReady = this.seatMeta.every((meta, idx) => meta.isHuman && this.gameState.seats[idx as SeatIndex].ready);
+      if (allHumansReady) {
+        this.startMatchRound();
+      }
+    });
+
+    bind("fill_ai_and_start", (client, seat) => {
+      if (seat !== this.hostSeat) {
+        this.sendError(client, "HOST_ONLY", "仅房主可执行 AI 补齐开局");
+        return;
+      }
+      if (this.gameState.phase !== "character_select" && this.gameState.phase !== "round_end") {
+        this.sendError(client, "INVALID_PHASE", "对局已在进行中");
+        return;
+      }
+      this.fillVacantSeatsWithAI();
+      this.startMatchRound();
+    });
+
+    bind("place_bid", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "place_bid", seat, bid: payload.bid });
+    });
+
+    bind("confirm_landlord", (client, seat) => {
+      this.applyGameCommand(client, { type: "confirm_landlord", seat });
+    });
+
+    bind("play_cards", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "play_cards", seat, cardIds: payload.cardIds });
+    });
+
+    bind("pass", (client, seat) => {
+      this.applyGameCommand(client, { type: "pass", seat });
+    });
+
+    bind("caesar_cut", (client, seat, payload) => {
+      this.recordHumanResponseBudget(seat);
+      this.applyGameCommand(client, {
+        type: "caesar_cut",
+        seat,
+        removeCardIds: payload.removeCardIds,
+      });
+    });
+
+    bind("reaction_pass", (client, seat) => {
+      this.recordHumanResponseBudget(seat);
+      this.applyGameCommand(client, {
+        type: "reaction_pass",
+        seat,
+        hesitated: false,
+        timedOut: false,
+      });
+    });
+
+    bind("set_reaction_mode", (client, seat, payload) => {
+      this.applyGameCommand(client, {
+        type: "set_reaction_mode",
+        seat,
+        mode: payload.mode,
+      });
+    });
+
+    bind("rematch", (client, seat) => {
+      if (this.gameState.phase !== "round_end") {
+        this.sendError(client, "INVALID_PHASE", "当前不在结算阶段");
+        return;
+      }
+      if (seat !== this.hostSeat) {
+        this.gameState.seats[seat].ready = true;
+        this.broadcastState([]);
+        const allReady = this.seatMeta.every(
+          (meta, idx) => !meta.isHuman || this.gameState.seats[idx as SeatIndex].ready,
+        );
+        if (!allReady) return;
+      }
+      this.startMatchRound(true);
+    });
+
+    this.onMessage("*", (client, type) => {
+      this.sendError(client, "UNKNOWN_MESSAGE", `未知消息类型: ${String(type)}`);
+    });
+  }
+
+  override onJoin(client: Client, options?: SkillPokerJoinOptions): void {
+    const seat = this.allocateOpenSeat();
+    if (seat === null) {
+      throw new Error("ROOM_FULL");
+    }
+
+    const meta = this.seatMeta[seat];
+    meta.sessionId = client.sessionId;
+    meta.isHuman = true;
+    meta.autoPlay = false;
+
+    const seatState = this.gameState.seats[seat];
+    seatState.isAI = false;
+    seatState.connected = true;
+    seatState.ready = false;
+    seatState.name = options?.playerName?.trim() || `玩家 ${seat + 1}`;
+
+    if (options?.characterId === "lahire" || options?.characterId === "caesar") {
+      const selectRes = dispatch(this.gameState, {
+        type: "select_character",
+        seat,
+        characterId: options.characterId,
+      });
+      if (selectRes.ok) this.gameState = selectRes.state;
+    }
+
+    if (this.clients.length === 1) {
+      this.hostSeat = seat;
+    }
+
+    this.broadcastState([]);
+  }
+
+  override async onLeave(client: Client, consented?: boolean): Promise<void> {
+    const seat = this.findSeatBySessionId(client.sessionId);
+    if (seat === null) return;
+
+    const meta = this.seatMeta[seat];
+    const seatState = this.gameState.seats[seat];
+
+    // Before match begins: free seat immediately on leave
+    if (this.gameState.phase === "character_select") {
+      meta.sessionId = null;
+      meta.isHuman = false;
+      meta.autoPlay = false;
+      seatState.connected = false;
+      seatState.ready = false;
+      seatState.name = "等待入座";
+      this.reassignHostIfNeeded();
+      this.broadcastState([]);
+      return;
+    }
+
+    // Active match: switch seat to conservative AI takeover immediately
+    seatState.connected = false;
+    meta.autoPlay = true;
+    this.broadcastState([]);
+    this.scheduleNextAction();
+
+    if (consented || this.isDisposed || this.gameState.phase === "round_end") {
+      meta.sessionId = null;
+      return;
+    }
+
+    try {
+      const reconnected = await this.allowReconnection(client, this.roomConfig.reconnectionSeconds);
+      if (this.isDisposed) return;
+      meta.sessionId = reconnected.sessionId;
+      meta.autoPlay = false;
+      this.gameState.seats[seat].connected = true;
+      this.sendSnapshotToClient(reconnected, seat, []);
+      this.broadcastState([]);
+      this.scheduleNextAction();
+    } catch {
+      if (this.isDisposed) return;
+      meta.sessionId = null;
+      meta.autoPlay = true;
+      this.broadcastState([]);
+    }
+  }
+
+  override onDispose(): void {
+    this.isDisposed = true;
+    this.clearActiveTimer();
+    this.roomConfig.registry.releaseByRoomId(this.roomId);
+  }
+
+  private allocateOpenSeat(): SeatIndex | null {
+    for (const s of [0, 1, 2] as const) {
+      if (!this.seatMeta[s].isHuman && this.seatMeta[s].sessionId === null) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  private findSeatBySessionId(sessionId: string): SeatIndex | null {
+    for (const s of [0, 1, 2] as const) {
+      if (this.seatMeta[s].sessionId === sessionId) return s;
+    }
+    return null;
+  }
+
+  private reassignHostIfNeeded(): void {
+    if (this.seatMeta[this.hostSeat].isHuman && this.seatMeta[this.hostSeat].sessionId !== null) {
+      return;
+    }
+    for (const s of [0, 1, 2] as const) {
+      if (this.seatMeta[s].isHuman && this.seatMeta[s].sessionId !== null) {
+        this.hostSeat = s;
+        return;
+      }
+    }
+  }
+
+  private fillVacantSeatsWithAI(): void {
+    const usedChars = new Set<CharacterId>();
+    for (const s of [0, 1, 2] as const) {
+      if (this.seatMeta[s].isHuman) {
+        usedChars.add(this.gameState.seats[s].characterId);
+      }
+    }
+
+    // Ensure the counterpart playable hero (Caesar or La Hire) joins as an AI seat for rich demo matchups
+    const preferredAI: CharacterId[] = [];
+    if (!usedChars.has("caesar")) preferredAI.push("caesar");
+    if (!usedChars.has("lahire")) preferredAI.push("lahire");
+    for (const id of AI_FALLBACK_CHARACTERS) {
+      if (!usedChars.has(id)) preferredAI.push(id);
+    }
+
+    let pickIdx = 0;
+    for (const s of [0, 1, 2] as const) {
+      if (this.seatMeta[s].isHuman) continue;
+      const charId = preferredAI[pickIdx++] ?? "h_q_judith";
+      const def = getCharacterDefinition(charId);
+      const res = dispatch(this.gameState, { type: "select_character", seat: s, characterId: charId });
+      if (res.ok) this.gameState = res.state;
+      this.gameState.seats[s].isAI = true;
+      this.gameState.seats[s].connected = true;
+      this.gameState.seats[s].ready = true;
+      this.gameState.seats[s].name = `AI · ${def.nameZh}`;
+      this.seatMeta[s].autoPlay = false;
+    }
+  }
+
+  private startMatchRound(isRematch = false): void {
+    this.clearActiveTimer();
+    this.resetRoundBudgets();
+    const res = dispatch(
+      this.gameState,
+      isRematch ? { type: "rematch" } : { type: "start_round" },
+    );
+    if (!res.ok) return;
+    this.gameState = res.state;
+    void this.setMetadata({
+      roomCode: this.roomCode,
+      phase: this.gameState.phase,
+    });
+    void this.lock();
+    this.broadcastState(res.events);
+    this.scheduleNextAction();
+  }
+
+  private resetRoundBudgets(): void {
+    for (const meta of this.seatMeta) {
+      meta.turnBudgetUsedMs = 0;
+      meta.matchBudgetUsedMs = 0;
+    }
+  }
+
+  private resetTurnBudgets(): void {
+    for (const meta of this.seatMeta) {
+      meta.turnBudgetUsedMs = 0;
+    }
+  }
+
+  private recordHumanResponseBudget(seat: SeatIndex): void {
+    if (!this.pendingWindowMeta || this.pendingWindowMeta.seat !== seat) return;
+    const elapsedTotal = Date.now() - this.pendingWindowMeta.openedAt;
+    const deducted = Math.max(0, elapsedTotal - this.roomConfig.animationBufferMs);
+    this.pendingWindowMeta = null;
+
+    const meta = this.seatMeta[seat];
+    meta.turnBudgetUsedMs += deducted;
+    meta.matchBudgetUsedMs += deducted;
+
+    if (meta.matchBudgetUsedMs >= this.roomConfig.matchResponseBudgetMs) {
+      this.gameState = setSeatMatchResponseMuted(this.gameState, seat, true);
+    }
+  }
+
+  private applyGameCommand(client: Client | null, command: Parameters<typeof dispatch>[1]): void {
+    const res = dispatch(this.gameState, command, { nowMs: Date.now() });
+    if (!res.ok) {
+      if (client) {
+        this.sendError(client, res.error?.code ?? "REJECTED", res.error?.message ?? "操作不合法");
+      }
+      return;
+    }
+
+    this.gameState = res.state;
+    for (const ev of res.events) {
+      if (ev.type === "PASSED" && ev.trickCleared) {
+        this.resetTurnBudgets();
+      }
+      if (ev.type === "DEALT" && ev.redealCount === 0) {
+        this.resetRoundBudgets();
+      }
+    }
+
+    if (this.gameState.phase === "round_end") {
+      this.clearActiveTimer();
+      for (const s of [0, 1, 2] as const) {
+        if (this.seatMeta[s].isHuman) this.gameState.seats[s].ready = false;
+      }
+    }
+
+    this.broadcastState(res.events);
+    this.scheduleNextAction();
+  }
+
+  private isSeatAutomated(seat: SeatIndex): boolean {
+    return this.gameState.seats[seat].isAI || this.seatMeta[seat].autoPlay;
+  }
+
+  private clearActiveTimer(): void {
+    if (this.activeTimer !== null) {
+      clearTimeout(this.activeTimer);
+      this.activeTimer = null;
+    }
+    this.activeTimerInfo = null;
+    this.pendingWindowMeta = null;
+  }
+
+  private scheduleNextAction(): void {
+    if (this.isDisposed) return;
+    this.clearActiveTimer();
+
+    const phase = this.gameState.phase;
+    if (phase === "character_select" || phase === "round_end") return;
+
+    if (phase === "landlord_reveal") {
+      const landlordSeat = this.gameState.landlordSeat ?? 0;
+      const durationMs = this.roomConfig.landlordRevealMs;
+      this.activeTimerInfo = {
+        kind: "landlord_reveal",
+        seat: landlordSeat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "landlord_reveal") return;
+        this.applyGameCommand(null, { type: "confirm_landlord" });
+      }, durationMs);
+      return;
+    }
+
+    if (phase === "bidding") {
+      const seat = this.gameState.currentSeat;
+      const automated = this.isSeatAutomated(seat);
+      const isAutoPlay = this.seatMeta[seat].autoPlay;
+      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.bidTimeoutMs;
+      this.activeTimerInfo = {
+        kind: "bid",
+        seat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "bidding" || this.gameState.currentSeat !== seat) return;
+        const bid = automated && !isAutoPlay ? decideBid(projectStateForSeat(this.gameState, seat)) : 0;
+        this.applyGameCommand(null, { type: "place_bid", seat, bid });
+      }, durationMs);
+      return;
+    }
+
+    if (phase === "turn_play") {
+      const seat = this.gameState.currentSeat;
+      const automated = this.isSeatAutomated(seat);
+      const conservative = this.seatMeta[seat].autoPlay;
+      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.turnTimeoutMs;
+      this.activeTimerInfo = {
+        kind: "turn",
+        seat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
+        const view = projectStateForSeat(this.gameState, seat);
+        const decision = decideTurnAction(view, { conservative: !automated || conservative });
+        if (decision.type === "play_cards") {
+          this.applyGameCommand(null, { type: "play_cards", seat, cardIds: decision.cardIds });
+        } else {
+          this.applyGameCommand(null, { type: "pass", seat });
+        }
+      }, durationMs);
+      return;
+    }
+
+    if (phase === "pending_resolve" && this.gameState.pendingResolve) {
+      const pending = this.gameState.pendingResolve;
+      const seat = pending.responderSeat;
+      const meta = this.seatMeta[seat];
+      const automated = this.isSeatAutomated(seat);
+      const conservative = meta.autoPlay;
+
+      const turnRemaining = Math.max(0, this.roomConfig.turnResponseBudgetMs - meta.turnBudgetUsedMs);
+      const matchRemaining = Math.max(0, this.roomConfig.matchResponseBudgetMs - meta.matchBudgetUsedMs);
+
+      if (!automated && matchRemaining <= 0) {
+        this.gameState = setSeatMatchResponseMuted(this.gameState, seat, true);
+        this.applyGameCommand(null, { type: "reaction_pass", seat, timedOut: true });
+        return;
+      }
+      if (!automated && turnRemaining <= 0) {
+        this.applyGameCommand(null, { type: "reaction_pass", seat, timedOut: true });
+        return;
+      }
+
+      if (automated) {
+        const view = projectStateForSeat(this.gameState, seat);
+        const decision = decideCaesarReaction(view, { conservative });
+        const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.6));
+        this.activeTimerInfo = {
+          kind: "pending_resolve",
+          seat,
+          startedAt: Date.now(),
+          durationMs: delayMs,
+          bufferMs: 0,
+        };
+        this.broadcastState([]);
+        this.activeTimer = setTimeout(() => {
+          if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
+          if (decision.action === "cut") {
+            this.applyGameCommand(null, {
+              type: "caesar_cut",
+              seat,
+              removeCardIds: decision.removeCardIds,
+            });
+          } else {
+            this.applyGameCommand(null, {
+              type: "reaction_pass",
+              seat,
+              hesitated: decision.hesitated,
+              timedOut: false,
+            });
+          }
+        }, delayMs);
+        return;
+      }
+
+      const scheduleIdx = Math.min(pending.windowIndexInTurn, 2);
+      const baseMs = this.roomConfig.responseScheduleMs[scheduleIdx] ?? 3000;
+      const effectiveMs = Math.max(400, Math.min(baseMs, turnRemaining, matchRemaining));
+      const bufferMs = this.roomConfig.animationBufferMs;
+      const startedAt = Date.now();
+
+      this.pendingWindowMeta = { seat, openedAt: startedAt, effectiveMs };
+      this.activeTimerInfo = {
+        kind: "pending_resolve",
+        seat,
+        startedAt,
+        durationMs: effectiveMs,
+        bufferMs,
+      };
+      this.broadcastState([]);
+
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
+        meta.turnBudgetUsedMs += effectiveMs;
+        meta.matchBudgetUsedMs += effectiveMs;
+        if (meta.matchBudgetUsedMs >= this.roomConfig.matchResponseBudgetMs) {
+          this.gameState = setSeatMatchResponseMuted(this.gameState, seat, true);
+        }
+        this.pendingWindowMeta = null;
+        this.applyGameCommand(null, { type: "reaction_pass", seat, timedOut: true });
+      }, bufferMs + effectiveMs);
+    }
+  }
+
+  private buildRoomInfoForSeat(seat: SeatIndex) {
+    const meta = this.seatMeta[seat];
+    const humanCount = this.seatMeta.filter((m) => m.isHuman).length;
+    return {
+      mode: "online" as const,
+      roomCode: this.roomCode,
+      roomId: this.roomId,
+      hostSeat: this.hostSeat,
+      mySeat: seat,
+      connected: true,
+      waitingForPlayers: this.gameState.phase === "character_select",
+      humanCount,
+      timer: this.activeTimerInfo,
+      reactionBudget: {
+        turnRemainingMs: Math.max(0, this.roomConfig.turnResponseBudgetMs - meta.turnBudgetUsedMs),
+        matchRemainingMs: Math.max(0, this.roomConfig.matchResponseBudgetMs - meta.matchBudgetUsedMs),
+        matchMuted: this.gameState.seats[seat].matchResponseMuted,
+      },
+    };
+  }
+
+  private sendSnapshotToClient(client: Client, seat: SeatIndex, events: readonly GameEvent[]): void {
+    const snapshot = projectStateForSeat(this.gameState, seat);
+    client.send("state_snapshot", {
+      snapshot,
+      roomInfo: this.buildRoomInfoForSeat(seat),
+    });
+    if (events.length > 0) {
+      client.send("game_events", {
+        events: sanitizeEventsForSeat(events, seat),
+      });
+    }
+  }
+
+  private broadcastState(events: readonly GameEvent[]): void {
+    for (const client of this.clients) {
+      const seat = this.findSeatBySessionId(client.sessionId);
+      if (seat === null) continue;
+      this.sendSnapshotToClient(client, seat, events);
+    }
+  }
+
+  private sendError(client: Client, code: string, message: string): void {
+    client.send("error", { code, message });
+  }
+}

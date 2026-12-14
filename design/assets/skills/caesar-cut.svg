@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 108">
+  <title>分而治之</title>
+  <defs>
+    <filter id="lift" x="-20%" y="-20%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="1.2" dy="2.7" stdDeviation="1.45" flood-color="#19203a" flood-opacity=".44"/>
+    </filter>
+    <style>
+      #upper:target ~ .lower,#lower:target ~ .upper{display:none}
+      .sheet{filter:url(#lift)}
+    </style>
+    <g id="arm">
+      <path fill="#294e8f" d="M36 28 117 68Q133 76 137 96L62 61 31 39Z"/>
+      <path fill="#a4c9b8" d="M74 47 117 68Q132 76 137 92L78 59Z"/>
+      <path fill="#fdfdfb" d="M82 55 127 78 134 88Z"/>
+      <path class="sheet" fill="#e14e3b" fill-rule="evenodd" d="M52 30 66 42 56 51 40 43C21 52 1 39 7 20 14 0 48 8 52 30ZM39 28C33 15 13 15 17 28 21 39 44 41 39 28Z"/>
+      <path fill="none" stroke="white" stroke-opacity=".72" stroke-width="1.6" d="M10 22Q20-1 45 20"/>
+    </g>
+  </defs>
+  <g id="upper"/><g id="lower"/>
+  <use class="lower sheet" transform="translate(0 108) scale(1 -1)" href="#arm"/>
+  <g class="upper sheet">
+    <use href="#arm"/>
+    <circle class="sheet" cx="72" cy="54" r="10" fill="#1b1c1e"/>
+    <circle cx="72" cy="54" r="6.5" fill="#fdfdfb"/>
+    <path stroke="#294e8f" stroke-width="3" d="M69 57 75 51"/>
+  </g>
+</svg>
