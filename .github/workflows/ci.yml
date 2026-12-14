@@ -81,4 +81,28 @@ jobs:
         run: vercel build --prod --non-interactive
 
       - name: Deploy prebuilt production output to Vercel
-        run: vercel deploy --prebuilt --prod --yes --non-interactive
+        id: deploy
+        shell: bash
+        run: |
+          set -o pipefail
+          vercel deploy --prebuilt --prod --yes --non-interactive | tee /tmp/vercel-deploy.out
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync("/tmp/vercel-deploy.out", "utf8");
+            const start = raw.indexOf("{");
+            const end = raw.lastIndexOf("}");
+            if (start === -1 || end === -1) process.exit(0);
+            try {
+              const data = JSON.parse(raw.slice(start, end + 1));
+              const d = data.deployment || {};
+              const lines = [
+                "### Vercel Production Deployment",
+                d.productionUrl ? `- **Production URL**: ${d.productionUrl}` : null,
+                d.url ? `- **Deployment URL**: ${d.url}` : null,
+                d.inspectorUrl ? `- **Inspector**: ${d.inspectorUrl}` : null
+              ].filter(Boolean);
+              if (lines.length > 1 && process.env.GITHUB_STEP_SUMMARY) {
+                fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+              }
+            } catch {}
+          '
