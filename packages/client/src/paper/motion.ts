@@ -12,6 +12,7 @@ export interface CardPose {
 }
 
 export type CardZone = "discard" | "left" | "right" | "stock" | "played" | "hand";
+export type FlightMode = "arc" | "slam" | "domino" | "heavy";
 
 interface FlightPath {
   readonly from: CardPose;
@@ -19,7 +20,7 @@ interface FlightPath {
   readonly duration: number;
   readonly arc: number;
   readonly peak: number;
-  readonly mode: "arc" | "slam";
+  readonly mode: FlightMode;
   readonly via: { readonly x: number } | null;
 }
 
@@ -67,6 +68,7 @@ class MotionEngine {
   private readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly active = new Set<AnimatedCard>();
   private readonly effects = new Set<ActiveEffect>();
+  private readonly interruptListeners = new Set<() => void>();
   private frame = 0;
   private lastTime = 0;
   private route: ScheduledTask[] = [];
@@ -128,6 +130,25 @@ class MotionEngine {
     this.paint(item);
   }
 
+  /** Inject physical velocity shock into a card without mutating its resting target pose. */
+  impulse(
+    item: AnimatedCard,
+    vx: number,
+    vy: number,
+    vAngle = 0,
+    vLift = 0,
+    vSize = 0,
+  ): void {
+    if (this.reduced.matches || item.path) return;
+    item.velocity.x += vx;
+    item.velocity.y += vy;
+    item.velocity.angle += vAngle;
+    item.velocity.lift += vLift;
+    item.velocity.size += vSize;
+    this.active.add(item);
+    this.wake();
+  }
+
   fly(
     item: AnimatedCard,
     target: CardPose,
@@ -135,7 +156,7 @@ class MotionEngine {
     delay: number,
     arc: number,
     peak: number,
-    mode: "arc" | "slam" = "arc",
+    mode: FlightMode = "arc",
     via: { readonly x: number } | null = null,
   ): void {
     this.aim(item, target);
@@ -155,26 +176,42 @@ class MotionEngine {
     const path = item.path;
     if (!path || now < path.start) return;
     const time = Math.min(1, (now - path.start) / path.duration);
-    const slam = path.mode === "slam";
-    const progress = slam ? time ** 1.6 : time * time * (3 - 2 * time);
+    const isSlam = path.mode === "slam" || path.mode === "heavy";
+    const isDomino = path.mode === "domino";
+    const progress = isSlam
+      ? time ** 1.65
+      : isDomino
+        ? 1 - (1 - time) ** 2.35
+        : time * time * (3 - 2 * time);
     const bow = 4 * progress * (1 - progress);
     for (const axis of AXES) {
       const offset = item.target[axis] - path.from[axis];
-      const amount = axis === "flip" ? Math.max(0, Math.min(1, (time - 0.21) / 0.59)) : progress;
+      const amount = axis === "flip" ? Math.max(0, Math.min(1, (time - 0.18) / 0.56)) : progress;
       item.pose[axis] = path.from[axis] + offset * amount;
       item.velocity[axis] = 0;
     }
     item.pose.y -= bow * path.arc;
     item.pose.lift += bow * path.peak;
-    item.pose.size += bow * path.peak * 0.64;
+    item.pose.size += bow * path.peak * (path.mode === "heavy" ? 0.92 : 0.64);
+    if (isDomino) {
+      item.pose.angle += bow * -9;
+    }
     if (path.via) {
       item.pose.x += bow * (path.via.x - (item.target.x + path.from.x) / 2);
     }
     if (time >= 1) {
       item.path = null;
-      if (slam) {
+      if (path.mode === "heavy") {
+        item.velocity.y = 520;
+        item.velocity.size = -230;
+        item.velocity.lift = -120;
+      } else if (path.mode === "slam") {
         item.velocity.y = 370;
         item.velocity.size = -170;
+      } else if (path.mode === "domino") {
+        item.velocity.y = 430;
+        item.velocity.angle = -55;
+        item.velocity.size = -145;
       }
     }
   }
@@ -260,6 +297,13 @@ class MotionEngine {
     };
   }
 
+  onInterrupt(listener: () => void): () => void {
+    this.interruptListeners.add(listener);
+    return () => {
+      this.interruptListeners.delete(listener);
+    };
+  }
+
   interrupt(): void {
     this.route = [];
     for (const item of this.active) item.path = null;
@@ -268,6 +312,9 @@ class MotionEngine {
       item.finished = true;
       this.effects.delete(item);
       item.cleanup();
+    }
+    for (const listener of [...this.interruptListeners]) {
+      listener();
     }
   }
 

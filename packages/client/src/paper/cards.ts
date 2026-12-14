@@ -6,21 +6,28 @@ import {
   type CharacterId,
 } from "@skill-poker/game-core";
 
+export function resolveAssetUrl(relativePath: string): string {
+  const base = import.meta.env.BASE_URL || "/";
+  const normalizedBase = base.endsWith("/") ? base : `${base}/`;
+  const cleanRel = relativePath.replace(/^\/+/, "");
+  return `${normalizedBase}${cleanRel}`;
+}
+
 export const COURT_ART_MANIFEST: Readonly<Record<string, string>> = Object.freeze({
-  "H-J": "/assets/cards/court/H-J-lahire.webp",
-  "D-K": "/assets/cards/court/D-K-caesar.webp",
-  "S-J": "/assets/cards/court/S-J.webp",
-  "S-Q": "/assets/cards/court/S-Q.webp",
-  "S-K": "/assets/cards/court/S-K.webp",
-  "H-Q": "/assets/cards/court/H-Q.webp",
-  "H-K": "/assets/cards/court/H-K.webp",
-  "D-J": "/assets/cards/court/D-J.webp",
-  "D-Q": "/assets/cards/court/D-Q.webp",
-  "C-J": "/assets/cards/court/C-J.webp",
-  "C-Q": "/assets/cards/court/C-Q.webp",
-  "C-K": "/assets/cards/court/C-K.webp",
-  "JOKER-RED": "/assets/cards/court/joker-red.webp",
-  "JOKER-BLACK": "/assets/cards/court/joker-black.webp",
+  "H-J": resolveAssetUrl("assets/cards/court/H-J-lahire.webp"),
+  "D-K": resolveAssetUrl("assets/cards/court/D-K-caesar.webp"),
+  "S-J": resolveAssetUrl("assets/cards/court/S-J.webp"),
+  "S-Q": resolveAssetUrl("assets/cards/court/S-Q.webp"),
+  "S-K": resolveAssetUrl("assets/cards/court/S-K.webp"),
+  "H-Q": resolveAssetUrl("assets/cards/court/H-Q.webp"),
+  "H-K": resolveAssetUrl("assets/cards/court/H-K.webp"),
+  "D-J": resolveAssetUrl("assets/cards/court/D-J.webp"),
+  "D-Q": resolveAssetUrl("assets/cards/court/D-Q.webp"),
+  "C-J": resolveAssetUrl("assets/cards/court/C-J.webp"),
+  "C-Q": resolveAssetUrl("assets/cards/court/C-Q.webp"),
+  "C-K": resolveAssetUrl("assets/cards/court/C-K.webp"),
+  "JOKER-RED": resolveAssetUrl("assets/cards/court/joker-red.webp"),
+  "JOKER-BLACK": resolveAssetUrl("assets/cards/court/joker-black.webp"),
 });
 
 let defsInjected = false;
@@ -184,8 +191,8 @@ export function createPreviewCard(card: Card): HTMLSpanElement {
 
 export function applyCharacterBustImage(img: HTMLImageElement, characterId: CharacterId): void {
   const def = getCharacterDefinition(characterId);
-  const preferredSrc = `/${def.svgPath}#bust`;
-  const fallbackSrc = "/assets/characters/la-hire.svg#bust";
+  const preferredSrc = `${resolveAssetUrl(def.svgPath)}#bust`;
+  const fallbackSrc = `${resolveAssetUrl("assets/characters/la-hire.svg")}#bust`;
 
   if (img.getAttribute("src") !== preferredSrc) {
     img.onerror = () => {

@@ -703,7 +703,12 @@
   animation: bubble-pop .25s var(--spring);
 }
 
+.table-status {
+  z-index: 26;
+}
+
 .toast {
+  z-index: 32;
   max-width: min(86%, 720px);
   white-space: normal;
   text-align: center;

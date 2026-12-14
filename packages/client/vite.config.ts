@@ -26,12 +26,19 @@ function copyDirectoryRecursive(src: string, dest: string): void {
   }
 }
 
-function designAssetsPlugin(): Plugin {
+function designAssetsPlugin(basePath: string): Plugin {
+  const normalizedBase = basePath.endsWith("/") ? basePath : `${basePath}/`;
   const serveAssets = (reqUrl: string | undefined): string | null => {
     if (!reqUrl) return null;
     const cleanPath = reqUrl.split("?")[0]?.split("#")[0] ?? "";
-    if (!cleanPath.startsWith("/assets/")) return null;
-    const rel = decodeURIComponent(cleanPath.slice("/assets/".length));
+    const prefix = normalizedBase === "./" ? "/assets/" : `${normalizedBase}assets/`;
+    const matchPrefix = cleanPath.startsWith(prefix)
+      ? prefix
+      : cleanPath.startsWith("/assets/")
+        ? "/assets/"
+        : null;
+    if (!matchPrefix) return null;
+    const rel = decodeURIComponent(cleanPath.slice(matchPrefix.length));
     const candidate = path.resolve(DESIGN_ASSETS_DIR, rel);
     if (!candidate.startsWith(DESIGN_ASSETS_DIR)) return null;
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -42,6 +49,10 @@ function designAssetsPlugin(): Plugin {
 
   return {
     name: "skill-poker-design-assets",
+    transformIndexHtml(html) {
+      if (normalizedBase === "/") return html;
+      return html.replace(/(href|src)="\/assets\//g, `$1="${normalizedBase}assets/`);
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const filePath = serveAssets(req.url);
@@ -70,8 +81,11 @@ function designAssetsPlugin(): Plugin {
   };
 }
 
+const BASE_PATH = process.env.VITE_BASE_PATH?.trim() || "/";
+
 export default defineConfig({
-  plugins: [designAssetsPlugin()],
+  base: BASE_PATH,
+  plugins: [designAssetsPlugin(BASE_PATH)],
   server: {
     port: Number(process.env.VITE_PORT ?? 5173),
     fs: {

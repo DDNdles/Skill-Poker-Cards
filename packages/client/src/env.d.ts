@@ -12,5 +12,6 @@ interface Window {
   COURT_ART_MANIFEST?: Readonly<Record<string, string>>;
   SkillPoker?: Readonly<{
     getState: () => Record<string, unknown>;
+    triggerVfxDemo: (name: string) => boolean;
   }>;
 }

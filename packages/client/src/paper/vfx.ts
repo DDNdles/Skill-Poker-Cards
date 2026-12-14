@@ -1,0 +1,2772 @@
+import {
+  getCharacterDefinition,
+  type Card,
+  type CharacterId,
+  type Combo,
+} from "@skill-poker/game-core";
+import { resolveAssetUrl } from "./cards.js";
+import { PaperSound } from "./sound.js";
+
+export type VfxSeatSide = "player" | "left" | "right";
+export type ShakeTier = "micro" | "light" | "medium" | "heavy";
+type ImpactMode = "bomb" | "rocket" | "invert" | "cut";
+type ChipTone = "red" | "ink" | "card" | "blue" | "mint";
+type CutInTone = "red" | "blue" | "ink" | "mint";
+type CutInTier = "ultimate" | "snap";
+
+export interface SeatAnchorPoint {
+  readonly cardAnchorX: number;
+  readonly cardAnchorY: number;
+  readonly bustCenterX: number;
+  readonly bustCenterY: number;
+}
+
+export interface PlayedCardAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly rank: string;
+  readonly isRed: boolean;
+}
+
+export interface VfxAnchors {
+  readonly width: number;
+  readonly height: number;
+  readonly mobile: boolean;
+  readonly mat: DOMRect;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly multiplierRect: DOMRect;
+  readonly seats: Readonly<Record<VfxSeatSide, SeatAnchorPoint>>;
+  readonly handBand: {
+    readonly left: number;
+    readonly right: number;
+    readonly topY: number;
+    readonly centerX: number;
+    readonly centerY: number;
+  };
+  readonly playedCardCenters: readonly PlayedCardAnchor[];
+}
+
+interface RansomToken {
+  readonly text: string;
+  readonly tone: ChipTone;
+  readonly tilt?: number;
+  readonly scale?: number;
+  readonly mono?: boolean;
+}
+
+interface HeroCutInSpec {
+  readonly characterId: CharacterId;
+  readonly tier: CutInTier;
+  readonly tone: CutInTone;
+  readonly kicker: string;
+  readonly titleTokens: readonly RansomToken[];
+  readonly subtitle?: string;
+  readonly side?: VfxSeatSide;
+  readonly motifSvg?: string;
+  readonly holdMs?: number;
+}
+
+const PALETTE = {
+  paper: "#F6F7F5",
+  grid: "#E2E4E0",
+  card: "#FDFDFB",
+  blue: "#294E8F",
+  blueDark: "#203C6C",
+  red: "#E14E3B",
+  mint: "#A4C9B8",
+  ink: "#1B1C1E",
+} as const;
+
+const CONFETTI_COLORS = [
+  PALETTE.card,
+  PALETTE.red,
+  PALETTE.blue,
+  PALETTE.mint,
+  PALETTE.ink,
+] as const;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function buildRansomMarkup(tokens: readonly RansomToken[]): string {
+  const chips = tokens.map((tok, idx) => {
+    const tilt = tok.tilt ?? (idx % 2 === 0 ? -4 : 3.5);
+    const scale = tok.scale ?? 1;
+    const cls = `vfx-chip tone-${tok.tone}${tok.mono ? " is-mono" : ""}`;
+    return `<span class="${cls}" style="--tilt:${tilt}deg;--sc:${scale}">${escapeHtml(tok.text)}</span>`;
+  });
+  return `<span class="vfx-ransom">${chips.join("")}</span>`;
+}
+
+function buildStarburstSvg(
+  points: number,
+  outerR: number,
+  innerR: number,
+  fill: string,
+  stroke = PALETTE.card,
+  strokeWidth = 6,
+): string {
+  const coords: string[] = [];
+  const total = points * 2;
+  for (let i = 0; i < total; i += 1) {
+    const angle = (i * Math.PI) / points - Math.PI / 2;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const x = 100 + Math.cos(angle) * r;
+    const y = 100 + Math.sin(angle) * r;
+    coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  return `<svg viewBox="0 0 200 200" aria-hidden="true">
+    <polygon points="${coords.join(" ")}" fill="${PALETTE.ink}" transform="translate(5 7)" opacity="0.55"/>
+    <polygon points="${coords.join(" ")}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linejoin="miter"/>
+  </svg>`;
+}
+
+function buildCharacterMotifSvg(characterId: CharacterId): string {
+  switch (characterId) {
+    case "lahire":
+      return `<svg viewBox="0 0 112 112" aria-hidden="true">
+        <path fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3" d="M18 96 86 14 98 22 30 104Z"/>
+        <path fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3" d="M94 96 26 14 14 22 82 104Z"/>
+        <path fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="3" d="M56 26 78 56 56 86 34 56Z"/>
+        <use href="#H" x="42" y="42" width="28" height="28" fill="${PALETTE.red}"/>
+      </svg>`;
+    case "caesar":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3" d="M14 28 106 80 96 94 24 44Z"/>
+        <path fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="3" d="M14 92 106 40 96 26 24 76Z"/>
+        <circle cx="60" cy="60" r="11" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <circle cx="20" cy="30" r="14" fill="none" stroke="${PALETTE.red}" stroke-width="7"/>
+        <circle cx="20" cy="90" r="14" fill="none" stroke="${PALETTE.red}" stroke-width="7"/>
+      </svg>`;
+    case "c_q_argine":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="2.5" d="M60 100 10 42 30 22Z"/>
+        <path fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="2.5" d="M60 100 32 18 60 10Z"/>
+        <path fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5" d="M60 100 60 10 88 18Z"/>
+        <path fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="2.5" d="M60 100 90 22 110 42Z"/>
+        <text x="60" y="72" text-anchor="middle" fill="${PALETTE.card}" font-size="30" font-weight="1000" font-family="Consolas,monospace">Q</text>
+      </svg>`;
+    case "s_q_pallas":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3" d="M60 10 104 28V62Q100 94 60 110Q20 94 16 62V28Z"/>
+        <polygon points="26,56 40,40 50,56 60,36 70,56 80,40 94,56 88,72 32,72" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+        <use href="#S" x="45" y="66" width="30" height="30" fill="${PALETTE.card}"/>
+      </svg>`;
+    case "s_j_ogier":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <polygon points="60,8 112,60 60,112 8,60" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3.5"/>
+        <polygon points="60,8 112,60 60,60" fill="${PALETTE.red}"/>
+        <text x="36" y="54" fill="${PALETTE.card}" font-size="28" font-weight="1000" font-family="Arial Black,sans-serif">3</text>
+        <text x="66" y="92" fill="${PALETTE.mint}" font-size="28" font-weight="1000" font-family="Arial Black,sans-serif">2</text>
+        <path stroke="${PALETTE.card}" stroke-width="4" fill="none" d="M40 74 82 36"/>
+      </svg>`;
+    case "c_j_lancelot":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3" d="M60 12 100 28V64Q96 92 60 108Q24 92 20 64V28Z"/>
+        <path fill="${PALETTE.red}" d="M60 16 96 30V64Q92 88 60 102Z"/>
+        <rect x="44" y="52" width="32" height="28" rx="3" fill="${PALETTE.card}" stroke="${PALETTE.ink}" stroke-width="3"/>
+        <path d="M50 52V42a10 10 0 0 1 20 0v10" fill="none" stroke="${PALETTE.card}" stroke-width="6"/>
+      </svg>`;
+    case "c_k_alexandre":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <polygon points="60,6 76,28 106,24 94,52 114,72 86,82 82,112 60,96 38,112 34,82 6,72 26,52 14,24 44,28" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <text x="60" y="70" text-anchor="middle" fill="${PALETTE.red}" font-size="38" font-weight="1000" font-family="Arial Black,sans-serif">21</text>
+      </svg>`;
+    case "d_q_rachel":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="14" y="24" width="44" height="58" fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="3" transform="rotate(-14 36 53)"/>
+        <rect x="44" y="16" width="44" height="58" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="3" stroke-dasharray="6 4" transform="rotate(6 66 45)"/>
+        <rect x="64" y="34" width="44" height="58" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3" transform="rotate(16 86 63)"/>
+      </svg>`;
+    case "s_k_david":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3" d="M26 98V20Q68 18 96 42L84 98Z"/>
+        <line x1="40" y1="26" x2="40" y2="92" stroke="${PALETTE.card}" stroke-width="3"/>
+        <line x1="54" y1="28" x2="54" y2="92" stroke="${PALETTE.mint}" stroke-width="3"/>
+        <line x1="68" y1="34" x2="68" y2="92" stroke="${PALETTE.card}" stroke-width="3"/>
+        <line x1="80" y1="42" x2="80" y2="92" stroke="${PALETTE.red}" stroke-width="3"/>
+      </svg>`;
+    case "d_j_hector":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <polygon points="60,8 84,48 106,36 92,84 108,108 14,108 28,80 14,42 40,52" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <polygon points="60,34 78,76 60,96 42,76" fill="${PALETTE.card}"/>
+        <polygon points="60,22 72,44 48,44" fill="${PALETTE.ink}"/>
+      </svg>`;
+    case "joker_red":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <path fill="none" stroke="${PALETTE.card}" stroke-width="10" d="M24 60a36 36 0 1 1 12 27"/>
+        <polygon points="10,56 36,44 34,74" fill="${PALETTE.mint}" stroke="${PALETTE.ink}" stroke-width="2.5"/>
+        <use href="#cap" x="28" y="34" width="64" height="52"/>
+      </svg>`;
+    case "joker_black":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="22" y="12" width="76" height="96" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="4" transform="rotate(-7 60 60)"/>
+        <text x="60" y="78" text-anchor="middle" fill="${PALETTE.red}" font-size="60" font-weight="1000" font-family="Arial Black,sans-serif">?</text>
+      </svg>`;
+    case "h_q_judith":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <use href="#rose" x="10" y="10" width="100" height="100"/>
+      </svg>`;
+    case "h_k_charles":
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <use href="#seal" x="12" y="2" width="96" height="114"/>
+      </svg>`;
+  }
+}
+
+/* ============================================================================
+   Physical Spring-Damped Table Shake Controller (Zero measure() Contamination)
+   ============================================================================ */
+class TableShakeController {
+  private x = 0;
+  private y = 0;
+  private rot = 0;
+  private vx = 0;
+  private vy = 0;
+  private vRot = 0;
+
+  private seatX = 0;
+  private seatY = 0;
+  private seatVx = 0;
+  private seatVy = 0;
+
+  private isRunning = false;
+  private readonly tableEl: HTMLElement;
+  private readonly seatEls: readonly HTMLElement[];
+  private readonly reduced: MediaQueryList;
+
+  constructor(tableEl: HTMLElement, seatEls: readonly HTMLElement[], reduced: MediaQueryList) {
+    this.tableEl = tableEl;
+    this.seatEls = seatEls;
+    this.reduced = reduced;
+  }
+
+  get active(): boolean {
+    return this.isRunning;
+  }
+
+  impulse(tier: ShakeTier, dirX = 1, dirY = 1): void {
+    if (this.reduced.matches) return;
+    const signX = dirX >= 0 ? 1 : -1;
+    const signY = dirY >= 0 ? 1 : -1;
+
+    switch (tier) {
+      case "micro":
+        this.vx += signX * 210;
+        this.vy += signY * 145;
+        this.vRot += signX * 14;
+        break;
+      case "light":
+        this.vx += signX * 360;
+        this.vy += signY * 290;
+        this.vRot += signX * 26;
+        break;
+      case "medium":
+        // ~14px / 1.4deg damped multi-axis rebound
+        this.x += signX * 5;
+        this.y += signY * 4;
+        this.vx += signX * 660;
+        this.vy += signY * 560;
+        this.vRot += signX * 64;
+        this.seatVx -= signX * 180;
+        this.seatVy += signY * 140;
+        break;
+      case "heavy":
+        // ~22px / 2.2deg damped multi-axis rebound + seat counter-recoil
+        this.x += signX * 9;
+        this.y += signY * 7;
+        this.vx += signX * 1020;
+        this.vy += signY * 860;
+        this.vRot += signX * 102;
+        this.seatVx -= signX * 360;
+        this.seatVy += signY * 260;
+        break;
+    }
+
+    this.isRunning = true;
+    this.apply();
+  }
+
+  step(dt: number): void {
+    if (!this.isRunning) return;
+    const subSteps = Math.max(1, Math.ceil(dt / 0.008));
+    const h = dt / subSteps;
+    const k = 760;
+    const c = 21;
+    const kRot = 720;
+    const cRot = 20;
+
+    for (let i = 0; i < subSteps; i += 1) {
+      this.vx += (-k * this.x - c * this.vx) * h;
+      this.vy += (-k * this.y - c * this.vy) * h;
+      this.vRot += (-kRot * this.rot - cRot * this.vRot) * h;
+      this.x += this.vx * h;
+      this.y += this.vy * h;
+      this.rot += this.vRot * h;
+
+      this.seatVx += (-680 * this.seatX - 24 * this.seatVx) * h;
+      this.seatVy += (-680 * this.seatY - 24 * this.seatVy) * h;
+      this.seatX += this.seatVx * h;
+      this.seatY += this.seatVy * h;
+    }
+
+    // Clamp extreme stacking impulses so table stays strictly readable inside #app
+    this.x = clamp(this.x, -26, 26);
+    this.y = clamp(this.y, -24, 24);
+    this.rot = clamp(this.rot, -2.6, 2.6);
+    this.seatX = clamp(this.seatX, -12, 12);
+    this.seatY = clamp(this.seatY, -10, 10);
+
+    const settled =
+      Math.abs(this.x) < 0.06 &&
+      Math.abs(this.y) < 0.06 &&
+      Math.abs(this.rot) < 0.015 &&
+      Math.abs(this.vx) < 0.8 &&
+      Math.abs(this.vy) < 0.8 &&
+      Math.abs(this.vRot) < 0.4 &&
+      Math.abs(this.seatX) < 0.05 &&
+      Math.abs(this.seatY) < 0.05 &&
+      Math.abs(this.seatVx) < 0.6 &&
+      Math.abs(this.seatVy) < 0.6;
+
+    if (settled) {
+      this.reset();
+      return;
+    }
+
+    this.apply();
+  }
+
+  private apply(): void {
+    this.tableEl.style.transform = `translate3d(${this.x.toFixed(2)}px, ${this.y.toFixed(2)}px, 0) rotate(${this.rot.toFixed(3)}deg)`;
+    const hasSeatOffset = Math.abs(this.seatX) > 0.04 || Math.abs(this.seatY) > 0.04;
+    for (let i = 0; i < this.seatEls.length; i += 1) {
+      const el = this.seatEls[i];
+      if (!el) continue;
+      if (hasSeatOffset) {
+        const dir = i === 0 ? -1 : i === 1 ? 1 : 0.6;
+        el.style.transform = `translate3d(${(this.seatX * dir).toFixed(2)}px, ${this.seatY.toFixed(2)}px, 0)`;
+      } else if (el.style.transform) {
+        el.style.transform = "";
+      }
+    }
+  }
+
+  /** Temporarily zeroes visual transform during SkillPokerApp.measure() so rects are never polluted. */
+  withZeroedTransform<T>(fn: () => T): T {
+    if (!this.isRunning) return fn();
+    const prevTable = this.tableEl.style.transform;
+    const prevSeats = this.seatEls.map((el) => el.style.transform);
+    this.tableEl.style.transform = "";
+    for (const el of this.seatEls) el.style.transform = "";
+    try {
+      return fn();
+    } finally {
+      if (this.isRunning) {
+        this.tableEl.style.transform = prevTable;
+        this.seatEls.forEach((el, idx) => {
+          el.style.transform = prevSeats[idx] ?? "";
+        });
+      }
+    }
+  }
+
+  reset(): void {
+    this.x = 0;
+    this.y = 0;
+    this.rot = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.vRot = 0;
+    this.seatX = 0;
+    this.seatY = 0;
+    this.seatVx = 0;
+    this.seatVy = 0;
+    this.isRunning = false;
+    this.tableEl.style.transform = "";
+    for (const el of this.seatEls) {
+      el.style.transform = "";
+    }
+  }
+}
+
+/* ============================================================================
+   High-DPI 2D Canvas Physical Cardstock Particle & Speed-Wedge Engine
+   ============================================================================ */
+type ParticleKind = "shard" | "strip" | "diamond" | "suit" | "wedge" | "starRing" | "flame" | "bell" | "petal";
+type SuitShape = "S" | "H" | "C" | "D";
+
+interface PaperParticle {
+  kind: ParticleKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  gravity: number;
+  drag: number;
+  size: number;
+  aspect: number;
+  rot: number;
+  vRot: number;
+  flip: number;
+  vFlip: number;
+  color: string;
+  edgeColor: string;
+  age: number;
+  life: number;
+  suit?: SuitShape;
+  maxRadius?: number;
+  points?: number;
+}
+
+const MAX_PARTICLES = 260;
+
+class PaperCanvasEngine {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D | null;
+  private readonly reduced: MediaQueryList;
+  private readonly particles: PaperParticle[] = [];
+  private width = 1280;
+  private height = 720;
+  private dpr = 1;
+
+  constructor(canvas: HTMLCanvasElement, reduced: MediaQueryList) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.reduced = reduced;
+    this.resize(window.innerWidth, window.innerHeight);
+  }
+
+  get active(): boolean {
+    return this.particles.length > 0;
+  }
+
+  resize(width: number, height: number): void {
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.canvas.width = Math.round(this.width * this.dpr);
+    this.canvas.height = Math.round(this.height * this.dpr);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+  }
+
+  private push(p: PaperParticle): void {
+    if (this.reduced.matches) return;
+    if (this.particles.length >= MAX_PARTICLES) {
+      this.particles.shift();
+    }
+    this.particles.push(p);
+  }
+
+  emitCardstockBurst(
+    cx: number,
+    cy: number,
+    count: number,
+    options?: {
+      readonly speedMin?: number;
+      readonly speedMax?: number;
+      readonly colors?: readonly string[];
+      readonly includeSuits?: boolean;
+      readonly gravity?: number;
+      readonly lifeMin?: number;
+      readonly lifeMax?: number;
+      readonly sizeMin?: number;
+      readonly sizeMax?: number;
+      readonly spreadAngle?: number;
+      readonly baseAngle?: number;
+    },
+  ): void {
+    if (this.reduced.matches) return;
+    const speedMin = options?.speedMin ?? 240;
+    const speedMax = options?.speedMax ?? 820;
+    const colors = options?.colors ?? CONFETTI_COLORS;
+    const gravity = options?.gravity ?? 920;
+    const lifeMin = options?.lifeMin ?? 0.55;
+    const lifeMax = options?.lifeMax ?? 1.15;
+    const sizeMin = options?.sizeMin ?? 8;
+    const sizeMax = options?.sizeMax ?? 20;
+    const spread = options?.spreadAngle ?? Math.PI * 2;
+    const baseAngle = options?.baseAngle ?? 0;
+    const suits: readonly SuitShape[] = ["S", "H", "C", "D"];
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = baseAngle + (Math.random() - 0.5) * spread;
+      const speed = speedMin + Math.random() * (speedMax - speedMin);
+      const color = colors[Math.floor(Math.random() * colors.length)] ?? PALETTE.red;
+      const roll = Math.random();
+      const kind: ParticleKind =
+        options?.includeSuits && roll < 0.24
+          ? "suit"
+          : roll < 0.54
+            ? "shard"
+            : roll < 0.8
+              ? "strip"
+              : "diamond";
+      const suit = kind === "suit" ? suits[Math.floor(Math.random() * suits.length)] : undefined;
+      const suitColor =
+        suit === "H" || suit === "D" ? PALETTE.red : suit === "C" ? PALETTE.blue : PALETTE.ink;
+
+      this.push({
+        kind,
+        x: cx + (Math.random() - 0.5) * 18,
+        y: cy + (Math.random() - 0.5) * 18,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (gravity > 0 ? 140 : 0),
+        gravity,
+        drag: 2.1 + Math.random() * 1.4,
+        size: sizeMin + Math.random() * (sizeMax - sizeMin),
+        aspect: 0.48 + Math.random() * 1.1,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 15,
+        flip: Math.random() * Math.PI * 2,
+        vFlip: 7 + Math.random() * 12,
+        color: kind === "suit" ? suitColor : color,
+        edgeColor: color === PALETTE.card ? PALETTE.ink : PALETTE.card,
+        age: 0,
+        life: lifeMin + Math.random() * (lifeMax - lifeMin),
+        suit,
+      });
+    }
+  }
+
+  emitSpeedWedges(
+    cx: number,
+    cy: number,
+    count: number,
+    colors: readonly string[] = [PALETTE.ink, PALETTE.card, PALETTE.red],
+    directedAngle?: number,
+  ): void {
+    if (this.reduced.matches) return;
+    for (let i = 0; i < count; i += 1) {
+      const angle =
+        directedAngle !== undefined
+          ? directedAngle + (Math.random() - 0.5) * 0.26
+          : (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const speed = 980 + Math.random() * 1150;
+      const startDist = 28 + Math.random() * 85;
+      const color = colors[i % colors.length] ?? PALETTE.card;
+      this.push({
+        kind: "wedge",
+        x: cx + Math.cos(angle) * startDist,
+        y: cy + Math.sin(angle) * startDist,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: 0,
+        drag: 2.8,
+        size: 36 + Math.random() * 54,
+        aspect: 0.2 + Math.random() * 0.16,
+        rot: angle,
+        vRot: 0,
+        flip: 0,
+        vFlip: 0,
+        color,
+        edgeColor: color === PALETTE.card ? PALETTE.ink : PALETTE.card,
+        age: 0,
+        life: 0.22 + Math.random() * 0.16,
+      });
+    }
+  }
+
+  emitStarRing(
+    cx: number,
+    cy: number,
+    maxRadius: number,
+    color: string,
+    edgeColor: string = PALETTE.card,
+    life = 0.42,
+    points = 16,
+  ): void {
+    if (this.reduced.matches) return;
+    this.push({
+      kind: "starRing",
+      x: cx,
+      y: cy,
+      vx: 0,
+      vy: 0,
+      gravity: 0,
+      drag: 0,
+      size: 16,
+      aspect: 1,
+      rot: Math.random() * 0.5,
+      vRot: 1.4,
+      flip: 0,
+      vFlip: 0,
+      color,
+      edgeColor,
+      age: 0,
+      life,
+      maxRadius,
+      points,
+    });
+  }
+
+  emitSpecialParticles(
+    kind: "flame" | "bell" | "petal",
+    cx: number,
+    cy: number,
+    count: number,
+  ): void {
+    if (this.reduced.matches) return;
+    for (let i = 0; i < count; i += 1) {
+      const angle =
+        kind === "flame"
+          ? -Math.PI / 2 + (Math.random() - 0.5) * 1.1
+          : Math.random() * Math.PI * 2;
+      const speed = kind === "flame" ? 220 + Math.random() * 420 : 260 + Math.random() * 520;
+      const palette =
+        kind === "flame"
+          ? [PALETTE.red, PALETTE.card, PALETTE.ink]
+          : kind === "bell"
+            ? [PALETTE.red, PALETTE.mint, PALETTE.card, PALETTE.blue]
+            : [PALETTE.red, PALETTE.mint, PALETTE.card];
+      const color = palette[i % palette.length] ?? PALETTE.red;
+      this.push({
+        kind,
+        x: cx + (Math.random() - 0.5) * (kind === "flame" ? 90 : 30),
+        y: cy + (Math.random() - 0.5) * 28,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: kind === "flame" ? -340 : 620,
+        drag: 2.3,
+        size: 10 + Math.random() * 14,
+        aspect: 0.75,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 12,
+        flip: Math.random() * Math.PI * 2,
+        vFlip: 8 + Math.random() * 10,
+        color,
+        edgeColor: color === PALETTE.card ? PALETTE.ink : PALETTE.card,
+        age: 0,
+        life: 0.55 + Math.random() * 0.45,
+      });
+    }
+  }
+
+  emitPaperTrail(
+    startX: number,
+    startY: number,
+    endX: number,
+    endY: number,
+    count: number,
+    colors: readonly string[] = [PALETTE.card, PALETTE.blue, PALETTE.mint, PALETTE.red],
+  ): void {
+    if (this.reduced.matches) return;
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const baseAngle = Math.atan2(dy, dx);
+    for (let i = 0; i < count; i += 1) {
+      const t = i / Math.max(1, count - 1);
+      const px = startX + dx * t + (Math.random() - 0.5) * 26;
+      const py = startY + dy * t + (Math.random() - 0.5) * 26;
+      const speed = 90 + Math.random() * 240;
+      const a = baseAngle + Math.PI + (Math.random() - 0.5) * 1.1;
+      const color = colors[i % colors.length] ?? PALETTE.card;
+      this.push({
+        kind: i % 3 === 0 ? "diamond" : "strip",
+        x: px,
+        y: py,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        gravity: 420,
+        drag: 2.4,
+        size: 9 + Math.random() * 12,
+        aspect: 0.55,
+        rot: baseAngle,
+        vRot: (Math.random() - 0.5) * 14,
+        flip: Math.random() * Math.PI * 2,
+        vFlip: 9 + Math.random() * 11,
+        color,
+        edgeColor: color === PALETTE.card ? PALETTE.blue : PALETTE.card,
+        age: 0,
+        life: 0.42 + Math.random() * 0.46,
+      });
+    }
+  }
+
+  step(dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const p = this.particles[i];
+      if (!p) continue;
+      p.age += dt;
+      if (p.age >= p.life) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+
+      const t = p.age / p.life;
+      if (p.kind !== "starRing") {
+        const damping = Math.exp(-p.drag * dt);
+        p.vx *= damping;
+        p.vy = p.vy * damping + p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vRot * dt;
+        p.flip += p.vFlip * dt;
+      } else {
+        p.rot += p.vRot * dt;
+      }
+
+      this.drawParticle(ctx, p, t);
+    }
+  }
+
+  private drawParticle(ctx: CanvasRenderingContext2D, p: PaperParticle, t: number): void {
+    const alpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    if (p.kind === "starRing") {
+      const eased = 1 - (1 - t) ** 3;
+      const radius = (p.maxRadius ?? 180) * eased;
+      const inner = radius * (0.64 + t * 0.22);
+      const pts = p.points ?? 16;
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.beginPath();
+      for (let i = 0; i < pts * 2; i += 1) {
+        const a = (i * Math.PI) / pts;
+        const r = i % 2 === 0 ? radius : inner;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.lineWidth = Math.max(2, (1 - t) * 14);
+      ctx.strokeStyle = p.edgeColor;
+      ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, (1 - t) * 7.5);
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (p.kind === "wedge") {
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      const len = p.size * (1.25 - t * 0.4);
+      const halfW = p.size * p.aspect * (1 - t * 0.55);
+      // Hard cardstock shadow
+      ctx.fillStyle = "rgba(27,28,30,0.45)";
+      ctx.beginPath();
+      ctx.moveTo(len * 0.65 + 3, 4);
+      ctx.lineTo(-len * 0.55 + 3, -halfW + 4);
+      ctx.lineTo(-len * 0.35 + 3, 4);
+      ctx.lineTo(-len * 0.55 + 3, halfW + 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = p.edgeColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(len * 0.65, 0);
+      ctx.lineTo(-len * 0.55, -halfW);
+      ctx.lineTo(-len * 0.35, 0);
+      ctx.lineTo(-len * 0.55, halfW);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const flipScale = Math.cos(p.flip);
+    const absFlip = Math.max(0.16, Math.abs(flipScale));
+
+    // Tactile offset drop shadow
+    ctx.save();
+    ctx.translate(p.x + 3.5, p.y + 5);
+    ctx.rotate(p.rot);
+    ctx.scale(1, absFlip);
+    ctx.fillStyle = "rgba(27,28,30,0.34)";
+    this.tracePaperShape(ctx, p);
+    ctx.fill();
+    ctx.restore();
+
+    // Actual matte cardstock piece (flips to crisp white backing on reverse face!)
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.scale(1, absFlip);
+    ctx.fillStyle = flipScale < 0 && p.kind !== "suit" ? PALETTE.card : p.color;
+    ctx.strokeStyle = p.edgeColor;
+    ctx.lineWidth = p.kind === "suit" ? 2 : 1.5;
+    this.tracePaperShape(ctx, p);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private tracePaperShape(ctx: CanvasRenderingContext2D, p: PaperParticle): void {
+    const s = p.size;
+    ctx.beginPath();
+    switch (p.kind) {
+      case "shard":
+        ctx.moveTo(-s * 0.55, -s * 0.35);
+        ctx.lineTo(s * 0.6, -s * 0.22);
+        ctx.lineTo(s * 0.32, s * 0.48);
+        ctx.lineTo(-s * 0.45, s * 0.26);
+        ctx.closePath();
+        break;
+      case "strip": {
+        const w = s * 0.9;
+        const h = s * 0.34 * p.aspect;
+        ctx.moveTo(-w, -h);
+        ctx.lineTo(w, -h * 0.7);
+        ctx.lineTo(w * 0.85, h);
+        ctx.lineTo(-w * 0.9, h * 0.8);
+        ctx.closePath();
+        break;
+      }
+      case "diamond":
+        ctx.moveTo(0, -s * 0.68);
+        ctx.lineTo(s * 0.48, 0);
+        ctx.lineTo(0, s * 0.68);
+        ctx.lineTo(-s * 0.48, 0);
+        ctx.closePath();
+        break;
+      case "flame":
+        ctx.moveTo(0, -s * 0.9);
+        ctx.lineTo(s * 0.42, -s * 0.1);
+        ctx.lineTo(s * 0.24, s * 0.65);
+        ctx.lineTo(0, s * 0.32);
+        ctx.lineTo(-s * 0.34, s * 0.65);
+        ctx.lineTo(-s * 0.46, -s * 0.05);
+        ctx.closePath();
+        break;
+      case "bell":
+        ctx.moveTo(0, -s * 0.65);
+        ctx.lineTo(s * 0.55, s * 0.25);
+        ctx.lineTo(s * 0.22, s * 0.55);
+        ctx.lineTo(-s * 0.22, s * 0.55);
+        ctx.lineTo(-s * 0.55, s * 0.25);
+        ctx.closePath();
+        break;
+      case "petal":
+        ctx.moveTo(0, -s * 0.72);
+        ctx.lineTo(s * 0.48, -s * 0.14);
+        ctx.lineTo(s * 0.26, s * 0.62);
+        ctx.lineTo(-s * 0.36, s * 0.35);
+        ctx.lineTo(-s * 0.42, -s * 0.28);
+        ctx.closePath();
+        break;
+      case "suit": {
+        const r = s * 0.62;
+        if (p.suit === "D") {
+          ctx.moveTo(0, -r);
+          ctx.lineTo(r * 0.78, 0);
+          ctx.lineTo(0, r);
+          ctx.lineTo(-r * 0.78, 0);
+          ctx.closePath();
+        } else if (p.suit === "H") {
+          ctx.moveTo(0, r);
+          ctx.bezierCurveTo(-r * 1.1, r * 0.2, -r * 1.05, -r * 0.9, 0, -r * 0.32);
+          ctx.bezierCurveTo(r * 1.05, -r * 0.9, r * 1.1, r * 0.2, 0, r);
+          ctx.closePath();
+        } else if (p.suit === "S") {
+          ctx.moveTo(0, -r);
+          ctx.bezierCurveTo(r * 1.05, -r * 0.1, r * 0.95, r * 0.8, r * 0.16, r * 0.45);
+          ctx.lineTo(r * 0.34, r);
+          ctx.lineTo(-r * 0.34, r);
+          ctx.lineTo(-r * 0.16, r * 0.45);
+          ctx.bezierCurveTo(-r * 0.95, r * 0.8, -r * 1.05, -r * 0.1, 0, -r);
+          ctx.closePath();
+        } else {
+          // Club silhouette (geometric 3-lobe cardstock cut)
+          ctx.moveTo(0, -r * 0.95);
+          ctx.lineTo(r * 0.42, -r * 0.42);
+          ctx.lineTo(r * 0.92, -r * 0.15);
+          ctx.lineTo(r * 0.56, r * 0.42);
+          ctx.lineTo(r * 0.16, r * 0.32);
+          ctx.lineTo(r * 0.32, r * 0.96);
+          ctx.lineTo(-r * 0.32, r * 0.96);
+          ctx.lineTo(-r * 0.16, r * 0.32);
+          ctx.lineTo(-r * 0.56, r * 0.42);
+          ctx.lineTo(-r * 0.92, -r * 0.15);
+          ctx.lineTo(-r * 0.42, -r * 0.42);
+          ctx.closePath();
+        }
+        break;
+      }
+      default:
+        ctx.rect(-s * 0.5, -s * 0.5, s, s);
+        break;
+    }
+  }
+
+  clear(): void {
+    this.particles.length = 0;
+    if (this.ctx) {
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.clearRect(0, 0, this.width, this.height);
+    }
+  }
+}
+
+/* ============================================================================
+   Main PaperVfxEngine — Orchestrates All 3 Layers, Cut-Ins, Combos, 14 Heroes
+   ============================================================================ */
+export class PaperVfxEngine {
+  private readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private readonly tableLayer: HTMLElement;
+  private readonly fxLayer: HTMLElement;
+  private readonly cutInLayer: HTMLElement;
+  private readonly stampLayer: HTMLElement;
+  private readonly impactEl: HTMLElement;
+  private readonly multiplierEl: HTMLElement;
+  private readonly shake: TableShakeController;
+  private readonly canvas: PaperCanvasEngine;
+  private readonly getAnchors: () => VfxAnchors;
+  private readonly onShockCards: (tier: ShakeTier) => void;
+
+  private readonly timers = new Set<number>();
+  private readonly managedNodes = new Set<HTMLElement>();
+  private activeCutIn: HTMLElement | null = null;
+  private activePassBySide: Partial<Record<VfxSeatSide, HTMLElement>> = {};
+  private rafId = 0;
+  private lastTick = 0;
+
+  constructor(options: {
+    readonly tableEl: HTMLElement;
+    readonly tableLayer: HTMLElement;
+    readonly fxLayer: HTMLElement;
+    readonly cutInLayer: HTMLElement;
+    readonly stampLayer: HTMLElement;
+    readonly impactEl: HTMLElement;
+    readonly canvasEl: HTMLCanvasElement;
+    readonly multiplierEl: HTMLElement;
+    readonly seatEls: readonly HTMLElement[];
+    readonly getAnchors: () => VfxAnchors;
+    readonly onShockCards: (tier: ShakeTier) => void;
+  }) {
+    this.tableLayer = options.tableLayer;
+    this.fxLayer = options.fxLayer;
+    this.cutInLayer = options.cutInLayer;
+    this.stampLayer = options.stampLayer;
+    this.impactEl = options.impactEl;
+    this.multiplierEl = options.multiplierEl;
+    this.getAnchors = options.getAnchors;
+    this.onShockCards = options.onShockCards;
+    this.shake = new TableShakeController(options.tableEl, options.seatEls, this.reduced);
+    this.canvas = new PaperCanvasEngine(options.canvasEl, this.reduced);
+  }
+
+  resize(width: number, height: number): void {
+    this.canvas.resize(width, height);
+  }
+
+  withZeroedShake<T>(fn: () => T): T {
+    return this.shake.withZeroedTransform(fn);
+  }
+
+  private wakeLoop(): void {
+    if (this.rafId !== 0) return;
+    this.lastTick = performance.now();
+    this.rafId = requestAnimationFrame((now) => this.tick(now));
+  }
+
+  private tick(now: number): void {
+    const dt = Math.min(0.04, Math.max(0.001, (now - this.lastTick) / 1000));
+    this.lastTick = now;
+
+    this.shake.step(dt);
+    this.canvas.step(dt);
+
+    if (this.shake.active || this.canvas.active) {
+      this.rafId = requestAnimationFrame((ts) => this.tick(ts));
+    } else {
+      this.rafId = 0;
+    }
+  }
+
+  private schedule(delayMs: number, fn: () => void): number {
+    const id = window.setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, delayMs);
+    this.timers.add(id);
+    return id;
+  }
+
+  private mountNode(parent: HTMLElement, el: HTMLElement, totalMs: number, outAtMs?: number): void {
+    this.managedNodes.add(el);
+    parent.append(el);
+    if (outAtMs !== undefined && outAtMs < totalMs) {
+      this.schedule(outAtMs, () => {
+        if (el.isConnected) el.classList.add("is-out");
+      });
+    }
+    this.schedule(totalMs, () => {
+      this.removeNode(el);
+    });
+  }
+
+  private removeNode(el: HTMLElement): void {
+    this.managedNodes.delete(el);
+    if (this.activeCutIn === el) this.activeCutIn = null;
+    for (const side of ["player", "left", "right"] as const) {
+      if (this.activePassBySide[side] === el) {
+        delete this.activePassBySide[side];
+      }
+    }
+    el.remove();
+  }
+
+  private triggerImpactHitStop(
+    hitStopMs: number,
+    mode: ImpactMode,
+    onRelease: () => void,
+  ): void {
+    if (this.reduced.matches || hitStopMs <= 0) {
+      onRelease();
+      return;
+    }
+    const frame = document.createElement("div");
+    frame.className = `vfx-impact-frame mode-${mode}`;
+    this.impactEl.replaceChildren(frame);
+    this.impactEl.classList.add("is-active");
+
+    const flashDuration = Math.min(hitStopMs, 42);
+    this.schedule(flashDuration, () => {
+      this.impactEl.classList.remove("is-active");
+      this.impactEl.replaceChildren();
+    });
+    this.schedule(hitStopMs, onRelease);
+  }
+
+  private kickShake(tier: ShakeTier, dirX = 1, dirY = 1): void {
+    this.shake.impulse(tier, dirX, dirY);
+    if (tier === "medium" || tier === "heavy") {
+      this.onShockCards(tier);
+    }
+    this.wakeLoop();
+  }
+
+  private bounceMultiplier(intense = false): void {
+    const anchors = this.getAnchors();
+    const mr = anchors.multiplierRect;
+    const mx = mr.width > 0 ? mr.left + mr.width / 2 : anchors.centerX;
+    const my = mr.height > 0 ? mr.top + mr.height / 2 : anchors.mat.top;
+
+    this.multiplierEl.classList.remove("vfx-mult-hit");
+    void this.multiplierEl.offsetWidth;
+    this.multiplierEl.classList.add("vfx-mult-hit");
+    this.schedule(460, () => {
+      this.multiplierEl.classList.remove("vfx-mult-hit");
+    });
+
+    this.canvas.emitCardstockBurst(mx, my, intense ? 22 : 12, {
+      speedMin: 180,
+      speedMax: intense ? 540 : 380,
+      colors: [PALETTE.red, PALETTE.card, PALETTE.mint, PALETTE.blue],
+      includeSuits: false,
+      sizeMin: 6,
+      sizeMax: 13,
+      lifeMin: 0.4,
+      lifeMax: 0.72,
+    });
+    this.canvas.emitStarRing(mx, my, intense ? 115 : 78, PALETTE.red, PALETTE.card, 0.36, 12);
+    this.wakeLoop();
+  }
+
+  private spawnFeltStarburst(
+    localX: number,
+    localY: number,
+    size: number,
+    fill: string,
+    delayMs = 0,
+    durationMs = 520,
+    points = 16,
+  ): void {
+    if (this.reduced.matches) return;
+    const el = document.createElement("div");
+    el.className = "vfx-felt-starburst";
+    el.style.setProperty("--tx", `${localX.toFixed(1)}px`);
+    el.style.setProperty("--ty", `${localY.toFixed(1)}px`);
+    el.style.setProperty("--sz", `${size}px`);
+    el.style.setProperty("--delay", `${delayMs}ms`);
+    el.style.setProperty("--dur", `${durationMs}ms`);
+    el.innerHTML = buildStarburstSvg(points, 94, 54, fill);
+    this.mountNode(this.tableLayer, el, delayMs + durationMs + 40);
+  }
+
+  /* --------------------------------------------------------------------------
+     HeroCutInBanner — Reusable P5 Ultimate (780-900ms) & Snap (460-540ms)
+     -------------------------------------------------------------------------- */
+  playHeroCutIn(spec: HeroCutInSpec): void {
+    if (this.activeCutIn && this.activeCutIn.isConnected) {
+      const prev = this.activeCutIn;
+      prev.classList.add("is-out");
+      this.schedule(115, () => this.removeNode(prev));
+      this.activeCutIn = null;
+    }
+
+    const def = getCharacterDefinition(spec.characterId);
+    const bustUrl = `${resolveAssetUrl(def.svgPath)}#bust`;
+    const isSnap = spec.tier === "snap";
+    const hold = spec.holdMs ?? (isSnap ? 340 : 560);
+    const total = hold + (isSnap ? 175 : 220);
+
+    const el = document.createElement("div");
+    const sideClass =
+      isSnap && spec.side === "left"
+        ? " side-left"
+        : isSnap && spec.side === "right"
+          ? " side-right"
+          : "";
+    el.className = `vfx-cutin tone-${spec.tone}${isSnap ? " is-snap" : ""}${sideClass}`;
+
+    const motif = spec.motifSvg ?? buildCharacterMotifSvg(spec.characterId);
+    el.innerHTML = `
+      <div class="vfx-cutin-backing"></div>
+      <div class="vfx-cutin-rim"></div>
+      <div class="vfx-cutin-band"></div>
+      <div class="vfx-cutin-inner">
+        <div class="vfx-cutin-portrait">
+          <img src="${bustUrl}" alt="${escapeHtml(def.nameZh)}" />
+        </div>
+        <div class="vfx-cutin-copy">
+          <span class="vfx-cutin-kicker"><b>${escapeHtml(def.cardCode)}</b> ${escapeHtml(spec.kicker)}</span>
+          <div class="vfx-cutin-title">${buildRansomMarkup(spec.titleTokens)}</div>
+          ${spec.subtitle ? `<span class="vfx-cutin-sub">${escapeHtml(spec.subtitle)}</span>` : ""}
+        </div>
+        <div class="vfx-cutin-motif">${motif}</div>
+      </div>
+    `;
+
+    this.activeCutIn = el;
+    this.mountNode(this.cutInLayer, el, total, hold);
+
+    const anchors = this.getAnchors();
+    const wedgeColor =
+      spec.tone === "red"
+        ? [PALETTE.red, PALETTE.card, PALETTE.ink]
+        : spec.tone === "blue"
+          ? [PALETTE.blue, PALETTE.card, PALETTE.mint]
+          : spec.tone === "mint"
+            ? [PALETTE.mint, PALETTE.card, PALETTE.blue]
+            : [PALETTE.ink, PALETTE.card, PALETTE.red];
+    this.canvas.emitSpeedWedges(
+      anchors.centerX,
+      anchors.height * 0.38,
+      isSnap ? 10 : 18,
+      wedgeColor,
+      -0.1,
+    );
+    this.wakeLoop();
+  }
+
+  /* --------------------------------------------------------------------------
+     1. COMBO VFX (Bomb / Rocket / Straight / Double Straight / David Harp / Airplane / 4+2 / Long Surge)
+     -------------------------------------------------------------------------- */
+  playBomb(multiplier: number): void {
+    PaperSound.play("bomb");
+    const anchors = this.getAnchors();
+    const localCx = anchors.mat.width / 2;
+    const localCy = anchors.mat.height * 0.49;
+
+    this.triggerImpactHitStop(50, "bomb", () => {
+      this.kickShake("medium", 1, -1);
+      this.bounceMultiplier(true);
+
+      // 3-layer serrated starburst cardstock rings on felt
+      this.spawnFeltStarburst(localCx, localCy, 340, PALETTE.ink, 0, 520, 18);
+      this.spawnFeltStarburst(localCx, localCy, 270, PALETTE.red, 30, 500, 16);
+      this.spawnFeltStarburst(localCx, localCy, 190, PALETTE.card, 65, 440, 14);
+
+      // Canvas physical cardstock explosion: 42+ rotating shards, suits & speed wedges
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 270, PALETTE.red, PALETTE.card, 0.44, 18);
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 195, PALETTE.blue, PALETTE.card, 0.36, 14);
+      this.canvas.emitSpeedWedges(anchors.centerX, anchors.centerY, 20, [PALETTE.ink, PALETTE.card, PALETTE.red]);
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 44, {
+        speedMin: 260,
+        speedMax: 920,
+        includeSuits: true,
+        sizeMin: 10,
+        sizeMax: 23,
+        lifeMin: 0.65,
+        lifeMax: 1.25,
+      });
+      this.wakeLoop();
+
+      // Full-screen slanted ransom-note banner: BOMB! · 炸弹
+      const banner = document.createElement("div");
+      banner.className = "vfx-mega-banner";
+      banner.innerHTML = `
+        ${buildRansomMarkup([
+          { text: "BOMB!", tone: "red", tilt: -6, scale: 1.12, mono: true },
+          { text: "·", tone: "ink", tilt: 4, scale: 0.85 },
+          { text: "炸", tone: "ink", tilt: 5, scale: 1.12 },
+          { text: "弹", tone: "card", tilt: -4, scale: 1.15 },
+        ])}
+        <span class="vfx-mega-tag">MULTIPLIER ×${multiplier}</span>
+      `;
+      this.mountNode(this.cutInLayer, banner, 840, 660);
+    });
+  }
+
+  playRocket(multiplier: number): void {
+    PaperSound.play("rocket");
+    const anchors = this.getAnchors();
+    const localCx = anchors.mat.width / 2;
+    const localCy = anchors.mat.height * 0.49;
+
+    // Stage 1: Dual Joker Clash Cut-In (Red Joker top-left vs Black Joker bottom-right)
+    const clash = document.createElement("div");
+    clash.className = "vfx-rocket-clash";
+    clash.innerHTML = `
+      <div class="vfx-rocket-band is-red">
+        ${buildRansomMarkup([
+          { text: "RED", tone: "card", tilt: -4, mono: true },
+          { text: "大王", tone: "ink", tilt: 4 },
+        ])}
+        <img src="${resolveAssetUrl("assets/characters/joker-red.svg")}#bust" alt="红王" />
+      </div>
+      <div class="vfx-rocket-band is-black">
+        <img src="${resolveAssetUrl("assets/characters/joker-black.svg")}#bust" alt="黑王" />
+        ${buildRansomMarkup([
+          { text: "小王", tone: "red", tilt: -4 },
+          { text: "BLACK", tone: "card", tilt: 4, mono: true },
+        ])}
+      </div>
+    `;
+    this.mountNode(this.cutInLayer, clash, 960, 770);
+
+    // Stage 2: 80ms Hit-Stop + 2-frame high-contrast halftone Impact Frame -> Total Detonation
+    this.triggerImpactHitStop(80, "rocket", () => {
+      this.kickShake("heavy", -1, 1);
+      this.bounceMultiplier(true);
+
+      // Full-screen X-shaped dual cardstock tear scars
+      const xTear = document.createElement("div");
+      xTear.className = "vfx-rocket-x";
+      xTear.innerHTML = `<svg viewBox="0 0 1200 720" preserveAspectRatio="none" aria-hidden="true">
+        <polygon points="-40,70 1240,560 1240,665 -40,185" fill="${PALETTE.ink}"/>
+        <polygon points="-40,95 1240,585 1240,636 -40,152" fill="${PALETTE.card}"/>
+        <polygon points="-40,114 1240,602 1240,620 -40,136" fill="${PALETTE.red}"/>
+        <polygon points="-40,565 1240,65 1240,175 -40,670" fill="${PALETTE.ink}"/>
+        <polygon points="-40,590 1240,90 1240,145 -40,642" fill="${PALETTE.card}"/>
+        <polygon points="-40,608 1240,108 1240,128 -40,626" fill="${PALETTE.blue}"/>
+      </svg>`;
+      this.mountNode(this.fxLayer, xTear, 780);
+
+      // Felt 3-tier mega starbursts
+      this.spawnFeltStarburst(localCx, localCy, 420, PALETTE.ink, 0, 640, 22);
+      this.spawnFeltStarburst(localCx, localCy, 330, PALETTE.red, 35, 580, 18);
+      this.spawnFeltStarburst(localCx, localCy, 230, PALETTE.card, 75, 500, 16);
+
+      // Canvas 68+ cardstock confetti storm + speed wedges + 3 starburst rings
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 360, PALETTE.red, PALETTE.card, 0.52, 22);
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 275, PALETTE.ink, PALETTE.card, 0.44, 18);
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 190, PALETTE.mint, PALETTE.card, 0.36, 14);
+      this.canvas.emitSpeedWedges(anchors.centerX, anchors.centerY, 30, [
+        PALETTE.red,
+        PALETTE.card,
+        PALETTE.ink,
+        PALETTE.blue,
+      ]);
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 68, {
+        speedMin: 320,
+        speedMax: 1120,
+        includeSuits: true,
+        sizeMin: 11,
+        sizeMax: 26,
+        lifeMin: 0.78,
+        lifeMax: 1.45,
+      });
+      this.wakeLoop();
+
+      // Ransom-note mega typography: ROCKET!! · 天王炸
+      const banner = document.createElement("div");
+      banner.className = "vfx-mega-banner";
+      banner.innerHTML = `
+        ${buildRansomMarkup([
+          { text: "ROCKET!!", tone: "red", tilt: -6, scale: 1.15, mono: true },
+          { text: "·", tone: "card", tilt: 5, scale: 0.85 },
+          { text: "天", tone: "ink", tilt: 4, scale: 1.12 },
+          { text: "王", tone: "card", tilt: -4, scale: 1.16 },
+          { text: "炸", tone: "red", tilt: 5, scale: 1.18 },
+        ])}
+        <span class="vfx-mega-tag">ALL-OUT ×${multiplier}</span>
+      `;
+      this.mountNode(this.cutInLayer, banner, 980, 790);
+    });
+  }
+
+  playStraight(
+    cards: readonly Card[],
+    kind: "straight" | "double_straight",
+    characterId?: CharacterId,
+    side: VfxSeatSide = "player",
+  ): void {
+    // ♠K David exclusive Harp Step-Straight spectacle!
+    if (kind === "straight" && characterId === "s_k_david") {
+      this.playDavidHarpStraight(cards, side);
+      return;
+    }
+
+    PaperSound.play("straight");
+    const anchors = this.getAnchors();
+    const isDouble = kind === "double_straight";
+
+    // Build deduplicated ordered rank steps from real played cards
+    const sorted = [...cards].sort((a, b) => a.rankValue - b.rankValue);
+    const steps: string[] = [];
+    for (const c of sorted) {
+      const label = isDouble ? `${c.rank}${c.rank}` : c.rank;
+      if (steps[steps.length - 1] !== label) steps.push(label);
+    }
+    const displaySteps =
+      steps.length > 0
+        ? steps
+        : isDouble
+          ? ["55", "66", "77", "88"]
+          : ["5", "6", "7", "8", "9"];
+
+    // 1. Felt high-contrast origami chevron track (mint/white/ink/vermilion over cobalt felt)
+    const feltClip = document.createElement("div");
+    feltClip.className = "table-vfx-felt-clip";
+    const track = document.createElement("div");
+    track.className = `vfx-track-band${isDouble ? " is-double" : ""}`;
+    track.innerHTML = isDouble
+      ? `<svg viewBox="0 0 1000 220" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points="0,12 930,0 1000,48 930,96 0,84" fill="${PALETTE.card}" stroke="${PALETTE.ink}" stroke-width="5"/>
+          <polygon points="0,24 918,14 978,48 918,82 0,72" fill="${PALETTE.mint}"/>
+          <polygon points="0,124 930,112 1000,160 930,208 0,196" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="5"/>
+          <g fill="${PALETTE.ink}" opacity="0.92">
+            ${[70, 195, 320, 445, 570, 695, 820].map((x) => `<polygon points="${x},20 ${x + 48},48 ${x},76 ${x + 20},48"/>`).join("")}
+          </g>
+          <g fill="${PALETTE.card}" opacity="0.94">
+            ${[110, 235, 360, 485, 610, 735, 860].map((x) => `<polygon points="${x},132 ${x + 48},160 ${x},188 ${x + 20},160"/>`).join("")}
+          </g>
+        </svg>`
+      : `<svg viewBox="0 0 1000 180" preserveAspectRatio="none" aria-hidden="true">
+          <polygon points="0,18 925,4 1000,90 925,176 0,160" fill="${PALETTE.card}" stroke="${PALETTE.ink}" stroke-width="5"/>
+          <polygon points="0,34 912,22 974,90 912,158 0,144" fill="${PALETTE.mint}"/>
+          <g fill="${PALETTE.blue}">
+            ${[60, 180, 300, 420, 540, 660, 780, 880].map((x) => `<polygon points="${x},40 ${x + 54},90 ${x},140 ${x + 22},90"/>`).join("")}
+          </g>
+          <polygon points="0,82 950,74 965,90 950,106 0,98" fill="${PALETTE.red}" opacity="0.9"/>
+        </svg>`;
+    feltClip.append(track);
+    this.mountNode(this.tableLayer, feltClip, 860);
+
+    // 2. Over-card domino rank step ladder + STRAIGHT / DOUBLE STRAIGHT ransom stamp
+    const ladder = document.createElement("div");
+    ladder.className = "vfx-rank-ladder";
+    ladder.style.setProperty("--ax", `${anchors.centerX}px`);
+    ladder.style.setProperty("--ay", `${anchors.mat.top + anchors.mat.height * 0.34}px`);
+
+    const stepChips = displaySteps
+      .map(
+        (rank, i) =>
+          `${i > 0 ? `<span class="vfx-rank-sep">›</span>` : ""}<span class="vfx-rank-step${isDouble ? " is-double-step" : ""}" style="--step-delay:${i * 34}ms">${escapeHtml(rank)}</span>`,
+      )
+      .join("");
+
+    const titleTokens: readonly RansomToken[] = isDouble
+      ? [
+          { text: "DOUBLE STRAIGHT", tone: "blue", tilt: -4, mono: true },
+          { text: "·", tone: "card", tilt: 4, scale: 0.85 },
+          { text: "连", tone: "red", tilt: 5 },
+          { text: "对", tone: "ink", tilt: -3 },
+        ]
+      : [
+          { text: "STRAIGHT", tone: "blue", tilt: -4, mono: true },
+          { text: "·", tone: "mint", tilt: 4, scale: 0.85 },
+          { text: "顺", tone: "red", tilt: 4 },
+          { text: "子", tone: "card", tilt: -3 },
+        ];
+
+    ladder.innerHTML = `
+      <div style="font-size:clamp(20px,3.2vh,34px)">${buildRansomMarkup(titleTokens)}</div>
+      <div class="vfx-rank-steps">${stepChips}</div>
+    `;
+    this.mountNode(this.fxLayer, ladder, 920, 740);
+
+    // 3. Canvas wake paper trail along the track
+    this.canvas.emitPaperTrail(
+      anchors.mat.left + 30,
+      anchors.centerY + 26,
+      anchors.mat.right - 30,
+      anchors.centerY - 26,
+      isDouble ? 24 : 16,
+      isDouble
+        ? [PALETTE.blue, PALETTE.red, PALETTE.card, PALETTE.mint]
+        : [PALETTE.blue, PALETTE.mint, PALETTE.card],
+    );
+    this.canvas.emitSpeedWedges(
+      anchors.centerX,
+      anchors.centerY,
+      isDouble ? 14 : 10,
+      [PALETTE.blue, PALETTE.mint, PALETTE.card],
+      -0.08,
+    );
+    this.wakeLoop();
+  }
+
+  playDavidHarpStraight(cards: readonly Card[], side: VfxSeatSide = "player"): void {
+    PaperSound.play("harp");
+    const anchors = this.getAnchors();
+    const sorted = [...cards].sort((a, b) => a.rankValue - b.rankValue);
+    const ranks = sorted.length > 0 ? sorted.map((c) => c.rank) : ["3", "5", "7", "9", "J"];
+
+    // 1. Five taut paper-cut harp strings across the felt
+    const rig = document.createElement("div");
+    rig.className = "vfx-harp-rig";
+    const stringYs = [22, 42, 62, 82, 102];
+    const stringColors = [PALETTE.card, PALETTE.mint, PALETTE.card, PALETTE.mint, PALETTE.card];
+    rig.innerHTML = `<svg viewBox="0 0 860 124" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="0,8 28,0 28,124 0,116" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+      <polygon points="860,8 832,0 832,124 860,116" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+      ${stringYs
+        .map(
+          (y, idx) => `
+          <line class="vfx-harp-string" style="--pluck-delay:${idx * 56}ms"
+            x1="24" y1="${y}" x2="836" y2="${y}"
+            stroke="${stringColors[idx]}" stroke-width="4" stroke-linecap="square"/>
+          <polygon points="24,${y - 6} 36,${y} 24,${y + 6}" fill="${PALETTE.red}"/>
+          <polygon points="836,${y - 6} 824,${y} 836,${y + 6}" fill="${PALETTE.red}"/>`,
+        )
+        .join("")}
+    </svg>`;
+    this.mountNode(this.tableLayer, rig, 1080);
+
+    // 2. Sequential popping cardstock music notes + step rank badges over cards
+    const count = Math.min(7, ranks.length);
+    const spanStart = anchors.mat.left + anchors.mat.width * 0.24;
+    const spanEnd = anchors.mat.left + anchors.mat.width * 0.76;
+    const glyphs = ["♪", "♫", "♪", "♫", "♪", "♫", "♪"];
+    for (let i = 0; i < count; i += 1) {
+      const ratio = count > 1 ? i / (count - 1) : 0.5;
+      const nx = spanStart + (spanEnd - spanStart) * ratio;
+      const ny = anchors.centerY - 12 + (i % 2 === 0 ? -12 : 12);
+      const note = document.createElement("div");
+      note.className = "vfx-harp-note";
+      note.style.setProperty("--nx", `${nx.toFixed(1)}px`);
+      note.style.setProperty("--ny", `${ny.toFixed(1)}px`);
+      note.style.setProperty("--note-delay", `${i * 62}ms`);
+      note.textContent = `${glyphs[i % glyphs.length]} ${ranks[i] ?? ""}`;
+      this.mountNode(this.fxLayer, note, 860 + i * 62);
+    }
+
+    // 3. Snap Cut-In for David
+    this.playHeroCutIn({
+      characterId: "s_k_david",
+      tier: "snap",
+      tone: "blue",
+      kicker: "DAVID · HARP STEP",
+      titleTokens: [
+        { text: "竖琴", tone: "card", tilt: -4 },
+        { text: "跳音", tone: "mint", tilt: 4 },
+        { text: "♫", tone: "red", tilt: -6 },
+      ],
+      subtitle: ranks.join(" › "),
+      side,
+      holdMs: 420,
+    });
+
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 18, {
+      speedMin: 160,
+      speedMax: 440,
+      colors: [PALETTE.mint, PALETTE.card, PALETTE.blue],
+      gravity: 340,
+      sizeMin: 8,
+      sizeMax: 15,
+    });
+    this.wakeLoop();
+  }
+
+  playAirplane(
+    kind: "airplane" | "airplane_single" | "airplane_pair",
+    side: VfxSeatSide = "player",
+  ): void {
+    PaperSound.play("plane");
+    const anchors = this.getAnchors();
+    const reverseDir = side === "right";
+
+    // Subtle airflow tremor on table
+    this.schedule(180, () => {
+      this.kickShake("micro", reverseDir ? -1 : 1, -1);
+    });
+
+    // Multi-layer 3D paper-cut origami airplane SVG + detached shadow + 3 torn slipstream ribbons
+    const stage = document.createElement("div");
+    stage.className = "vfx-airplane-stage";
+    const dirClass = reverseDir ? " dir-rl" : "";
+    stage.innerHTML = `
+      <div class="vfx-airplane-shadow${dirClass}">
+        <svg viewBox="0 0 320 170" aria-hidden="true">
+          <polygon points="310,64 24,18 96,94 64,154 146,112 222,148" fill="${PALETTE.ink}"/>
+        </svg>
+      </div>
+      <div class="vfx-airplane-craft${dirClass}">
+        <svg viewBox="0 0 420 190" aria-hidden="true">
+          <!-- 3 serrated torn-paper airflow ribbons trailing behind -->
+          <polygon points="0,58 148,52 132,68 18,74 36,64" fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+          <polygon points="16,104 176,90 160,110 26,120 48,110" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="2.5"/>
+          <polygon points="40,148 192,126 178,144 54,162" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+          <!-- Layered origami paper airplane with #die rim and #layer cast shadow -->
+          <g filter="url(#die)">
+            <polygon points="408,76 122,22 204,104" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="3" filter="url(#layer)"/>
+            <polygon points="408,76 204,104 176,168 242,118" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+            <polygon points="408,76 242,118 318,162" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3" filter="url(#layer)"/>
+            <polygon points="408,76 196,96 248,112" fill="${PALETTE.mint}"/>
+            <line x1="404" y1="77" x2="180" y2="112" stroke="${PALETTE.ink}" stroke-width="2.5" stroke-dasharray="7 5"/>
+          </g>
+        </svg>
+      </div>
+    `;
+    this.mountNode(this.fxLayer, stage, 920);
+
+    // Slanted AIRPLANE callout stamp
+    const wingSub =
+      kind === "airplane_single"
+        ? "+单翼"
+        : kind === "airplane_pair"
+          ? "+双翼"
+          : null;
+    const banner = document.createElement("div");
+    banner.className = "vfx-mega-banner";
+    banner.style.top = "38%";
+    banner.innerHTML = `
+      ${buildRansomMarkup([
+        { text: "AIRPLANE", tone: "blue", tilt: -5, mono: true },
+        { text: "·", tone: "mint", tilt: 4, scale: 0.85 },
+        { text: "飞", tone: "red", tilt: 5 },
+        { text: "机", tone: "card", tilt: -4 },
+        ...(wingSub ? [{ text: wingSub, tone: "ink" as const, tilt: 6, scale: 0.82 }] : []),
+      ])}
+    `;
+    this.mountNode(this.cutInLayer, banner, 840, 660);
+
+    // Trailing cardstock slipstream wake on Canvas
+    const startX = reverseDir ? anchors.width * 0.92 : anchors.width * 0.08;
+    const endX = reverseDir ? anchors.width * 0.1 : anchors.width * 0.9;
+    this.canvas.emitPaperTrail(startX, anchors.height * 0.62, endX, anchors.height * 0.24, 28, [
+      PALETTE.card,
+      PALETTE.blue,
+      PALETTE.red,
+      PALETTE.mint,
+    ]);
+    this.wakeLoop();
+  }
+
+  playFourWithTwo(): void {
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+    this.kickShake("light", 1, 1);
+
+    // Heavy four-pillar cobalt/ink cardstock compression frame slamming onto table center
+    const frame = document.createElement("div");
+    frame.className = "vfx-crush-frame";
+    frame.style.setProperty("--ax", `${anchors.centerX}px`);
+    frame.style.setProperty("--ay", `${anchors.centerY}px`);
+    frame.innerHTML = `<svg viewBox="0 0 440 180" aria-hidden="true">
+      <g filter="url(#die)">
+        <polygon points="8,8 84,8 68,28 28,28 28,68 8,84" fill="${PALETTE.blue}"/>
+        <polygon points="432,8 356,8 372,28 412,28 412,68 432,84" fill="${PALETTE.ink}"/>
+        <polygon points="8,172 84,172 68,152 28,152 28,112 8,96" fill="${PALETTE.ink}"/>
+        <polygon points="432,172 356,172 372,152 412,152 412,112 432,96" fill="${PALETTE.blue}"/>
+      </g>
+      <polygon points="220,2 238,24 202,24" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+      <polygon points="220,178 238,156 202,156" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5"/>
+    </svg>`;
+    this.mountNode(this.fxLayer, frame, 720);
+
+    const badge = document.createElement("div");
+    badge.className = "vfx-mega-banner";
+    badge.style.top = `${anchors.mat.top + anchors.mat.height * 0.32}px`;
+    badge.innerHTML = buildRansomMarkup([
+      { text: "4+2", tone: "blue", tilt: -5, mono: true },
+      { text: "·", tone: "card", tilt: 3, scale: 0.85 },
+      { text: "重", tone: "ink", tilt: 4 },
+      { text: "压", tone: "red", tilt: -4 },
+    ]);
+    this.mountNode(this.cutInLayer, badge, 740, 560);
+
+    this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 170, PALETTE.blue, PALETTE.card, 0.38, 12);
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 20, {
+      speedMin: 200,
+      speedMax: 560,
+      colors: [PALETTE.blue, PALETTE.ink, PALETTE.card, PALETTE.red],
+      sizeMin: 8,
+      sizeMax: 16,
+    });
+    this.wakeLoop();
+  }
+
+  playLongComboSurge(multiplier: number): void {
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+    this.bounceMultiplier(true);
+    this.kickShake("light", -1, 1);
+
+    const mx = anchors.multiplierRect.width > 0
+      ? anchors.multiplierRect.left + anchors.multiplierRect.width / 2
+      : anchors.centerX;
+    const my = anchors.multiplierRect.height > 0
+      ? anchors.multiplierRect.top + anchors.multiplierRect.height / 2
+      : anchors.mat.top;
+
+    const sash = document.createElement("div");
+    sash.className = "vfx-sash-beam";
+    sash.innerHTML = `<svg viewBox="0 0 ${anchors.width} ${anchors.height}" aria-hidden="true">
+      <polygon points="${mx - 26},${my} ${mx + 26},${my} ${anchors.centerX + 82},${anchors.centerY + 24} ${anchors.centerX - 82},${anchors.centerY + 24}"
+        fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="4" opacity="0.9"/>
+      <polygon points="${mx - 10},${my} ${mx + 10},${my} ${anchors.centerX + 34},${anchors.centerY + 24} ${anchors.centerX - 34},${anchors.centerY + 24}"
+        fill="${PALETTE.blue}"/>
+    </svg>`;
+    this.mountNode(this.fxLayer, sash, 860);
+
+    const banner = document.createElement("div");
+    banner.className = "vfx-mega-banner";
+    banner.style.top = `${anchors.mat.top + anchors.mat.height * 0.28}px`;
+    banner.innerHTML = buildRansomMarkup([
+      { text: "长阵加冕", tone: "red", tilt: -4 },
+      { text: `×${multiplier}`, tone: "blue", tilt: 5, mono: true },
+    ]);
+    this.mountNode(this.cutInLayer, banner, 840, 650);
+  }
+
+  /* --------------------------------------------------------------------------
+     2. BIDDING & LANDLORD CORONATION
+     -------------------------------------------------------------------------- */
+  playBid(side: VfxSeatSide, bid: 0 | 1 | 2 | 3, characterId: CharacterId): void {
+    const anchors = this.getAnchors();
+    const seatPt = anchors.seats[side];
+    const ax = clamp(
+      side === "player" ? anchors.handBand.centerX : seatPt.cardAnchorX,
+      110,
+      anchors.width - 110,
+    );
+    const ay = clamp(
+      side === "player" ? anchors.handBand.topY - 12 : seatPt.bustCenterY - 14,
+      78,
+      anchors.height - 78,
+    );
+
+    if (bid === 0) {
+      PaperSound.play("pass");
+      const stamp = document.createElement("div");
+      stamp.className = "vfx-bid-stamp";
+      stamp.style.setProperty("--ax", `${ax}px`);
+      stamp.style.setProperty("--ay", `${ay}px`);
+      stamp.style.setProperty("--stamp-tilt", side === "left" ? "5deg" : "-5deg");
+      stamp.innerHTML = `<span class="vfx-bid-card bid-0">不叫 / PASS</span>`;
+      this.mountNode(this.stampLayer, stamp, 860, 680);
+      return;
+    }
+
+    if (bid === 1 || bid === 2) {
+      PaperSound.play("stamp");
+      const stamp = document.createElement("div");
+      stamp.className = "vfx-bid-stamp";
+      stamp.style.setProperty("--ax", `${ax}px`);
+      stamp.style.setProperty("--ay", `${ay}px`);
+      stamp.style.setProperty("--stamp-tilt", side === "left" ? "6deg" : "-6deg");
+      stamp.innerHTML = `<span class="vfx-bid-card bid-${bid}">叫 ${bid} 分${bid === 2 ? "!!" : "!"}</span>`;
+      this.mountNode(this.stampLayer, stamp, 940, 750);
+
+      this.canvas.emitSpeedWedges(ax, ay, bid === 2 ? 12 : 8, [PALETTE.blue, PALETTE.card, PALETTE.mint]);
+      this.canvas.emitCardstockBurst(ax, ay, bid === 2 ? 14 : 8, {
+        speedMin: 160,
+        speedMax: 420,
+        colors: [PALETTE.blue, PALETTE.card, PALETTE.mint],
+        sizeMin: 7,
+        sizeMax: 14,
+      });
+      this.wakeLoop();
+      return;
+    }
+
+    // bid === 3 -> P5 Snap Character Cut-In + Coral Red declaration + Light Table Shake
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    this.kickShake("light", side === "right" ? -1 : 1, 1);
+
+    this.playHeroCutIn({
+      characterId,
+      tier: "snap",
+      tone: "red",
+      kicker: "BID 3 · ALL IN",
+      titleTokens: [
+        { text: "3分", tone: "card", tilt: -6, scale: 1.15, mono: true },
+        { text: "·", tone: "ink", tilt: 4, scale: 0.85 },
+        { text: "抢", tone: "ink", tilt: 5, scale: 1.1 },
+        { text: "地", tone: "card", tilt: -3, scale: 1.1 },
+        { text: "主!!", tone: "red", tilt: 5, scale: 1.16 },
+      ],
+      side,
+      holdMs: 460,
+    });
+
+    this.canvas.emitCardstockBurst(ax, ay, 24, {
+      speedMin: 220,
+      speedMax: 620,
+      colors: [PALETTE.red, PALETTE.card, PALETTE.ink],
+      includeSuits: true,
+      sizeMin: 9,
+      sizeMax: 18,
+    });
+    this.wakeLoop();
+  }
+
+  playLandlordDecided(side: VfxSeatSide, characterId: CharacterId, bid: number): void {
+    PaperSound.play("cutin");
+    PaperSound.play("bell");
+    const anchors = this.getAnchors();
+    const def = getCharacterDefinition(characterId);
+
+    this.kickShake("light", 1, -1);
+
+    // 1. P5 Landlord Coronation Banner
+    this.playHeroCutIn({
+      characterId,
+      tier: "ultimate",
+      tone: "red",
+      kicker: `LANDLORD · ${bid} 分登基`,
+      titleTokens: [
+        { text: "LANDLORD", tone: "ink", tilt: -5, mono: true },
+        { text: "·", tone: "card", tilt: 3, scale: 0.85 },
+        { text: "地主", tone: "card", tilt: 4, scale: 1.12 },
+        { text: "加冕", tone: "blue", tilt: -4, scale: 1.14 },
+      ],
+      subtitle: `${def.cardCode} ${def.nameZh} 执掌三张底牌`,
+      motifSvg: `<svg viewBox="0 0 102 78" color="${PALETTE.card}" aria-hidden="true"><use href="#crown"/></svg>`,
+      holdMs: 560,
+    });
+
+    // 2. Paper-fan confetti burst at center for the 3 bottom cards
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 34, {
+      speedMin: 220,
+      speedMax: 720,
+      colors: [PALETTE.red, PALETTE.card, PALETTE.blue, PALETTE.mint],
+      includeSuits: true,
+      sizeMin: 9,
+      sizeMax: 19,
+    });
+
+    // 3. Physical paper crown dropping with slam bounce onto the landlord seat bust
+    const seatPt = anchors.seats[side];
+    const cx = clamp(seatPt.bustCenterX, 70, anchors.width - 70);
+    const cy = clamp(seatPt.bustCenterY - 24, 62, anchors.height - 80);
+
+    const crown = document.createElement("div");
+    crown.className = "vfx-crown-drop";
+    crown.style.setProperty("--ax", `${cx}px`);
+    crown.style.setProperty("--ay", `${cy}px`);
+    crown.innerHTML = `<svg viewBox="0 0 102 78" aria-hidden="true"><use href="#crown"/></svg>`;
+    this.mountNode(this.stampLayer, crown, 880);
+
+    this.schedule(260, () => {
+      this.canvas.emitStarRing(cx, cy + 12, 92, PALETTE.red, PALETTE.card, 0.36, 12);
+      this.canvas.emitCardstockBurst(cx, cy + 8, 16, {
+        speedMin: 160,
+        speedMax: 420,
+        colors: [PALETTE.red, PALETTE.mint, PALETTE.card],
+        sizeMin: 7,
+        sizeMax: 14,
+      });
+      this.wakeLoop();
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     3. PASS STAMP (Anchored DIRECTLY ABOVE Seat Cards) & TRICK CLEAR WIND
+     -------------------------------------------------------------------------- */
+  playPass(side: VfxSeatSide, trickCleared: boolean): void {
+    PaperSound.play("pass");
+    const anchors = this.getAnchors();
+
+    // Evict any lingering pass stamp on the same side so stamps never stack messily
+    const prev = this.activePassBySide[side];
+    if (prev && prev.isConnected) {
+      this.removeNode(prev);
+    }
+
+    let ax: number;
+    let ay: number;
+    let tilt: string;
+    let whipX: string;
+
+    if (side === "left") {
+      ax = clamp(anchors.seats.left.cardAnchorX, 88, anchors.width - 88);
+      ay = clamp(anchors.seats.left.cardAnchorY, 72, anchors.height - 72);
+      tilt = "7deg";
+      whipX = "-74px";
+    } else if (side === "right") {
+      ax = clamp(anchors.seats.right.cardAnchorX, 88, anchors.width - 88);
+      ay = clamp(anchors.seats.right.cardAnchorY, 72, anchors.height - 72);
+      tilt = "-7deg";
+      whipX = "74px";
+    } else {
+      // Player: boldly anchored directly over the player hand fan upper-middle area
+      ax = clamp(anchors.handBand.centerX, 118, anchors.width - 118);
+      ay = clamp(anchors.handBand.topY + 22, 80, anchors.height - 68);
+      tilt = "-4deg";
+      whipX = "98px";
+    }
+
+    const stamp = document.createElement("div");
+    stamp.className = `vfx-pass-stamp${side === "player" ? " is-player" : ""}`;
+    stamp.dataset.passSide = side;
+    stamp.style.setProperty("--ax", `${ax.toFixed(1)}px`);
+    stamp.style.setProperty("--ay", `${ay.toFixed(1)}px`);
+    stamp.style.setProperty("--stamp-tilt", tilt);
+    stamp.style.setProperty("--whip-x", whipX);
+    stamp.innerHTML = `
+      <span class="vfx-pass-slashes" aria-hidden="true"></span>
+      <span class="vfx-pass-body">
+        <span class="vfx-pass-en">PASS</span>
+        <span class="vfx-pass-dot">·</span>
+        <span class="vfx-pass-zh">过</span>
+      </span>
+    `;
+
+    this.activePassBySide[side] = stamp;
+    this.mountNode(this.stampLayer, stamp, 920, 740);
+
+    // Subtle crisp white/ink cardstock sparks behind stamp impact
+    this.canvas.emitSpeedWedges(ax, ay, 6, [PALETTE.card, PALETTE.ink], side === "left" ? 0.14 : -0.14);
+    this.wakeLoop();
+
+    if (trickCleared) {
+      this.schedule(130, () => this.playTrickCleared());
+    }
+  }
+
+  playTrickCleared(): void {
+    const anchors = this.getAnchors();
+    PaperSound.play("slide");
+
+    // Mint/white cardstock wind gust gliding across the felt
+    const feltClip = document.createElement("div");
+    feltClip.className = "table-vfx-felt-clip";
+    const wind = document.createElement("div");
+    wind.className = "vfx-wind-sweep";
+    wind.innerHTML = `<svg viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="0,126 880,68 1000,98 860,136 0,174" fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="4" opacity="0.92"/>
+      <polygon points="40,214 960,152 1000,192 910,226 10,256" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="3" opacity="0.9"/>
+      <polygon points="0,282 820,236 910,264 780,298 0,322" fill="${PALETTE.mint}" opacity="0.78"/>
+    </svg>`;
+    feltClip.append(wind);
+    this.mountNode(this.tableLayer, feltClip, 660);
+
+    // Crisp NEW LEAD · 自由领出 badge
+    const badge = document.createElement("div");
+    badge.className = "vfx-lead-badge";
+    badge.style.setProperty("--ax", `${anchors.centerX}px`);
+    badge.style.setProperty("--ay", `${anchors.centerY}px`);
+    badge.innerHTML = `<div style="font-size:clamp(16px,2.4vh,24px)">${buildRansomMarkup([
+      { text: "NEW LEAD", tone: "mint", tilt: -4, mono: true },
+      { text: "·", tone: "blue", tilt: 4, scale: 0.85 },
+      { text: "自由领出", tone: "card", tilt: 3 },
+    ])}</div>`;
+    this.mountNode(this.fxLayer, badge, 760, 580);
+
+    this.canvas.emitPaperTrail(
+      anchors.mat.left + 40,
+      anchors.centerY + 24,
+      anchors.mat.right - 40,
+      anchors.centerY - 24,
+      16,
+      [PALETTE.mint, PALETTE.card],
+    );
+    this.wakeLoop();
+  }
+
+  /* --------------------------------------------------------------------------
+     4. ALL 14 PARIS-CANON CHARACTER SKILL SPECTACLES
+     -------------------------------------------------------------------------- */
+
+  // ♥J La Hire
+  playLaHireAwakened(side: VfxSeatSide): void {
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+    const localCx = anchors.mat.width / 2;
+    const localCy = anchors.mat.height * 0.5;
+
+    this.kickShake("light", 1, -1);
+    this.playHeroCutIn({
+      characterId: "lahire",
+      tier: "ultimate",
+      tone: "blue",
+      kicker: "LA HIRE · AWAKENED",
+      titleTokens: [
+        { text: "狂热", tone: "red", tilt: -5 },
+        { text: "冲锋", tone: "card", tilt: 4 },
+        { text: "·", tone: "ink", tilt: -2, scale: 0.8 },
+        { text: "双接!!", tone: "mint", tilt: 5 },
+      ],
+      subtitle: "觉醒发动 · 下家须连续接两手！",
+      side,
+    });
+
+    // Twin shockwaves slamming the felt
+    this.spawnFeltStarburst(localCx - 56, localCy, 240, PALETTE.blue, 0, 500, 14);
+    this.spawnFeltStarburst(localCx + 56, localCy, 240, PALETTE.red, 90, 500, 14);
+    this.canvas.emitStarRing(anchors.centerX - 42, anchors.centerY, 175, PALETTE.blue, PALETTE.card, 0.4, 14);
+    this.canvas.emitStarRing(anchors.centerX + 42, anchors.centerY, 175, PALETTE.red, PALETTE.card, 0.44, 14);
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 26, {
+      colors: [PALETTE.blue, PALETTE.red, PALETTE.card, PALETTE.mint],
+      includeSuits: true,
+    });
+    this.wakeLoop();
+  }
+
+  playDoubleReceivePulse(status: "activated" | "progressed" | "broken_by_bomb", targetSide: VfxSeatSide): void {
+    const anchors = this.getAnchors();
+    const pt = anchors.seats[targetSide];
+    const cx = targetSide === "player" ? anchors.centerX : pt.cardAnchorX;
+    const cy = targetSide === "player" ? anchors.mat.bottom - 38 : pt.cardAnchorY;
+
+    if (status === "broken_by_bomb") {
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 16, {
+        colors: [PALETTE.red, PALETTE.ink, PALETTE.card],
+      });
+    } else {
+      PaperSound.play("stamp");
+      this.canvas.emitStarRing(cx, cy, 110, PALETTE.red, PALETTE.card, 0.34, 12);
+      this.canvas.emitSpeedWedges(cx, cy, 8, [PALETTE.blue, PALETTE.red, PALETTE.card]);
+    }
+    this.wakeLoop();
+  }
+
+  // ♦K Caesar
+  playCaesarCut(side: VfxSeatSide, removedCount: number, remainingLabel: string): void {
+    PaperSound.play("cut");
+    PaperSound.play("cutin");
+    const anchors = this.getAnchors();
+
+    this.triggerImpactHitStop(55, "cut", () => {
+      this.kickShake("light", -1, 1);
+
+      // Giant full-screen paper-cut scissors blades snapping shut + white/vermilion cut line
+      const sc = document.createElement("div");
+      sc.className = "vfx-caesar-scissors";
+      sc.innerHTML = `
+        <svg class="vfx-caesar-blade upper" viewBox="0 0 640 120" aria-hidden="true">
+          <polygon points="88,46 620,16 638,44 102,88" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="4"/>
+          <polygon points="220,40 618,18 632,38 232,68" fill="${PALETTE.mint}"/>
+          <polygon points="310,36 614,20 624,31 322,52" fill="${PALETTE.card}"/>
+          <circle cx="64" cy="64" r="36" fill="none" stroke="${PALETTE.red}" stroke-width="14"/>
+          <circle cx="290" cy="58" r="14" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="4"/>
+        </svg>
+        <svg class="vfx-caesar-blade lower" viewBox="0 0 640 120" aria-hidden="true">
+          <polygon points="88,74 620,104 638,76 102,32" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="4"/>
+          <polygon points="220,80 618,102 632,82 232,52" fill="${PALETTE.blue}"/>
+          <polygon points="310,84 614,100 624,89 322,68" fill="${PALETTE.card}"/>
+          <circle cx="64" cy="56" r="36" fill="none" stroke="${PALETTE.red}" stroke-width="14"/>
+        </svg>
+        <div class="vfx-caesar-slash-line"></div>
+      `;
+      this.mountNode(this.fxLayer, sc, 620);
+
+      this.playHeroCutIn({
+        characterId: "caesar",
+        tier: "ultimate",
+        tone: "red",
+        kicker: "CAESAR · DIVIDE & RULE",
+        titleTokens: [
+          { text: "分而", tone: "card", tilt: -5 },
+          { text: "治之", tone: "ink", tilt: 5 },
+          { text: "✂", tone: "mint", tilt: -8 },
+        ],
+        subtitle: `剪去 ${removedCount} 张桌牌 → ${remainingLabel}`,
+        side,
+        holdMs: 520,
+      });
+
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 34, {
+        speedMin: 260,
+        speedMax: 840,
+        colors: [PALETTE.card, PALETTE.red, PALETTE.blue, PALETTE.ink],
+        includeSuits: true,
+        sizeMin: 9,
+        sizeMax: 20,
+      });
+      this.wakeLoop();
+    });
+  }
+
+  // ♣Q Argine
+  playArgineAwakened(side: VfxSeatSide, chargesLeft: number): void {
+    PaperSound.play("cutin");
+    PaperSound.play("bell");
+    const anchors = this.getAnchors();
+
+    this.playHeroCutIn({
+      characterId: "c_q_argine",
+      tier: "ultimate",
+      tone: "mint",
+      kicker: "ARGINE · ANAGRAM AWAKENED",
+      titleTokens: [
+        { text: "密文", tone: "blue", tilt: -4 },
+        { text: "重铸!!", tone: "red", tilt: 5 },
+      ],
+      subtitle: `觉醒完成 · 接下来 ${chargesLeft} 手出牌复制字母牌`,
+      side,
+    });
+
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 26, {
+      colors: [PALETTE.mint, PALETTE.blue, PALETTE.card, PALETTE.red],
+      includeSuits: true,
+    });
+    this.wakeLoop();
+  }
+
+  playArgineLetterAdded(side: VfxSeatSide, letterRank: string): void {
+    PaperSound.play("cutin");
+    const anchors = this.getAnchors();
+    const targetX =
+      side === "player" ? anchors.handBand.centerX : anchors.seats[side].cardAnchorX;
+    const targetY =
+      side === "player" ? anchors.handBand.centerY : anchors.seats[side].cardAnchorY;
+
+    this.playHeroCutIn({
+      characterId: "c_q_argine",
+      tier: "snap",
+      tone: "mint",
+      kicker: "ARGINE · LETTER FORGE",
+      titleTokens: [
+        { text: "密文", tone: "blue", tilt: -4 },
+        { text: `+${letterRank}`, tone: "red", tilt: 6, mono: true },
+      ],
+      side,
+      holdMs: 310,
+    });
+
+    const seal = document.createElement("div");
+    seal.className = "vfx-fly-seal";
+    seal.style.setProperty("--sx", `${anchors.centerX}px`);
+    seal.style.setProperty("--sy", `${anchors.centerY}px`);
+    seal.style.setProperty("--dx", `${(targetX - anchors.centerX).toFixed(1)}px`);
+    seal.style.setProperty("--dy", `${(targetY - anchors.centerY).toFixed(1)}px`);
+    seal.textContent = letterRank;
+    this.mountNode(this.fxLayer, seal, 680);
+
+    this.canvas.emitPaperTrail(anchors.centerX, anchors.centerY, targetX, targetY, 12, [
+      PALETTE.mint,
+      PALETTE.card,
+      PALETTE.blue,
+    ]);
+    this.wakeLoop();
+  }
+
+  // ♠Q Pallas
+  playPallasTrapTriggered(ownerSide: VfxSeatSide, comboLabel: string): void {
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+
+    this.kickShake("light", ownerSide === "right" ? -1 : 1, 1);
+
+    // Serrated cardstock bear-trap jaws snapping shut over the table cards
+    const trap = document.createElement("div");
+    trap.className = "vfx-pallas-trap";
+    trap.style.setProperty("--ax", `${anchors.centerX}px`);
+    trap.style.setProperty("--ay", `${anchors.centerY}px`);
+    trap.innerHTML = `
+      <svg class="vfx-pallas-jaw top" viewBox="0 0 420 200" aria-hidden="true">
+        <polygon points="18,16 402,16 392,76 356,42 320,88 282,42 246,92 210,44 174,92 138,42 100,88 64,42 28,76"
+          fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="4"/>
+      </svg>
+      <svg class="vfx-pallas-jaw bottom" viewBox="0 0 420 200" aria-hidden="true">
+        <polygon points="18,184 402,184 392,124 356,158 320,112 282,158 246,108 210,156 174,108 138,158 100,112 64,158 28,124"
+          fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="4"/>
+      </svg>
+    `;
+    this.mountNode(this.fxLayer, trap, 800);
+
+    this.playHeroCutIn({
+      characterId: "s_q_pallas",
+      tier: "ultimate",
+      tone: "blue",
+      kicker: "PALLAS · AMBUSH SEIZED",
+      titleTokens: [
+        { text: "智计", tone: "card", tilt: -4 },
+        { text: "伏兵", tone: "red", tilt: 5 },
+        { text: "反客!!", tone: "mint", tilt: -3 },
+      ],
+      subtitle: `${comboLabel} 牌权反归帕拉斯所有！`,
+      side: ownerSide,
+    });
+
+    const targetX = ownerSide === "player" ? anchors.handBand.centerX : anchors.seats[ownerSide].bustCenterX;
+    const targetY = ownerSide === "player" ? anchors.handBand.topY : anchors.seats[ownerSide].bustCenterY;
+    this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 210, PALETTE.blue, PALETTE.card, 0.44, 16);
+    this.canvas.emitPaperTrail(anchors.centerX, anchors.centerY, targetX, targetY, 18, [
+      PALETTE.blue,
+      PALETTE.red,
+      PALETTE.card,
+    ]);
+    this.wakeLoop();
+  }
+
+  playPallasTrapDisarmed(side: VfxSeatSide): void {
+    PaperSound.play("cut");
+    const anchors = this.getAnchors();
+    const disarm = document.createElement("div");
+    disarm.className = "vfx-trap-disarm";
+    disarm.style.setProperty("--ax", `${anchors.centerX}px`);
+    disarm.style.setProperty("--ay", `${anchors.centerY}px`);
+    disarm.innerHTML = `
+      <span class="vfx-disarm-half left">伏兵</span>
+      <span class="vfx-disarm-half right">拆封 ✂</span>
+    `;
+    this.mountNode(this.fxLayer, disarm, 580);
+
+    this.playHeroCutIn({
+      characterId: "s_q_pallas",
+      tier: "snap",
+      tone: "ink",
+      kicker: "TRAP DISARMED",
+      titleTokens: [
+        { text: "陷阱", tone: "red", tilt: -4 },
+        { text: "已拆!!", tone: "card", tilt: 4 },
+      ],
+      side,
+      holdMs: 320,
+    });
+  }
+
+  // ♠J Ogier
+  playOgierRevolution(side: VfxSeatSide): void {
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+
+    this.triggerImpactHitStop(45, "invert", () => {
+      this.kickShake("medium", -1, 1);
+
+      // Felt rapid perspective invert pulse
+      const feltClip = document.createElement("div");
+      feltClip.className = "table-vfx-felt-clip";
+      const pulse = document.createElement("div");
+      pulse.className = "vfx-felt-invert-pulse";
+      feltClip.append(pulse);
+      this.mountNode(this.tableLayer, feltClip, 680);
+
+      // Rotating giant 3 ⇄ 2 inversion badge on table center
+      const emblem = document.createElement("div");
+      emblem.className = "vfx-ogier-emblem";
+      emblem.style.setProperty("--ax", `${anchors.centerX}px`);
+      emblem.style.setProperty("--ay", `${anchors.centerY}px`);
+      emblem.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">
+        <polygon points="100,8 192,100 100,192 8,100" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="6"/>
+        <polygon points="100,14 186,100 100,100 14,100" fill="${PALETTE.red}"/>
+        <text x="58" y="88" text-anchor="middle" fill="${PALETTE.card}" font-size="52" font-weight="1000" font-family="Arial Black,sans-serif">3</text>
+        <text x="100" y="114" text-anchor="middle" fill="${PALETTE.mint}" font-size="36" font-weight="1000" font-family="Arial,sans-serif">⇄</text>
+        <text x="142" y="156" text-anchor="middle" fill="${PALETTE.card}" font-size="52" font-weight="1000" font-family="Arial Black,sans-serif">2</text>
+      </svg>`;
+      this.mountNode(this.fxLayer, emblem, 880);
+
+      this.playHeroCutIn({
+        characterId: "s_j_ogier",
+        tier: "ultimate",
+        tone: "ink",
+        kicker: "OGIER · REVOLUTION",
+        titleTokens: [
+          { text: "逆转", tone: "red", tilt: -6 },
+          { text: "革命!!", tone: "card", tilt: 5 },
+          { text: "3⇄2", tone: "ink", tilt: -4, mono: true },
+        ],
+        subtitle: "本墩普通牌大小倒转 · 3 最大 · 2 最小！",
+        side,
+      });
+
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 230, PALETTE.ink, PALETTE.red, 0.46, 16);
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 30, {
+        colors: [PALETTE.ink, PALETTE.red, PALETTE.card],
+        includeSuits: true,
+      });
+      this.wakeLoop();
+    });
+  }
+
+  // ♣J Lancelot
+  playLancelotColorLock(side: VfxSeatSide, color: "red" | "black"): void {
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+    this.kickShake("light", 1, 1);
+
+    // Cross-felt serrated color-lock cardstock tape
+    const feltClip = document.createElement("div");
+    feltClip.className = "table-vfx-felt-clip";
+    const tape = document.createElement("div");
+    tape.className = `vfx-lancelot-tape ${color === "red" ? "is-red" : "is-black"}`;
+    const unit = color === "red" ? "♥ ♦ LOCK RED · 锁红" : "♠ ♣ LOCK BLACK · 锁黑";
+    tape.innerHTML = `<span>${unit}</span><span>${unit}</span><span>${unit}</span>`;
+    feltClip.append(tape);
+    this.mountNode(this.tableLayer, feltClip, 860);
+
+    this.playHeroCutIn({
+      characterId: "c_j_lancelot",
+      tier: "snap",
+      tone: color === "red" ? "red" : "ink",
+      kicker: "LANCELOT · COLOR LOCK",
+      titleTokens: [
+        { text: "纹章", tone: "card", tilt: -4 },
+        { text: color === "red" ? "锁红 ♥♦" : "锁黑 ♠♣", tone: color === "red" ? "red" : "ink", tilt: 5 },
+      ],
+      side,
+      holdMs: 390,
+    });
+
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 18, {
+      colors: color === "red" ? [PALETTE.red, PALETTE.card] : [PALETTE.ink, PALETTE.blue, PALETTE.card],
+      includeSuits: true,
+    });
+    this.wakeLoop();
+  }
+
+  // ♣K Alexandre
+  playAlexandreTrickCleared(side: VfxSeatSide, reason: "sum21" | "contains8"): void {
+    PaperSound.play("cutin");
+    PaperSound.play("cut");
+    const anchors = this.getAnchors();
+
+    this.triggerImpactHitStop(45, "cut", () => {
+      this.kickShake("light", 1, -1);
+
+      // Razor white sword slash bisecting the table cards
+      const slash = document.createElement("div");
+      slash.className = "vfx-alexandre-slash";
+      slash.innerHTML = `<svg viewBox="0 0 1200 720" preserveAspectRatio="none" aria-hidden="true">
+        <polygon points="40,410 1160,245 1190,290 70,468" fill="${PALETTE.ink}"/>
+        <polygon points="50,422 1170,256 1184,282 64,452" fill="${PALETTE.card}"/>
+        <polygon points="80,432 1150,268 1156,278 86,442" fill="${PALETTE.red}"/>
+      </svg>`;
+      this.mountNode(this.fxLayer, slash, 700);
+
+      const numTag = reason === "sum21" ? "21" : "8";
+      this.playHeroCutIn({
+        characterId: "c_k_alexandre",
+        tier: "ultimate",
+        tone: "ink",
+        kicker: `ALEXANDRE · SACRED ${numTag}`,
+        titleTokens: [
+          { text: numTag, tone: "red", tilt: -7, scale: 1.18, mono: true },
+          { text: "圣数", tone: "card", tilt: 4 },
+          { text: "斩墩!!", tone: "blue", tilt: -4 },
+        ],
+        subtitle: reason === "sum21" ? "点数和 21 清桌连出 · 下手禁单张" : "含 8 组合清桌连出 · 下手禁单张",
+        side,
+      });
+
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 220, PALETTE.card, PALETTE.ink, 0.42, 16);
+      this.canvas.emitSpeedWedges(anchors.centerX, anchors.centerY, 18, [PALETTE.card, PALETTE.ink, PALETTE.red], -0.14);
+      this.wakeLoop();
+    });
+  }
+
+  // ♦Q Rachel
+  playRachelDrawn(side: VfxSeatSide, labels: readonly string[]): void {
+    PaperSound.play("cutin");
+    PaperSound.play("riffle");
+    const anchors = this.getAnchors();
+    const scraps = labels.length >= 3 ? labels.slice(0, 3) : ["♦", "♣", "♠"];
+
+    const collage = document.createElement("div");
+    collage.className = "vfx-rachel-collage";
+    collage.style.setProperty("--ax", `${anchors.centerX}px`);
+    collage.style.setProperty("--ay", `${anchors.centerY}px`);
+    collage.innerHTML = scraps
+      .map(
+        (txt, idx) =>
+          `<span class="vfx-collage-scrap" style="--d:${idx * 55}ms">${escapeHtml(txt)}</span>`,
+      )
+      .join("");
+    this.mountNode(this.fxLayer, collage, 780);
+
+    this.playHeroCutIn({
+      characterId: "d_q_rachel",
+      tier: "snap",
+      tone: "mint",
+      kicker: "RACHEL · PAPER COLLAGE",
+      titleTokens: [
+        { text: "剪纸", tone: "blue", tilt: -4 },
+        { text: "拼贴", tone: "red", tilt: 4 },
+      ],
+      side,
+      holdMs: 360,
+    });
+
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 16, {
+      colors: [PALETTE.mint, PALETTE.card, PALETTE.blue, PALETTE.red],
+    });
+    this.wakeLoop();
+  }
+
+  playRachelPicked(side: VfxSeatSide, pickedCount: number): void {
+    PaperSound.play("slide");
+    const anchors = this.getAnchors();
+    const targetX =
+      side === "player" ? anchors.handBand.centerX : anchors.seats[side].cardAnchorX;
+    const targetY =
+      side === "player" ? anchors.handBand.centerY : anchors.seats[side].cardAnchorY;
+
+    for (let i = 0; i < Math.min(3, Math.max(1, pickedCount)); i += 1) {
+      const seal = document.createElement("div");
+      seal.className = "vfx-fly-seal";
+      seal.style.setProperty("--sx", `${anchors.centerX + (i - 1) * 34}px`);
+      seal.style.setProperty("--sy", `${anchors.centerY}px`);
+      seal.style.setProperty("--dx", `${(targetX - anchors.centerX).toFixed(1)}px`);
+      seal.style.setProperty("--dy", `${(targetY - anchors.centerY).toFixed(1)}px`);
+      seal.textContent = "贴";
+      this.mountNode(this.fxLayer, seal, 660 + i * 50);
+    }
+
+    this.canvas.emitPaperTrail(anchors.centerX, anchors.centerY, targetX, targetY, 14, [
+      PALETTE.mint,
+      PALETTE.blue,
+      PALETTE.card,
+    ]);
+    this.wakeLoop();
+  }
+
+  // ♦J Hector
+  playHectorBurned(
+    side: VfxSeatSide,
+    burnedLabels: readonly string[],
+    boostedLabel: string,
+  ): void {
+    PaperSound.play("cutin");
+    PaperSound.play("bomb");
+    const anchors = this.getAnchors();
+    this.kickShake("light", 1, -1);
+
+    // Geometric serrated coral-red paper flames + rank-up chevron arrows
+    const inferno = document.createElement("div");
+    inferno.className = "vfx-hector-inferno";
+    inferno.style.setProperty("--ax", `${anchors.centerX}px`);
+    inferno.style.setProperty("--ay", `${anchors.centerY}px`);
+    inferno.innerHTML = `<svg viewBox="0 0 420 230" aria-hidden="true">
+      <g filter="url(#die)">
+        <!-- Geometric jagged paper flames -->
+        <polygon points="34,210 66,118 98,162 128,84 166,154 206,72 246,150 286,88 320,162 356,112 386,210"
+          fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="4"/>
+        <polygon points="74,210 112,138 152,172 208,108 264,174 306,136 346,210"
+          fill="${PALETTE.card}" stroke="${PALETTE.ink}" stroke-width="3"/>
+        <polygon points="118,210 162,158 210,136 258,158 302,210" fill="${PALETTE.ink}"/>
+        <!-- Stepped rank-up chevrons ascending above -->
+        <polygon points="210,12 268,58 242,58 210,34 178,58 152,58" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3.5"/>
+        <polygon points="210,48 260,88 236,88 210,68 184,88 160,88" fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <rect x="158" y="88" width="104" height="38" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <text x="210" y="114" text-anchor="middle" fill="${PALETTE.card}" font-size="24" font-weight="1000" font-family="Consolas,monospace">→ ${escapeHtml(boostedLabel)}</text>
+      </g>
+    </svg>`;
+    this.mountNode(this.fxLayer, inferno, 900);
+
+    this.playHeroCutIn({
+      characterId: "d_j_hector",
+      tier: "ultimate",
+      tone: "red",
+      kicker: "HECTOR · BURN & ASCEND",
+      titleTokens: [
+        { text: "焚稿", tone: "ink", tilt: -5 },
+        { text: "升阶!!", tone: "card", tilt: 4 },
+        { text: `→${boostedLabel}`, tone: "blue", tilt: -4, mono: true },
+      ],
+      subtitle: burnedLabels.length > 0 ? `明弃 [${burnedLabels.join(" ")}] · 主牌升阶至 ${boostedLabel}` : `主牌虚拟升阶至 ${boostedLabel}`,
+      side,
+    });
+
+    this.canvas.emitSpecialParticles("flame", anchors.centerX, anchors.centerY + 36, 30);
+    this.wakeLoop();
+  }
+
+  // Red Joker
+  playDirectionReversed(side: VfxSeatSide, direction: 1 | -1): void {
+    PaperSound.play("cutin");
+    PaperSound.play("bell");
+    const anchors = this.getAnchors();
+    const isCcw = direction === -1;
+
+    // Giant braking circular directional cardstock arrow ring
+    const ring = document.createElement("div");
+    ring.className = `vfx-joker-reverse${isCcw ? " is-ccw" : ""}`;
+    ring.style.setProperty("--ax", `${anchors.centerX}px`);
+    ring.style.setProperty("--ay", `${anchors.centerY}px`);
+    ring.innerHTML = `<svg viewBox="0 0 220 220" aria-hidden="true">
+      <circle cx="110" cy="110" r="78" fill="none" stroke="${PALETTE.ink}" stroke-width="24" stroke-dasharray="150 45"/>
+      <circle cx="110" cy="110" r="78" fill="none" stroke="${PALETTE.red}" stroke-width="14" stroke-dasharray="145 50"/>
+      <polygon points="${isCcw ? "42,56 76,34 68,78" : "178,56 144,34 152,78"}" fill="${PALETTE.card}" stroke="${PALETTE.ink}" stroke-width="3.5"/>
+      <polygon points="${isCcw ? "178,164 144,186 152,142" : "42,164 76,186 68,142"}" fill="${PALETTE.mint}" stroke="${PALETTE.ink}" stroke-width="3.5"/>
+      <text x="110" y="126" text-anchor="middle" fill="${PALETTE.card}" font-size="60" font-weight="1000">${isCcw ? "↺" : "↻"}</text>
+    </svg>`;
+    this.mountNode(this.fxLayer, ring, 880);
+
+    this.playHeroCutIn({
+      characterId: "joker_red",
+      tier: "snap",
+      tone: "red",
+      kicker: "RED JOKER · FLOW REVERSE",
+      titleTokens: [
+        { text: isCcw ? "↺" : "↻", tone: "card", tilt: -8, scale: 1.2 },
+        { text: "弄臣", tone: "ink", tilt: 4 },
+        { text: "逆流!!", tone: "mint", tilt: -4 },
+      ],
+      side,
+      holdMs: 380,
+    });
+
+    this.canvas.emitSpecialParticles("bell", anchors.centerX, anchors.centerY, 24);
+    this.wakeLoop();
+  }
+
+  // Black Joker
+  playBluffPlayed(side: VfxSeatSide, claimedLabel: string): void {
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+
+    const veil = document.createElement("div");
+    veil.className = "vfx-bluff-veil";
+    veil.style.setProperty("--ax", `${anchors.centerX}px`);
+    veil.style.setProperty("--ay", `${anchors.centerY}px`);
+    veil.innerHTML = `<span class="vfx-bluff-q">?</span><span>暗牌宣言 · ${escapeHtml(claimedLabel)}</span>`;
+    this.mountNode(this.fxLayer, veil, 960, 780);
+
+    this.playHeroCutIn({
+      characterId: "joker_black",
+      tier: "snap",
+      tone: "ink",
+      kicker: "BLACK JOKER · SCHRÖDINGER BLUFF",
+      titleTokens: [
+        { text: "?", tone: "red", tilt: -8, scale: 1.18, mono: true },
+        { text: "扣置暗牌", tone: "card", tilt: 3 },
+      ],
+      subtitle: `宣言：${claimedLabel}`,
+      side,
+      holdMs: 380,
+    });
+  }
+
+  playBluffVerdict(
+    caughtLying: boolean,
+    side: VfxSeatSide,
+    summary: string,
+  ): void {
+    PaperSound.play("cutin");
+    PaperSound.play(caughtLying ? "bomb" : "bell");
+    const anchors = this.getAnchors();
+
+    const launch = (): void => {
+      this.kickShake(caughtLying ? "medium" : "light", caughtLying ? -1 : 1, 1);
+
+      this.playHeroCutIn({
+        characterId: "joker_black",
+        tier: "ultimate",
+        tone: caughtLying ? "red" : "blue",
+        kicker: caughtLying ? "VERDICT · CAUGHT LYING" : "VERDICT · HONEST PLAY",
+        titleTokens: caughtLying
+          ? [
+              { text: "LIAR!", tone: "card", tilt: -6, scale: 1.15, mono: true },
+              { text: "抓包!!", tone: "ink", tilt: 5, scale: 1.14 },
+            ]
+          : [
+              { text: "TRUTH!", tone: "card", tilt: -5, scale: 1.14, mono: true },
+              { text: "反杀!!", tone: "mint", tilt: 5, scale: 1.14 },
+            ],
+        subtitle: summary,
+        side,
+      });
+
+      this.canvas.emitStarRing(
+        anchors.centerX,
+        anchors.centerY,
+        caughtLying ? 250 : 210,
+        caughtLying ? PALETTE.red : PALETTE.blue,
+        PALETTE.card,
+        0.46,
+        18,
+      );
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, caughtLying ? 38 : 26, {
+        colors: caughtLying
+          ? [PALETTE.red, PALETTE.ink, PALETTE.card]
+          : [PALETTE.blue, PALETTE.mint, PALETTE.card],
+        includeSuits: true,
+      });
+      this.wakeLoop();
+    };
+
+    if (caughtLying) {
+      this.triggerImpactHitStop(50, "bomb", launch);
+    } else {
+      launch();
+    }
+  }
+
+  // ♥Q Judith
+  playJudithThorn(
+    judithSide: VfxSeatSide,
+    targetSide: VfxSeatSide,
+    choice: "take_min" | "give_prev",
+    cardLabel: string,
+  ): void {
+    PaperSound.play("cutin");
+    PaperSound.play("slide");
+    const anchors = this.getAnchors();
+    const fromPt = anchors.seats[judithSide];
+    const toPt = anchors.seats[targetSide];
+    const x1 = judithSide === "player" ? anchors.handBand.centerX : fromPt.bustCenterX;
+    const y1 = judithSide === "player" ? anchors.handBand.topY : fromPt.bustCenterY;
+    const x2 = targetSide === "player" ? anchors.handBand.centerX : toPt.bustCenterX;
+    const y2 = targetSide === "player" ? anchors.handBand.topY : toPt.bustCenterY;
+    const ctrlX = (x1 + x2) / 2;
+    const ctrlY = Math.min(y1, y2) - 86;
+
+    // Thorny coral-red cardstock rose vine with crisp white die-cut outline + geometric paper rose bloom
+    const vine = document.createElement("div");
+    vine.className = "vfx-judith-vine";
+    vine.innerHTML = `<svg viewBox="0 0 ${anchors.width} ${anchors.height}" aria-hidden="true">
+      <path class="vfx-vine-path" d="M ${x1} ${y1} Q ${ctrlX} ${ctrlY} ${x2} ${y2}"
+        fill="none" stroke="${PALETTE.card}" stroke-width="18" stroke-linecap="round"/>
+      <path class="vfx-vine-path" d="M ${x1} ${y1} Q ${ctrlX} ${ctrlY} ${x2} ${y2}"
+        fill="none" stroke="${PALETTE.red}" stroke-width="10" stroke-linecap="round"/>
+      <path class="vfx-vine-path" d="M ${x1} ${y1} Q ${ctrlX} ${ctrlY} ${x2} ${y2}"
+        fill="none" stroke="${PALETTE.mint}" stroke-width="5" stroke-dasharray="10 22"/>
+      <g transform="translate(${x2 - 36} ${y2 - 36})" filter="url(#die)">
+        <use href="#rose" width="72" height="72"/>
+      </g>
+    </svg>`;
+    this.mountNode(this.fxLayer, vine, 900);
+
+    this.playHeroCutIn({
+      characterId: "h_q_judith",
+      tier: "snap",
+      tone: "red",
+      kicker: "JUDITH · THORNY ROSE",
+      titleTokens: [
+        { text: "带刺蔷薇", tone: "card", tilt: -4 },
+        { text: choice === "take_min" ? `摘 ${cardLabel}` : `塞 ${cardLabel}`, tone: "ink", tilt: 5 },
+      ],
+      side: judithSide,
+      holdMs: 380,
+    });
+
+    this.canvas.emitSpecialParticles("petal", x2, y2, 20);
+    this.wakeLoop();
+  }
+
+  // ♥K Charles
+  playCharlesDecree(side: VfxSeatSide, decreeLabel: string): void {
+    PaperSound.play("cutin");
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+
+    this.schedule(180, () => {
+      this.kickShake("light", 1, 1);
+      this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 210, PALETTE.red, PALETTE.card, 0.42, 16);
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 26, {
+        colors: [PALETTE.red, PALETTE.blue, PALETTE.card, PALETTE.mint],
+      });
+      this.wakeLoop();
+    });
+
+    // Giant imperial wax seal + royal sword descending and stamping center, then shrinking upward to rules strip
+    const seal = document.createElement("div");
+    seal.className = "vfx-charles-seal";
+    seal.style.setProperty("--ax", `${anchors.centerX}px`);
+    seal.style.setProperty("--ay", `${anchors.centerY}px`);
+    seal.innerHTML = `
+      <svg viewBox="0 0 140 160" aria-hidden="true">
+        <polygon points="62,2 78,2 82,124 70,156 58,124" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3.5"/>
+        <rect x="34" y="28" width="72" height="14" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+        <use href="#seal" x="16" y="22" width="108" height="124"/>
+      </svg>
+      <span class="vfx-charles-seal-label">${escapeHtml(decreeLabel)}</span>
+    `;
+    this.mountNode(this.fxLayer, seal, 1000);
+
+    this.playHeroCutIn({
+      characterId: "h_k_charles",
+      tier: "ultimate",
+      tone: "red",
+      kicker: "CHARLES · IMPERIAL DECREE",
+      titleTokens: [
+        { text: "敕令", tone: "blue", tilt: -5 },
+        { text: decreeLabel, tone: "card", tilt: 4 },
+      ],
+      subtitle: "全场律法已刻入牌桌！",
+      side,
+      holdMs: 560,
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     5. TWO BOUNDED EXPANSIONS: Low-Card Alert & Settlement Victory/Defeat Finale
+     -------------------------------------------------------------------------- */
+  playLowCardAlert(side: VfxSeatSide, remaining: 1 | 2): void {
+    PaperSound.play("stamp");
+    const anchors = this.getAnchors();
+    const pt = anchors.seats[side];
+    const ax = clamp(
+      side === "player" ? anchors.handBand.right - 64 : pt.bustCenterX + (side === "left" ? 72 : -72),
+      105,
+      anchors.width - 105,
+    );
+    const ay = clamp(
+      side === "player" ? anchors.handBand.topY - 26 : pt.bustCenterY - 22,
+      68,
+      anchors.height - 68,
+    );
+
+    const tag = document.createElement("div");
+    tag.className = "vfx-lowcard-tag";
+    tag.style.setProperty("--ax", `${ax}px`);
+    tag.style.setProperty("--ay", `${ay}px`);
+    tag.style.setProperty("--stamp-tilt", side === "right" ? "7deg" : "-7deg");
+    tag.innerHTML = `<span class="vfx-lowcard-pill"><b>LAST ${remaining}!</b> ${remaining === 1 ? "报单警报" : "报双警报"}</span>`;
+    this.mountNode(this.stampLayer, tag, 1080, 880);
+
+    this.canvas.emitSpeedWedges(ax, ay, 8, [PALETTE.red, PALETTE.card, PALETTE.ink]);
+    this.wakeLoop();
+  }
+
+  playRoundSettlement(won: boolean): void {
+    PaperSound.play(won ? "bell" : "stamp");
+    const anchors = this.getAnchors();
+
+    // Dual side confetti cannons on Canvas
+    const colors = won
+      ? [PALETTE.red, PALETTE.mint, PALETTE.card, PALETTE.blue]
+      : [PALETTE.blue, PALETTE.ink, PALETTE.card, PALETTE.mint];
+
+    this.canvas.emitCardstockBurst(anchors.width * 0.14, anchors.height * 0.72, won ? 36 : 20, {
+      speedMin: 420,
+      speedMax: 980,
+      baseAngle: -Math.PI * 0.34,
+      spreadAngle: 0.72,
+      colors,
+      includeSuits: true,
+      sizeMin: 10,
+      sizeMax: 22,
+      lifeMin: 0.9,
+      lifeMax: 1.6,
+    });
+    this.canvas.emitCardstockBurst(anchors.width * 0.86, anchors.height * 0.72, won ? 36 : 20, {
+      speedMin: 420,
+      speedMax: 980,
+      baseAngle: -Math.PI * 0.66,
+      spreadAngle: 0.72,
+      colors,
+      includeSuits: true,
+      sizeMin: 10,
+      sizeMax: 22,
+      lifeMin: 0.9,
+      lifeMax: 1.6,
+    });
+    this.wakeLoop();
+
+    // Slanted P5 settlement stamp cleanly above #result-panel
+    const stamp = document.createElement("div");
+    stamp.className = "vfx-result-stamp";
+    stamp.innerHTML = buildRansomMarkup(
+      won
+        ? [
+            { text: "VICTORY!", tone: "red", tilt: -5, scale: 1.12, mono: true },
+            { text: "·", tone: "mint", tilt: 4, scale: 0.85 },
+            { text: "大获全胜", tone: "card", tilt: 4 },
+          ]
+        : [
+            { text: "DEFEAT", tone: "ink", tilt: -4, mono: true },
+            { text: "·", tone: "red", tilt: 4, scale: 0.85 },
+            { text: "惜败收官", tone: "blue", tilt: 4 },
+          ],
+    );
+    this.mountNode(this.stampLayer, stamp, 1650, 1450);
+  }
+
+  /* --------------------------------------------------------------------------
+     Dispatch helper for played combos
+     -------------------------------------------------------------------------- */
+  playCombo(
+    combo: Combo,
+    cards: readonly Card[],
+    side: VfxSeatSide,
+    characterId: CharacterId,
+    multiplier: number,
+    skipBombBecauseEventHandlesIt: boolean,
+  ): void {
+    switch (combo.kind) {
+      case "bomb":
+        if (!skipBombBecauseEventHandlesIt) this.playBomb(multiplier);
+        break;
+      case "rocket":
+        if (!skipBombBecauseEventHandlesIt) this.playRocket(multiplier);
+        break;
+      case "straight":
+        this.playStraight(cards, "straight", characterId, side);
+        break;
+      case "double_straight":
+        this.playStraight(cards, "double_straight", characterId, side);
+        break;
+      case "airplane":
+      case "airplane_single":
+      case "airplane_pair":
+        this.playAirplane(combo.kind, side);
+        break;
+      case "four_two_singles":
+      case "four_two_pairs":
+        this.playFourWithTwo();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     100% Zero-Leak Cleanup (Called on Motion.interrupt(), rematch, returnToSelect)
+     -------------------------------------------------------------------------- */
+  interrupt(): void {
+    for (const id of this.timers) {
+      clearTimeout(id);
+    }
+    this.timers.clear();
+
+    if (this.rafId !== 0) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+
+    for (const node of [...this.managedNodes]) {
+      node.remove();
+    }
+    this.managedNodes.clear();
+    this.activeCutIn = null;
+    this.activePassBySide = {};
+
+    this.tableLayer.replaceChildren();
+    this.fxLayer.replaceChildren();
+    this.cutInLayer.replaceChildren();
+    this.stampLayer.replaceChildren();
+    this.impactEl.classList.remove("is-active");
+    this.impactEl.replaceChildren();
+    this.multiplierEl.classList.remove("vfx-mult-hit");
+
+    this.shake.reset();
+    this.canvas.clear();
+  }
+}

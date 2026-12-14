@@ -7,6 +7,7 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
+    "build:web": "pnpm --filter @skill-poker/game-core build && pnpm --filter @skill-poker/client build",
     "test": "pnpm -r test",
     "dev:server": "pnpm --filter @skill-poker/server dev",
     "dev:client": "pnpm --filter @skill-poker/client dev"

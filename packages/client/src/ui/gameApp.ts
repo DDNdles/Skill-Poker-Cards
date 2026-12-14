@@ -15,6 +15,7 @@ import {
   previewCaesarCut,
   type BluffClaimInput,
   type Card,
+  type CharacterId,
   type CharlesDecreeId,
   type ComboKind,
   type GameEvent,
@@ -28,9 +29,15 @@ import {
   COURT_ART_MANIFEST,
   applyCharacterBustImage,
   createPreviewCard,
+  resolveAssetUrl,
 } from "../paper/cards.js";
 import { Motion, createPose, type AnimatedCard, type CardPose, type CardZone } from "../paper/motion.js";
 import { PaperSound } from "../paper/sound.js";
+import {
+  PaperVfxEngine,
+  type ShakeTier,
+  type VfxAnchors,
+} from "../paper/vfx.js";
 import { ColyseusSessionAdapter } from "../session/colyseusAdapter.js";
 import { LocalSessionAdapter } from "../session/localAdapter.js";
 import type { GameSessionAdapter, SessionRoomInfo } from "../session/types.js";
@@ -222,14 +229,33 @@ export class SkillPokerApp {
     right: 1000,
   };
   private dealingAnimationActive = false;
-  private pendingPlayFly: { seat: SeatIndex; cardIds: Set<string> } | null = null;
+  private pendingPlayFly: { seat: SeatIndex; cardIds: Set<string>; comboKind: ComboKind } | null = null;
   private lastKnownAwakened = false;
   private lastRachelPoolKey = "";
   private lastDecreeKey = "";
+  private readonly vfx: PaperVfxEngine;
 
   constructor() {
     this.setupSandboxControls();
     this.render14HeroRoster();
+    this.vfx = new PaperVfxEngine({
+      tableEl: this.table,
+      tableLayer: queryRequired<HTMLElement>("#table-vfx-layer"),
+      fxLayer: queryRequired<HTMLElement>("#vfx-fx-layer"),
+      cutInLayer: queryRequired<HTMLElement>("#vfx-cutin-layer"),
+      stampLayer: queryRequired<HTMLElement>("#vfx-stamp-layer"),
+      impactEl: queryRequired<HTMLElement>("#vfx-impact"),
+      canvasEl: queryRequired<HTMLCanvasElement>("#vfx-canvas"),
+      multiplierEl: queryRequired<HTMLElement>(".multiplier"),
+      seatEls: [
+        queryRequired<HTMLElement>('[data-seat="left"]'),
+        queryRequired<HTMLElement>('[data-seat="right"]'),
+        queryRequired<HTMLElement>('[data-seat="player"]'),
+      ],
+      getAnchors: () => this.buildVfxAnchors(),
+      onShockCards: (tier) => this.shockCardsOnImpact(tier),
+    });
+    Motion.onInterrupt(() => this.vfx.interrupt());
     this.measure();
     this.initCards();
     this.bindEvents();
@@ -252,7 +278,7 @@ export class SkillPokerApp {
       btn.setAttribute("aria-label", `${def.cardCode} ${def.nameZh}，${def.skillNameZh}`);
       btn.title = `${def.cardCode} ${def.nameZh} · ${def.skillNameZh}`;
       btn.innerHTML = `<span class="tile-code">${def.cardCode}</span>
-        <img class="tile-bust" src="/${def.svgPath}#bust" alt="" loading="lazy" />
+        <img class="tile-bust" src="${resolveAssetUrl(def.svgPath)}#bust" alt="" loading="lazy" />
         <span class="tile-name">${def.nameZh}</span>`;
       btn.addEventListener("click", () => {
         if (!isPlayableCharacterId(def.id)) return;
@@ -504,7 +530,7 @@ export class SkillPokerApp {
     showcase.dataset.accent = def.accent;
 
     const artImg = queryRequired<HTMLImageElement>("#showcase-art");
-    const targetSrc = `/${def.svgPath}`;
+    const targetSrc = resolveAssetUrl(def.svgPath);
     if (artImg.getAttribute("src") !== targetSrc) {
       artImg.src = targetSrc;
       artImg.alt = `${def.cardCode} ${def.nameZh}`;
@@ -531,7 +557,29 @@ export class SkillPokerApp {
     this.startBtn.hidden = this.playMode !== "local";
     this.onlineBar.hidden = this.playMode !== "online" || inOnlineLobby;
     this.lobbyPanel.hidden = !inOnlineLobby;
+    this.syncOnlineAvailability();
     this.app.dataset.hero = this.selectedHero;
+  }
+
+  private isOnlineServerAvailable(): boolean {
+    const configured = import.meta.env.VITE_SERVER_URL?.trim();
+    if (configured && configured.length > 0) return true;
+    const host = window.location.hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "";
+  }
+
+  private syncOnlineAvailability(): void {
+    const available = this.isOnlineServerAvailable();
+    const createBtn = document.querySelector<HTMLButtonElement>("#btn-create-room");
+    const joinBtn = document.querySelector<HTMLButtonElement>("#btn-join-room");
+    const quickBtn = document.querySelector<HTMLButtonElement>("#btn-quick-match");
+    if (createBtn) createBtn.disabled = !available;
+    if (joinBtn) joinBtn.disabled = !available;
+    if (quickBtn) quickBtn.disabled = !available;
+    this.roomCodeInput.disabled = !available;
+    if (!available && this.playMode === "online" && !this.onlineStatus.textContent) {
+      this.onlineStatus.textContent = "静态内测版暂仅开放「单机人机（14 位全角色）」，联机服务器即将上线";
+    }
   }
 
   private async startLocalMatch(): Promise<void> {
@@ -542,6 +590,10 @@ export class SkillPokerApp {
   }
 
   private async connectOnline(action: "create" | "join" | "quick"): Promise<void> {
+    if (!this.isOnlineServerAvailable()) {
+      this.onlineStatus.textContent = "静态内测版暂仅开放「单机人机（14 位全角色）」，联机服务器即将上线";
+      return;
+    }
     const code = this.roomCodeInput.value.trim();
     if (action === "join" && !/^[0-9]{6}$/.test(code)) {
       this.onlineStatus.textContent = "请输入 6 位数字房号";
@@ -671,9 +723,12 @@ export class SkillPokerApp {
   }
 
   private handleGameEvents(events: readonly GameEvent[]): void {
+    const hasBombEvent = events.some((ev) => ev.type === "BOMB_TRIGGERED");
+
     for (const event of events) {
       switch (event.type) {
         case "DEALT":
+          this.vfx.interrupt();
           this.purgeEphemeralCards();
           this.resetLocalSkillDrafts();
           this.lastKnownAwakened = false;
@@ -683,29 +738,68 @@ export class SkillPokerApp {
             this.showToast(`无人叫地主 · 第 ${event.redealCount} 次重新发牌`);
           }
           break;
-        case "BID_PLACED":
-          PaperSound.play("slam");
-          this.showSeatBubbleByAbsoluteSeat(
-            event.seat,
-            event.bid === 0 ? "不叫" : `叫 ${event.bid} 分`,
-            1200,
-          );
+        case "BID_PLACED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const charId = this.getSeatCharacterId(event.seat);
+          this.vfx.playBid(side, event.bid, charId);
           break;
-        case "LANDLORD_DECIDED":
+        }
+        case "LANDLORD_DECIDED": {
           PaperSound.play("riffle");
+          const side = this.getRelativeSeatKey(event.landlordSeat);
+          const charId = this.getSeatCharacterId(event.landlordSeat);
+          this.vfx.playLandlordDecided(side, charId, event.bid);
           if (event.forced) {
             this.showToast("连续无人叫地主 · 首家以 1 分接任地主");
           }
           break;
-        case "CARDS_PLAYED":
+        }
+        case "CARDS_PLAYED": {
           this.pendingPlayFly = {
             seat: event.seat,
             cardIds: new Set(event.cards.map((c) => c.id)),
+            comboKind: event.combo.kind,
           };
-          PaperSound.play("slam");
+          const side = this.getRelativeSeatKey(event.seat);
+          const charId = this.getSeatCharacterId(event.seat);
+          const hasDedicatedAudio =
+            !event.faceDown &&
+            (event.combo.kind === "bomb" ||
+              event.combo.kind === "rocket" ||
+              event.combo.kind === "straight" ||
+              event.combo.kind === "double_straight" ||
+              event.combo.kind === "airplane" ||
+              event.combo.kind === "airplane_single" ||
+              event.combo.kind === "airplane_pair" ||
+              event.combo.kind === "four_two_singles" ||
+              event.combo.kind === "four_two_pairs");
+          if (!hasDedicatedAudio) {
+            PaperSound.play("slam");
+          }
+          if (!event.faceDown) {
+            this.vfx.playCombo(
+              event.combo,
+              event.cards,
+              side,
+              charId,
+              this.snapshot?.multiplier ?? 1,
+              hasBombEvent,
+            );
+          }
+          if (event.remainingCount === 1 || event.remainingCount === 2) {
+            const rem = event.remainingCount;
+            Motion.after(220, () => {
+              this.vfx.playLowCardAlert(side, rem);
+            });
+          }
           break;
+        }
         case "BOMB_TRIGGERED":
-          PaperSound.play("bell");
+          if (event.kind === "rocket") {
+            this.vfx.playRocket(event.multiplier);
+          } else {
+            this.vfx.playBomb(event.multiplier);
+          }
           this.showToast(
             event.kind === "rocket"
               ? `王炸！倍率翻倍至 ×${event.multiplier}`
@@ -714,21 +808,32 @@ export class SkillPokerApp {
           );
           break;
         case "LONG_COMBO_SURGED":
-          PaperSound.play("bell");
+          this.vfx.playLongComboSurge(event.multiplier);
           this.showToast(`📜 长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
           break;
-        case "PASSED":
-          PaperSound.play("slide");
-          this.showSeatBubbleByAbsoluteSeat(event.seat, "PASS", 1100);
+        case "PASSED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          this.vfx.playPass(side, event.trickCleared);
           break;
-        case "LA_HIRE_AWAKENED":
-          PaperSound.play("bell");
+        }
+        case "LA_HIRE_AWAKENED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          this.vfx.playLaHireAwakened(side);
           this.showToast("♥J 拉海尔觉醒 · 狂热冲锋！下家须双接", 2200);
           break;
+        }
         case "DOUBLE_RECEIVE_UPDATED":
           if (event.status === "activated" || event.status === "progressed") {
             this.popElement(this.doubleEl);
+            this.vfx.playDoubleReceivePulse(
+              event.status,
+              this.getRelativeSeatKey(event.targetSeat),
+            );
           } else if (event.status === "broken_by_bomb") {
+            this.vfx.playDoubleReceivePulse(
+              "broken_by_bomb",
+              this.getRelativeSeatKey(event.targetSeat),
+            );
             this.showToast("炸弹直接击破双接压制！", 1600);
           }
           break;
@@ -743,14 +848,19 @@ export class SkillPokerApp {
           break;
         case "CAESAR_CUT": {
           this.snipIcon();
-          PaperSound.play("cut");
           for (const removed of event.removedCards) {
             const anim = this.cardById.get(removed.id);
             if (anim) this.splitCardAnimation(anim);
           }
           const seatLabel = this.getRelativeLabelForSeat(event.seat);
+          const remainingLabel = formatComboLabel(event.remainingCombo);
+          this.vfx.playCaesarCut(
+            this.getRelativeSeatKey(event.seat),
+            event.removedCards.length,
+            remainingLabel,
+          );
           this.showToast(
-            `${seatLabel}发动分而治之 · 剪去 ${event.removedCards.length} 张 → ${formatComboLabel(event.remainingCombo)}`,
+            `${seatLabel}发动分而治之 · 剪去 ${event.removedCards.length} 张 → ${remainingLabel}`,
             2200,
           );
           break;
@@ -772,14 +882,17 @@ export class SkillPokerApp {
           }
           break;
         case "ARGINE_AWAKENED":
-          PaperSound.play("bell");
+          this.vfx.playArgineAwakened(this.getRelativeSeatKey(event.seat), event.chargesLeft);
           this.showToast(
             `${this.getRelativeLabelForSeat(event.seat)}觉醒 · 密文重铸！接下来 ${event.chargesLeft} 手出牌复制字母牌`,
             2400,
           );
           break;
         case "ARGINE_LETTER_ADDED":
-          PaperSound.play("slide");
+          this.vfx.playArgineLetterAdded(
+            this.getRelativeSeatKey(event.seat),
+            event.card?.rank ?? "A",
+          );
           if (event.card) {
             this.pendingGeneratedIds.add(event.card.id);
             this.showToast(
@@ -802,45 +915,52 @@ export class SkillPokerApp {
           break;
         }
         case "PALLAS_TRAP_TRIGGERED": {
-          PaperSound.play("bell");
           const ownerLabel = this.getRelativeLabelForSeat(event.ownerSeat);
           const victimLabel = this.getRelativeLabelForSeat(event.victimSeat);
+          const comboLabel = formatComboLabel(event.combo);
+          this.vfx.playPallasTrapTriggered(
+            this.getRelativeSeatKey(event.ownerSeat),
+            comboLabel,
+          );
           this.showSeatBubbleByAbsoluteSeat(event.ownerSeat, "伏兵反客！", 1600, true);
           this.showToast(
-            `♠Q 智计伏兵触发！${victimLabel}打出的${formatComboLabel(event.combo)}反归${ownerLabel}所有！`,
+            `♠Q 智计伏兵触发！${victimLabel}打出的${comboLabel}反归${ownerLabel}所有！`,
             2600,
           );
           break;
         }
         case "PALLAS_TRAP_DISARMED":
-          PaperSound.play("cut");
+          this.vfx.playPallasTrapDisarmed(this.getRelativeSeatKey(event.disarmedBySeat));
           this.showToast("✂ 凯撒剪破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
           break;
         case "OGIER_REVOLUTION_TRIGGERED": {
-          PaperSound.play("bell");
           const label = this.getRelativeLabelForSeat(event.seat);
+          this.vfx.playOgierRevolution(this.getRelativeSeatKey(event.seat));
           this.showSeatBubbleByAbsoluteSeat(event.seat, "⚡ 大小倒转！", 1600, true);
           this.showToast(`♠J ${label}发动逆转革命！本墩 3 最大、2 最小（双王不变）`, 2400);
           break;
         }
         case "LANCELOT_COLOR_LOCKED": {
-          PaperSound.play("slide");
           const label = this.getRelativeLabelForSeat(event.seat);
           const colorText = event.color === "red" ? "红牌（♥/♦）" : "黑牌（♠/♣）";
+          this.vfx.playLancelotColorLock(this.getRelativeSeatKey(event.seat), event.color);
           this.showSeatBubbleByAbsoluteSeat(event.seat, event.color === "red" ? "🔒 锁红" : "🔒 锁黑", 1400);
           this.showToast(`♣J ${label}发动纹章锁色 · 本墩非炸弹须含${colorText}`, 2200);
           break;
         }
         case "ALEXANDRE_TRICK_CLEARED": {
-          PaperSound.play("bell");
           const label = this.getRelativeLabelForSeat(event.seat);
           const reasonText = event.reason === "sum21" ? "点数和 21" : "含 8 组合";
+          this.vfx.playAlexandreTrickCleared(this.getRelativeSeatKey(event.seat), event.reason);
           this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 圣数斩墩！", 1600, true);
           this.showToast(`♣K ${label}触发圣数斩墩（${reasonText}）· 清桌并连出！（下发禁单张）`, 2400);
           break;
         }
         case "RACHEL_DRAWN":
-          PaperSound.play("riffle");
+          this.vfx.playRachelDrawn(
+            this.getRelativeSeatKey(event.seat),
+            (event.cards ?? []).map((c) => c.label),
+          );
           if (event.cards) {
             this.showToast(`♦Q 剪纸拼贴 · 已生成 3 张牌，请任选 1–3 张并本手打出`, 2200);
           } else {
@@ -848,7 +968,7 @@ export class SkillPokerApp {
           }
           break;
         case "RACHEL_PICKED":
-          PaperSound.play("slide");
+          this.vfx.playRachelPicked(this.getRelativeSeatKey(event.seat), event.pickedCount);
           if (event.cards) {
             for (const c of event.cards) this.pendingGeneratedIds.add(c.id);
             this.showToast(`已拿走 ${event.pickedCount} 张拼贴牌 · 须在本手全部打出`, 2000);
@@ -859,34 +979,43 @@ export class SkillPokerApp {
           }
           break;
         case "HECTOR_BURNED": {
-          PaperSound.play("cut");
           const label = this.getRelativeLabelForSeat(event.seat);
           const burnedText = event.burnedCards.map((c) => c.label).join(" ");
           const toLabel = VALUE_TO_RANK_LABEL[event.boostedRank] ?? String(event.boostedRank);
+          this.vfx.playHectorBurned(
+            this.getRelativeSeatKey(event.seat),
+            event.burnedCards.map((c) => c.label),
+            toLabel,
+          );
           this.showSeatBubbleByAbsoluteSeat(event.seat, `焚稿→${toLabel}`, 1400, true);
           this.showToast(`♦J ${label}明弃 [${burnedText}] · 焚稿升阶至 ${toLabel}！`, 2300);
           break;
         }
         case "DIRECTION_REVERSED": {
-          PaperSound.play("bell");
           const dirText = event.direction === -1 ? "↺ 逆时针" : "↻ 顺时针";
+          this.vfx.playDirectionReversed(this.getRelativeSeatKey(event.seat), event.direction);
           this.showSeatBubbleByAbsoluteSeat(event.seat, dirText, 1400, true);
           this.showToast(`大王 弄臣逆流触发！出牌方向反转为 ${dirText}`, 2100);
           break;
         }
         case "BLUFF_PLAYED": {
-          PaperSound.play("slam");
           const label = this.getRelativeLabelForSeat(event.seat);
-          this.showSeatBubbleByAbsoluteSeat(event.seat, `暗牌：${formatComboLabel(event.claimedCombo)}`, 1600, true);
-          this.showToast(`小王 ${label}扣置打出 ${event.count} 张暗牌，宣言「${formatComboLabel(event.claimedCombo)}」！`, 2400);
+          const claimedLabel = formatComboLabel(event.claimedCombo);
+          this.vfx.playBluffPlayed(this.getRelativeSeatKey(event.seat), claimedLabel);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `暗牌：${claimedLabel}`, 1600, true);
+          this.showToast(`小王 ${label}扣置打出 ${event.count} 张暗牌，宣言「${claimedLabel}」！`, 2400);
           break;
         }
         case "BLUFF_CHALLENGE_RESULT": {
-          PaperSound.play("bell");
           const ownerLabel = this.getRelativeLabelForSeat(event.ownerSeat);
           const challengerLabel = this.getRelativeLabelForSeat(event.challengerSeat);
           const realText = event.realCards.map((c) => c.label).join(" ");
           if (event.caughtLying) {
+            this.vfx.playBluffVerdict(
+              true,
+              this.getRelativeSeatKey(event.challengerSeat),
+              `真实牌 [${realText}] 撒谎 · ${ownerLabel}倒收 ${event.penaltyCardCount} 张`,
+            );
             this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "抓包成功！", 1700, true);
             this.showToast(
               `掀牌揭穿！真实牌 [${realText}] 撒谎，${ownerLabel}倒收 ${event.penaltyCardCount} 张，${challengerLabel}获先手！`,
@@ -894,6 +1023,11 @@ export class SkillPokerApp {
             );
           } else {
             const revCard = event.revealedChallengerCard ? `，亮出最大牌 ${event.revealedChallengerCard.label}` : "";
+            this.vfx.playBluffVerdict(
+              false,
+              this.getRelativeSeatKey(event.ownerSeat),
+              `暗牌为真 [${realText}] · ${challengerLabel}本墩禁出`,
+            );
             this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑失败！", 1700, true);
             this.showToast(
               `暗牌为真 [${realText}]！${challengerLabel}质疑失败本墩禁出${revCard}！`,
@@ -903,31 +1037,46 @@ export class SkillPokerApp {
           break;
         }
         case "JUDITH_THORN_TRIGGERED": {
-          PaperSound.play("slide");
           const jLabel = this.getRelativeLabelForSeat(event.seat);
           const tLabel = this.getRelativeLabelForSeat(event.targetSeat);
           if (event.choice === "take_min" && event.card) {
             if (this.roomInfo && event.seat === this.roomInfo.mySeat) {
               this.pendingGeneratedIds.add(event.card.id);
             }
+            this.vfx.playJudithThorn(
+              this.getRelativeSeatKey(event.seat),
+              this.getRelativeSeatKey(event.targetSeat),
+              "take_min",
+              event.card.label,
+            );
             this.showSeatBubbleByAbsoluteSeat(event.seat, `摘刺 ${event.card.label}`, 1400, true);
             this.showToast(`♥Q ${jLabel}发动带刺蔷薇 · 复制 ${event.card.label} 入手！`, 2200);
           } else if (event.choice === "give_prev" && event.card) {
+            this.vfx.playJudithThorn(
+              this.getRelativeSeatKey(event.seat),
+              this.getRelativeSeatKey(event.targetSeat),
+              "give_prev",
+              event.card.label,
+            );
             this.showSeatBubbleByAbsoluteSeat(event.seat, `塞刺 ${event.card.label}`, 1400, true);
             this.showToast(`♥Q ${jLabel}发动带刺蔷薇 · 反塞 ${event.card.label} 进${tLabel}手牌！`, 2200);
           }
           break;
         }
         case "CHARLES_DECREE_CHOSEN": {
-          PaperSound.play("bell");
           const label = this.getRelativeLabelForSeat(event.seat);
+          this.vfx.playCharlesDecree(this.getRelativeSeatKey(event.seat), event.label);
           this.showSeatBubbleByAbsoluteSeat(event.seat, `敕令：${event.label}`, 1800, true);
           this.showToast(`♥K ${label}刻下全场敕令【${event.label}】：${event.description}`, 3000);
           break;
         }
-        case "ROUND_SETTLED":
-          PaperSound.play("bell");
+        case "ROUND_SETTLED": {
+          const viewerSeat = this.snapshot?.viewerSeat ?? 0;
+          const myRole = this.snapshot?.landlordSeat === viewerSeat ? "landlord" : "farmers";
+          const won = event.settlement.winnerSide === myRole;
+          this.vfx.playRoundSettlement(won);
           break;
+        }
       }
     }
   }
@@ -1112,6 +1261,13 @@ export class SkillPokerApp {
       this.pendingPlayFly = null;
       const originSide: RelativeSeatKey =
         flyInfo.seat === rel.self ? "player" : flyInfo.seat === rel.left ? "left" : "right";
+      const isDomino =
+        flyInfo.comboKind === "straight" || flyInfo.comboKind === "double_straight";
+      const isHeavy =
+        flyInfo.comboKind === "bomb" ||
+        flyInfo.comboKind === "rocket" ||
+        flyInfo.comboKind === "four_two_singles" ||
+        flyInfo.comboKind === "four_two_pairs";
 
       newPlayed.forEach((card, idx) => {
         if (!flyInfo.cardIds.has(card.id)) return;
@@ -1123,9 +1279,19 @@ export class SkillPokerApp {
             }
           }
           item.element.style.zIndex = String(520 + idx);
-          Motion.fly(item, goal, 232, idx * 18, 40, 25, "slam", {
-            x: this.desk.center + (goal.x - this.desk.center) * 0.54,
-          });
+          if (isDomino) {
+            Motion.fly(item, goal, 198, idx * 24, 52, 28, "domino", {
+              x: this.desk.center + (goal.x - this.desk.center) * 0.62,
+            });
+          } else if (isHeavy) {
+            Motion.fly(item, goal, 212, idx * 14, 62, 40, "heavy", {
+              x: this.desk.center + (goal.x - this.desk.center) * 0.52,
+            });
+          } else {
+            Motion.fly(item, goal, 232, idx * 18, 40, 25, "slam", {
+              x: this.desk.center + (goal.x - this.desk.center) * 0.54,
+            });
+          }
         });
       });
     }
@@ -1148,64 +1314,67 @@ export class SkillPokerApp {
   }
 
   private measure(): void {
-    const width = this.app.clientWidth || window.innerWidth;
-    const height = this.app.clientHeight || window.innerHeight;
-    const mobile = window.matchMedia("(max-width: 700px) and (orientation: portrait)").matches;
-    const mat = this.table.getBoundingClientRect();
-    const center = mat.x + mat.width / 2;
-    const clip = this.drawButton.getBoundingClientRect();
-    const deck = createPose(
-      clip.left + clip.width / 2,
-      clip.y + clip.height * 0.42,
-      Math.max(36, clip.height * 0.51),
-      0,
-      180,
-      3,
-    );
-    const middle = createPose(
-      center,
-      mat.y + mat.height * 0.49,
-      Math.max(48, Math.min(mat.height * 0.302, mat.width * 0.156)),
-      0,
-      0,
-      6,
-    );
-    const stack = createPose(center, mat.y + mat.height * 0.5, middle.size * 0.91, 0, 180, 3);
-    const playerBox = queryRequired<HTMLElement>(".player").getBoundingClientRect();
-    const railBox = queryRequired<HTMLElement>(".action-rail").getBoundingClientRect();
-    const handStart = mobile ? 12 : Math.max(140, playerBox.right + 36);
-    const handEnd = mobile ? width - 12 : Math.min(width - 180, railBox.left - 44);
-    const leftBox = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
-    const rightBox = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
+    this.vfx.withZeroedShake(() => {
+      const width = this.app.clientWidth || window.innerWidth;
+      const height = this.app.clientHeight || window.innerHeight;
+      this.vfx.resize(width, height);
+      const mobile = window.matchMedia("(max-width: 700px) and (orientation: portrait)").matches;
+      const mat = this.table.getBoundingClientRect();
+      const center = mat.x + mat.width / 2;
+      const clip = this.drawButton.getBoundingClientRect();
+      const deck = createPose(
+        clip.left + clip.width / 2,
+        clip.y + clip.height * 0.42,
+        Math.max(36, clip.height * 0.51),
+        0,
+        180,
+        3,
+      );
+      const middle = createPose(
+        center,
+        mat.y + mat.height * 0.49,
+        Math.max(48, Math.min(mat.height * 0.302, mat.width * 0.156)),
+        0,
+        0,
+        6,
+      );
+      const stack = createPose(center, mat.y + mat.height * 0.5, middle.size * 0.91, 0, 180, 3);
+      const playerBox = queryRequired<HTMLElement>(".player").getBoundingClientRect();
+      const railBox = queryRequired<HTMLElement>(".action-rail").getBoundingClientRect();
+      const handStart = mobile ? 12 : Math.max(140, playerBox.right + 36);
+      const handEnd = mobile ? width - 12 : Math.min(width - 180, railBox.left - 44);
+      const leftBox = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
+      const rightBox = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
 
-    this.desk = {
-      width,
-      height,
-      mobile,
-      mat,
-      center,
-      deck,
-      middle,
-      stack,
-      seats: {
-        left: createPose(
-          leftBox.left + leftBox.width / 2,
-          leftBox.top + leftBox.height * 0.36,
-          Math.max(34, leftBox.width * 0.31),
-          0,
-          180,
-        ),
-        right: createPose(
-          rightBox.left + rightBox.width / 2,
-          rightBox.top + rightBox.height * 0.36,
-          Math.max(34, rightBox.width * 0.31),
-          0,
-          180,
-        ),
-      },
-      handStart,
-      handEnd,
-    };
+      this.desk = {
+        width,
+        height,
+        mobile,
+        mat,
+        center,
+        deck,
+        middle,
+        stack,
+        seats: {
+          left: createPose(
+            leftBox.left + leftBox.width / 2,
+            leftBox.top + leftBox.height * 0.36,
+            Math.max(34, leftBox.width * 0.31),
+            0,
+            180,
+          ),
+          right: createPose(
+            rightBox.left + rightBox.width / 2,
+            rightBox.top + rightBox.height * 0.36,
+            Math.max(34, rightBox.width * 0.31),
+            0,
+            180,
+          ),
+        },
+        handStart,
+        handEnd,
+      };
+    });
   }
 
   private targetPose(card: AnimatedCard, zone: CardZone, index: number, length: number): CardPose {
@@ -2837,6 +3006,307 @@ export class SkillPokerApp {
     }, durationMs);
   }
 
+  private getSeatCharacterId(absSeat: SeatIndex): CharacterId {
+    const found = this.snapshot?.seats[absSeat]?.characterId;
+    if (found) return found;
+    if (absSeat === (this.snapshot?.viewerSeat ?? 0)) return this.selectedHero;
+    return "lahire";
+  }
+
+  private shockCardsOnImpact(tier: ShakeTier): void {
+    const scale = tier === "heavy" ? 1.55 : 1;
+    const cx = this.desk.center;
+    for (const card of this.zones.played) {
+      const dx = card.pose.x - cx;
+      const dir = dx === 0 ? (Math.random() > 0.5 ? 1 : -1) : Math.sign(dx);
+      Motion.impulse(
+        card,
+        dir * (110 + Math.random() * 140) * scale,
+        (-160 - Math.random() * 140) * scale,
+        dir * (48 + Math.random() * 44) * scale,
+        140 * scale,
+        70 * scale,
+      );
+    }
+    for (let i = 0; i < this.zones.hand.length; i += 1) {
+      const card = this.zones.hand[i];
+      if (!card) continue;
+      const spread = i - (this.zones.hand.length - 1) / 2;
+      Motion.impulse(
+        card,
+        spread * 11 * scale,
+        (-75 - Math.abs(spread) * 6) * scale,
+        spread * 3.5 * scale,
+        45 * scale,
+      );
+    }
+  }
+
+  private buildVfxAnchors(): VfxAnchors {
+    return this.vfx.withZeroedShake(() => {
+      const width = this.app.clientWidth || window.innerWidth;
+      const height = this.app.clientHeight || window.innerHeight;
+      const mobile = this.desk.mobile;
+
+      const rawMat = this.table.getBoundingClientRect();
+      const mat =
+        rawMat.width > 10 && rawMat.height > 10
+          ? rawMat
+          : new DOMRect(
+              width * 0.155,
+              height * 0.18,
+              Math.min(width * 0.69, height * 1.28),
+              height * 0.47,
+            );
+      const centerX = mat.left + mat.width / 2;
+      const centerY = mat.top + mat.height * 0.49;
+
+      const multBox = queryRequired<HTMLElement>(".multiplier").getBoundingClientRect();
+      const multiplierRect =
+        multBox.width > 4
+          ? multBox
+          : new DOMRect(centerX - 42, mat.top - 24, 84, 96);
+
+      const leftStack = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
+      const rightStack = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
+      const leftBust = queryRequired<HTMLElement>('[data-seat="left"] .bust').getBoundingClientRect();
+      const rightBust = queryRequired<HTMLElement>('[data-seat="right"] .bust').getBoundingClientRect();
+      const playerBust = queryRequired<HTMLElement>('[data-seat="player"] .bust').getBoundingClientRect();
+
+      const validHandBounds =
+        this.desk.handEnd > this.desk.handStart + 80 && rawMat.width > 10;
+      const handLeft = validHandBounds ? this.desk.handStart : width * 0.2;
+      const handRight = validHandBounds ? this.desk.handEnd : width * 0.8;
+      const handCenterX = (handLeft + handRight) / 2;
+      const cardSize = mobile
+        ? Math.min(height * 0.085, width * 0.17)
+        : Math.min(height * 0.139, width * 0.087);
+      const handCenterY = height * (mobile ? 0.72 : 0.83);
+      const handTopY = handCenterY - cardSize * 0.56;
+
+      return {
+        width,
+        height,
+        mobile,
+        mat,
+        centerX,
+        centerY,
+        multiplierRect,
+        seats: {
+          left: {
+            cardAnchorX: leftStack.width > 4 ? leftStack.left + leftStack.width / 2 : width * 0.095,
+            cardAnchorY: leftStack.height > 4 ? leftStack.top + leftStack.height * 0.38 : height * 0.48,
+            bustCenterX: leftBust.width > 4 ? leftBust.left + leftBust.width / 2 : width * 0.095,
+            bustCenterY: leftBust.height > 4 ? leftBust.top + leftBust.height * 0.46 : height * 0.34,
+          },
+          right: {
+            cardAnchorX: rightStack.width > 4 ? rightStack.left + rightStack.width / 2 : width * 0.905,
+            cardAnchorY: rightStack.height > 4 ? rightStack.top + rightStack.height * 0.38 : height * 0.48,
+            bustCenterX: rightBust.width > 4 ? rightBust.left + rightBust.width / 2 : width * 0.905,
+            bustCenterY: rightBust.height > 4 ? rightBust.top + rightBust.height * 0.46 : height * 0.34,
+          },
+          player: {
+            cardAnchorX: handCenterX,
+            cardAnchorY: handTopY + 22,
+            bustCenterX: playerBust.width > 4 ? playerBust.left + playerBust.width / 2 : width * 0.085,
+            bustCenterY: playerBust.height > 4 ? playerBust.top + playerBust.height * 0.46 : height * 0.82,
+          },
+        },
+        handBand: {
+          left: handLeft,
+          right: handRight,
+          topY: handTopY,
+          centerX: handCenterX,
+          centerY: handCenterY,
+        },
+        playedCardCenters: this.zones.played.map((c) => ({
+          x: c.pose.x,
+          y: c.pose.y,
+          rank: c.card.rank,
+          isRed: c.card.isRed,
+        })),
+      };
+    });
+  }
+
+  /**
+   * Non-intrusive visual & audio showcase hook for verification (`window.SkillPoker.triggerVfxDemo`).
+   * Never mutates core game state or snapshots.
+   */
+  private triggerVfxDemo(rawName: string): boolean {
+    const name = rawName.trim().toLowerCase();
+    PaperSound.unlock();
+
+    const makeDemoCards = (ranks: readonly Card["rank"][]): Card[] =>
+      ranks.map((rank, idx) => {
+        const suit: Card["suit"] =
+          rank === "BJ" || rank === "RJ"
+            ? "JOKER"
+            : (["S", "H", "C", "D"] as const)[idx % 4]!;
+        const rankValueMap: Record<Card["rank"], number> = {
+          "3": 3,
+          "4": 4,
+          "5": 5,
+          "6": 6,
+          "7": 7,
+          "8": 8,
+          "9": 9,
+          "10": 10,
+          J: 11,
+          Q: 12,
+          K: 13,
+          A: 14,
+          "2": 15,
+          BJ: 16,
+          RJ: 17,
+        };
+        return {
+          id: `DEMO-${suit}-${rank}-${idx}`,
+          suit,
+          rank,
+          rankValue: rankValueMap[rank],
+          isRed: suit === "H" || suit === "D" || rank === "RJ",
+          label: `${rank}`,
+        };
+      });
+
+    switch (name) {
+      case "clear":
+        this.vfx.interrupt();
+        return true;
+      case "bomb":
+        this.vfx.playBomb((this.snapshot?.multiplier ?? 1) * 2);
+        return true;
+      case "rocket":
+        this.vfx.playRocket((this.snapshot?.multiplier ?? 1) * 2);
+        return true;
+      case "straight":
+        this.vfx.playStraight(makeDemoCards(["5", "6", "7", "8", "9"]), "straight");
+        return true;
+      case "double_straight":
+        this.vfx.playStraight(
+          makeDemoCards(["5", "5", "6", "6", "7", "7"]),
+          "double_straight",
+        );
+        return true;
+      case "airplane":
+        this.vfx.playAirplane("airplane", "player");
+        return true;
+      case "airplane_single":
+        this.vfx.playAirplane("airplane_single", "left");
+        return true;
+      case "airplane_pair":
+        this.vfx.playAirplane("airplane_pair", "right");
+        return true;
+      case "four_two":
+        this.vfx.playFourWithTwo();
+        return true;
+      case "long_combo":
+        this.vfx.playLongComboSurge((this.snapshot?.multiplier ?? 1) * 2);
+        return true;
+      case "pass_left":
+        this.vfx.playPass("left", false);
+        return true;
+      case "pass_right":
+        this.vfx.playPass("right", false);
+        return true;
+      case "pass_player":
+        this.vfx.playPass("player", false);
+        return true;
+      case "trick_clear":
+        this.vfx.playPass("right", true);
+        return true;
+      case "bid0":
+        this.vfx.playBid("left", 0, this.selectedHero);
+        return true;
+      case "bid1":
+        this.vfx.playBid("right", 1, this.selectedHero);
+        return true;
+      case "bid2":
+        this.vfx.playBid("player", 2, this.selectedHero);
+        return true;
+      case "bid3":
+        this.vfx.playBid("player", 3, this.selectedHero);
+        return true;
+      case "landlord":
+        this.vfx.playLandlordDecided("player", this.selectedHero, 3);
+        return true;
+      case "last1":
+        this.vfx.playLowCardAlert("left", 1);
+        return true;
+      case "last2":
+        this.vfx.playLowCardAlert("right", 2);
+        return true;
+      case "victory":
+        this.vfx.playRoundSettlement(true);
+        return true;
+      case "defeat":
+        this.vfx.playRoundSettlement(false);
+        return true;
+      // All 14 Paris-Canon Characters
+      case "lahire":
+        this.vfx.playLaHireAwakened("player");
+        return true;
+      case "caesar":
+        this.vfx.playCaesarCut("player", 2, "顺子 5-9");
+        return true;
+      case "c_q_argine":
+        this.vfx.playArgineAwakened("player", 6);
+        return true;
+      case "argine_letter":
+        this.vfx.playArgineLetterAdded("player", "A");
+        return true;
+      case "s_q_pallas":
+        this.vfx.playPallasTrapTriggered("player", "对 A");
+        return true;
+      case "pallas_disarm":
+        this.vfx.playPallasTrapDisarmed("right");
+        return true;
+      case "s_j_ogier":
+        this.vfx.playOgierRevolution("player");
+        return true;
+      case "c_j_lancelot":
+        this.vfx.playLancelotColorLock("player", "red");
+        return true;
+      case "c_k_alexandre":
+        this.vfx.playAlexandreTrickCleared("player", "sum21");
+        return true;
+      case "d_q_rachel":
+        this.vfx.playRachelDrawn("player", ["♦Q", "♠A", "♥K"]);
+        return true;
+      case "rachel_pick":
+        this.vfx.playRachelPicked("player", 2);
+        return true;
+      case "s_k_david":
+        this.vfx.playDavidHarpStraight(makeDemoCards(["3", "5", "7", "9", "J"]), "player");
+        return true;
+      case "d_j_hector":
+        this.vfx.playHectorBurned("player", ["♣3", "♦4"], "A");
+        return true;
+      case "joker_red":
+        this.vfx.playDirectionReversed("player", -1);
+        return true;
+      case "joker_black":
+      case "joker_black_liar":
+        this.vfx.playBluffVerdict(true, "left", "真实牌 [♣3 ♦5] 撒谎 · 倒收 4 张");
+        return true;
+      case "joker_black_truth":
+        this.vfx.playBluffVerdict(false, "player", "暗牌为真 [♠A ♥A] · 质疑者本墩禁出");
+        return true;
+      case "joker_black_play":
+        this.vfx.playBluffPlayed("player", "对 2");
+        return true;
+      case "h_q_judith":
+        this.vfx.playJudithThorn("player", "right", "take_min", "♥K");
+        return true;
+      case "h_k_charles":
+        this.vfx.playCharlesDecree("player", "长阵加冕");
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private exposeDebugHandle(): void {
     window.COURT_ART_MANIFEST = COURT_ART_MANIFEST;
     window.SkillPoker = Object.freeze({
@@ -2851,6 +3321,7 @@ export class SkillPokerApp {
         roomInfo: this.roomInfo,
         moving: Motion.busy,
       }),
+      triggerVfxDemo: (name: string) => this.triggerVfxDemo(name),
     });
   }
 }
