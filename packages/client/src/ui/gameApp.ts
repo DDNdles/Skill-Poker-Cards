@@ -1,13 +1,22 @@
 import {
+  CHARACTER_REGISTRY,
+  VALUE_TO_RANK_LABEL,
   analyzeCombo,
+  buildComboFromBluffClaim,
+  buildComboRuleContextFromView,
   canBeat,
+  checkTableRuleConstraints,
   formatComboLabel,
   getCharacterDefinition,
+  getCharlesDecreeInfo,
   getRelativeSeats,
   hasAnyBeatingMove,
   isPlayableCharacterId,
   previewCaesarCut,
+  type BluffClaimInput,
   type Card,
+  type CharlesDecreeId,
+  type ComboKind,
   type GameEvent,
   type PlayableCharacterId,
   type PlayerViewState,
@@ -54,6 +63,13 @@ interface DragState {
   up: boolean;
 }
 
+interface BluffDraftState {
+  cardIds: string[];
+  kindOptions: ComboKind[];
+  kindIdx: number;
+  mainRank: number;
+}
+
 const ZONE_DEPTHS: Record<CardZone, number> = {
   discard: 1,
   left: 70,
@@ -73,6 +89,30 @@ function queryRequired<T extends HTMLElement>(selector: string): T {
   return el;
 }
 
+function bluffKindOptionsForCount(count: number): ComboKind[] {
+  switch (count) {
+    case 1:
+      return ["single"];
+    case 2:
+      return ["pair", "rocket"];
+    case 3:
+      return ["triple"];
+    case 4:
+      return ["triple_one", "bomb"];
+    case 5:
+      return ["triple_pair", "straight"];
+    default:
+      return ["single"];
+  }
+}
+
+function bluffRankBoundsForKind(kind: ComboKind): readonly [number, number] {
+  if (kind === "single") return [3, 17];
+  if (kind === "rocket") return [17, 17];
+  if (kind === "straight") return [7, 14];
+  return [3, 15];
+}
+
 export class SkillPokerApp {
   private readonly sandboxEnabled =
     new URLSearchParams(window.location.search).get("sandbox") === "1";
@@ -84,19 +124,46 @@ export class SkillPokerApp {
   private readonly statusEl = queryRequired<HTMLElement>("#status");
   private readonly toastEl = queryRequired<HTMLElement>("#toast");
   private readonly doubleEl = queryRequired<HTMLElement>("#double-receive");
-  private readonly argineBannerEl = queryRequired<HTMLElement>("#argine-banner");
+  private readonly rulesStripEl = queryRequired<HTMLElement>("#table-rules-strip");
+
+  // Inline skill bars
+  private readonly decreeBar = queryRequired<HTMLElement>("#decree-bar");
+  private readonly decreeChoicesEl = queryRequired<HTMLElement>("#decree-choices");
   private readonly trapBar = queryRequired<HTMLElement>("#trap-bar");
   private readonly trapPreviewEl = queryRequired<HTMLElement>("#trap-preview");
   private readonly trapConfirmBtn = queryRequired<HTMLButtonElement>("#trap-confirm");
   private readonly trapSkipBtn = queryRequired<HTMLButtonElement>("#trap-skip");
-  private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
-  private readonly scissorsEl = queryRequired<HTMLElement>(".scissors");
+  private readonly rachelBar = queryRequired<HTMLElement>("#rachel-bar");
+  private readonly rachelPreviewEl = queryRequired<HTMLElement>("#rachel-preview");
+  private readonly rachelCardsEl = queryRequired<HTMLElement>("#rachel-cards");
+  private readonly rachelConfirmBtn = queryRequired<HTMLButtonElement>("#rachel-confirm");
+  private readonly hectorBar = queryRequired<HTMLElement>("#hector-bar");
+  private readonly hectorPreviewEl = queryRequired<HTMLElement>("#hector-preview");
+  private readonly hectorConfirmBtn = queryRequired<HTMLButtonElement>("#hector-confirm");
+  private readonly bluffBar = queryRequired<HTMLElement>("#bluff-bar");
+  private readonly bluffPreviewEl = queryRequired<HTMLElement>("#bluff-preview");
+  private readonly bluffKindBtn = queryRequired<HTMLButtonElement>("#bluff-kind-btn");
+  private readonly bluffRankReadout = queryRequired<HTMLElement>("#bluff-rank-readout");
+  private readonly bluffConfirmBtn = queryRequired<HTMLButtonElement>("#bluff-confirm");
+  private readonly challengeBar = queryRequired<HTMLElement>("#challenge-bar");
+  private readonly challengePreviewEl = queryRequired<HTMLElement>("#challenge-preview");
+  private readonly challengeTimerRing = queryRequired<HTMLElement>("#challenge-timer-ring");
+  private readonly challengeTimerSec = queryRequired<HTMLElement>("#challenge-timer-sec");
+  private readonly judithBar = queryRequired<HTMLElement>("#judith-bar");
+  private readonly judithPreviewEl = queryRequired<HTMLElement>("#judith-preview");
+  private readonly judithTakeBtn = queryRequired<HTMLButtonElement>("#judith-take");
+  private readonly judithGiveBtn = queryRequired<HTMLButtonElement>("#judith-give");
+  private readonly judithTimerRing = queryRequired<HTMLElement>("#judith-timer-ring");
+  private readonly judithTimerSec = queryRequired<HTMLElement>("#judith-timer-sec");
   private readonly caesarBar = queryRequired<HTMLElement>("#caesar-bar");
   private readonly caesarPreviewEl = queryRequired<HTMLElement>("#caesar-preview");
   private readonly caesarConfirmBtn = queryRequired<HTMLButtonElement>("#caesar-confirm");
   private readonly caesarPassBtn = queryRequired<HTMLButtonElement>("#caesar-pass");
   private readonly caesarTimerRing = queryRequired<HTMLElement>("#caesar-timer-ring");
   private readonly caesarTimerSec = queryRequired<HTMLElement>("#caesar-timer-sec");
+
+  private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
+  private readonly scissorsEl = queryRequired<HTMLElement>(".scissors");
   private readonly reactionToggle = queryRequired<HTMLElement>("#reaction-toggle");
   private readonly roomHud = queryRequired<HTMLElement>("#room-hud");
   private readonly roomCodePill = queryRequired<HTMLElement>("#room-code-pill");
@@ -120,6 +187,12 @@ export class SkillPokerApp {
   private selectedIds = new Set<string>();
   private cutTargetIds = new Set<string>();
   private trapDraftIds = new Set<string>();
+  private rachelDraftIds = new Set<string>();
+  private hectorBurnMode = false;
+  private hectorBurnIds = new Set<string>();
+  private ogierRevolutionArmed = false;
+  private lancelotLockArmed = false;
+  private bluffDraft: BluffDraftState | null = null;
   private pendingGeneratedIds = new Set<string>();
   private hovered: AnimatedCard | null = null;
   private drag: DragState | null = null;
@@ -151,15 +224,47 @@ export class SkillPokerApp {
   private dealingAnimationActive = false;
   private pendingPlayFly: { seat: SeatIndex; cardIds: Set<string> } | null = null;
   private lastKnownAwakened = false;
+  private lastRachelPoolKey = "";
+  private lastDecreeKey = "";
 
   constructor() {
     this.setupSandboxControls();
+    this.render14HeroRoster();
     this.measure();
     this.initCards();
     this.bindEvents();
     this.updateSelectScreenUI();
     this.layout();
     this.exposeDebugHandle();
+  }
+
+  private render14HeroRoster(): void {
+    const rosterEl = queryRequired<HTMLElement>("#hero-roster");
+    rosterEl.replaceChildren();
+    for (const def of CHARACTER_REGISTRY) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "roster-tile";
+      const isRedSuit = def.suit === "H" || def.suit === "D" || def.id === "joker_red";
+      btn.classList.toggle("is-red-suit", isRedSuit);
+      btn.dataset.character = def.id;
+      btn.setAttribute("aria-pressed", String(def.id === this.selectedHero));
+      btn.setAttribute("aria-label", `${def.cardCode} ${def.nameZh}，${def.skillNameZh}`);
+      btn.title = `${def.cardCode} ${def.nameZh} · ${def.skillNameZh}`;
+      btn.innerHTML = `<span class="tile-code">${def.cardCode}</span>
+        <img class="tile-bust" src="/${def.svgPath}#bust" alt="" loading="lazy" />
+        <span class="tile-name">${def.nameZh}</span>`;
+      btn.addEventListener("click", () => {
+        if (!isPlayableCharacterId(def.id)) return;
+        this.selectedHero = def.id;
+        PaperSound.play("slide");
+        this.updateSelectScreenUI();
+        if (this.session && this.snapshot?.phase === "character_select") {
+          void this.dispatchAction({ type: "select_character", characterId: def.id });
+        }
+      });
+      rosterEl.append(btn);
+    }
   }
 
   private setupSandboxControls(): void {
@@ -212,6 +317,8 @@ export class SkillPokerApp {
       } else if (animated.zone === "hand" && this.screen === "table" && !e.detail) {
         if (this.isMyTrapSetup()) {
           this.toggleTrapDraft(animated.id);
+        } else if (this.hectorBurnMode) {
+          this.toggleHectorBurnCard(animated.id);
         } else {
           this.toggleHandCardSelection(animated.id);
         }
@@ -221,16 +328,17 @@ export class SkillPokerApp {
     return animated;
   }
 
-  private purgeGeneratedCards(): void {
+  private purgeEphemeralCards(): void {
     for (let i = this.cards.length - 1; i >= 0; i -= 1) {
       const item = this.cards[i];
-      if (!item || !item.card.isGenerated) continue;
+      if (!item) continue;
+      if (!item.card.isGenerated && !item.id.startsWith("BLUFF-MASK-")) continue;
       item.element.remove();
       this.cards.splice(i, 1);
       this.cardById.delete(item.id);
     }
     for (const key of ["left", "right", "hand", "stock", "played", "discard"] as const) {
-      this.zones[key] = this.zones[key].filter((c) => !c.card.isGenerated);
+      this.zones[key] = this.zones[key].filter((c) => !c.card.isGenerated && !c.id.startsWith("BLUFF-MASK-"));
     }
     this.pendingGeneratedIds.clear();
   }
@@ -251,6 +359,10 @@ export class SkillPokerApp {
       if (e.key === "Escape") {
         if (this.isMyCaesarWindow()) {
           void this.dispatchAction({ type: "reaction_pass" });
+        } else if (this.hectorBurnMode) {
+          this.cancelHectorBurn();
+        } else if (this.bluffDraft) {
+          this.cancelBluffDraft();
         } else {
           this.clearSelections();
         }
@@ -260,6 +372,9 @@ export class SkillPokerApp {
         !e.repeat &&
         this.screen === "table" &&
         !this.isMyTrapSetup() &&
+        !this.isMyDecreeSetup() &&
+        !this.hectorBurnMode &&
+        !this.bluffDraft &&
         (this.selectedIds.size > 0 || e.target === document.body)
       ) {
         if (document.activeElement instanceof HTMLInputElement) return;
@@ -272,20 +387,6 @@ export class SkillPokerApp {
       this.measure();
       this.layout();
     });
-
-    // Character standees
-    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
-      button.addEventListener("click", () => {
-        const hero = button.dataset.character;
-        if (!hero || !isPlayableCharacterId(hero)) return;
-        this.selectedHero = hero;
-        PaperSound.play("slide");
-        this.updateSelectScreenUI();
-        if (this.session && this.snapshot?.phase === "character_select") {
-          void this.dispatchAction({ type: "select_character", characterId: hero });
-        }
-      });
-    }
 
     // Dual-mode tabs (local vs online)
     for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-play-mode]")) {
@@ -346,9 +447,21 @@ export class SkillPokerApp {
       "caesar-pass": () => void this.dispatchAction({ type: "reaction_pass" }),
       "trap-confirm": () => void this.confirmTrapSetup(false),
       "trap-skip": () => void this.confirmTrapSetup(true),
+      "rachel-confirm": () => void this.confirmRachelPick(),
+      "hector-confirm": () => void this.confirmHectorPlay(),
+      "hector-cancel": () => this.cancelHectorBurn(),
+      "bluff-kind-cycle": () => this.cycleBluffKind(),
+      "bluff-rank-dec": () => this.stepBluffRank(-1),
+      "bluff-rank-inc": () => this.stepBluffRank(1),
+      "bluff-confirm": () => void this.confirmBluffPlay(),
+      "bluff-cancel": () => this.cancelBluffDraft(),
+      "challenge-yes": () => void this.dispatchAction({ type: "challenge_bluff", challenge: true }),
+      "challenge-no": () => void this.dispatchAction({ type: "challenge_bluff", challenge: false }),
+      "judith-take": () => void this.dispatchAction({ type: "judith_thorn", choice: "take_min" }),
+      "judith-give": () => void this.dispatchAction({ type: "judith_thorn", choice: "give_prev" }),
+      "judith-skip": () => void this.dispatchAction({ type: "judith_thorn", choice: "skip" }),
       rematch: () => void this.dispatchAction({ type: "rematch" }),
       "change-character": () => void this.returnToSelect(),
-      // Sandbox-only (?sandbox=1) actions
       shuffle: () => this.runSandboxAction("restart"),
       deal: () => this.runSandboxAction("restart"),
       bomb: () => this.runSandboxAction("bomb"),
@@ -386,6 +499,25 @@ export class SkillPokerApp {
   }
 
   private updateSelectScreenUI(): void {
+    const def = getCharacterDefinition(this.selectedHero);
+    const showcase = queryRequired<HTMLElement>("#hero-showcase");
+    showcase.dataset.accent = def.accent;
+
+    const artImg = queryRequired<HTMLImageElement>("#showcase-art");
+    const targetSrc = `/${def.svgPath}`;
+    if (artImg.getAttribute("src") !== targetSrc) {
+      artImg.src = targetSrc;
+      artImg.alt = `${def.cardCode} ${def.nameZh}`;
+    }
+    queryRequired<HTMLElement>("#showcase-code").textContent = def.cardCode;
+    queryRequired<HTMLElement>("#showcase-name-zh").textContent = def.nameZh;
+    queryRequired<HTMLElement>("#showcase-name-en").textContent = def.nameEn;
+    queryRequired<HTMLElement>("#showcase-skill-type").textContent =
+      def.skillType === "active" ? "主动技能" : "被动技能";
+    queryRequired<HTMLElement>("#showcase-skill-name").textContent = def.skillNameZh;
+    queryRequired<HTMLElement>("#showcase-summary").textContent = def.summary;
+    queryRequired<HTMLElement>("#showcase-edge").textContent = `双刃剑：${def.doubleEdgeNote}`;
+
     for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.character === this.selectedHero));
     }
@@ -443,14 +575,26 @@ export class SkillPokerApp {
     void this.dispatchAction({ type: "set_ready", ready: !mySeat.ready });
   }
 
+  private resetLocalSkillDrafts(): void {
+    this.selectedIds.clear();
+    this.cutTargetIds.clear();
+    this.trapDraftIds.clear();
+    this.rachelDraftIds.clear();
+    this.hectorBurnMode = false;
+    this.hectorBurnIds.clear();
+    this.ogierRevolutionArmed = false;
+    this.lancelotLockArmed = false;
+    this.bluffDraft = null;
+    this.lastRachelPoolKey = "";
+    this.lastDecreeKey = "";
+  }
+
   private async returnToSelect(): Promise<void> {
     await this.teardownSession();
     this.clearCountdownInterval();
     Motion.interrupt();
-    this.purgeGeneratedCards();
-    this.selectedIds.clear();
-    this.cutTargetIds.clear();
-    this.trapDraftIds.clear();
+    this.purgeEphemeralCards();
+    this.resetLocalSkillDrafts();
     this.snapshot = null;
     this.roomInfo = null;
     this.screen = "select";
@@ -469,9 +613,8 @@ export class SkillPokerApp {
       played: [],
       discard: [...this.cards],
     };
-    this.caesarBar.hidden = true;
-    this.trapBar.hidden = true;
-    this.argineBannerEl.hidden = true;
+    this.hideAllInlineBars();
+    this.rulesStripEl.hidden = true;
     this.doubleEl.hidden = true;
     this.statusEl.textContent = "";
     this.toastEl.hidden = true;
@@ -482,6 +625,17 @@ export class SkillPokerApp {
     this.app.dataset.mode = "select";
     this.updateSelectScreenUI();
     this.layout();
+  }
+
+  private hideAllInlineBars(): void {
+    this.decreeBar.hidden = true;
+    this.trapBar.hidden = true;
+    this.rachelBar.hidden = true;
+    this.hectorBar.hidden = true;
+    this.bluffBar.hidden = true;
+    this.challengeBar.hidden = true;
+    this.judithBar.hidden = true;
+    this.caesarBar.hidden = true;
   }
 
   private attachSession(adapter: GameSessionAdapter): void {
@@ -520,10 +674,8 @@ export class SkillPokerApp {
     for (const event of events) {
       switch (event.type) {
         case "DEALT":
-          this.purgeGeneratedCards();
-          this.selectedIds.clear();
-          this.cutTargetIds.clear();
-          this.trapDraftIds.clear();
+          this.purgeEphemeralCards();
+          this.resetLocalSkillDrafts();
           this.lastKnownAwakened = false;
           this.dealingAnimationActive = true;
           PaperSound.play("riffle");
@@ -561,6 +713,10 @@ export class SkillPokerApp {
             1900,
           );
           break;
+        case "LONG_COMBO_SURGED":
+          PaperSound.play("bell");
+          this.showToast(`📜 长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
+          break;
         case "PASSED":
           PaperSound.play("slide");
           this.showSeatBubbleByAbsoluteSeat(event.seat, "PASS", 1100);
@@ -578,8 +734,10 @@ export class SkillPokerApp {
           break;
         case "RESPONSE_WINDOW_OPENED":
           if (this.roomInfo && event.responderSeat === this.roomInfo.mySeat) {
-            this.cutTargetIds.clear();
-            this.snipIcon();
+            if (event.kind === "caesar_cut") {
+              this.cutTargetIds.clear();
+              this.snipIcon();
+            }
             PaperSound.play("slide");
           }
           break;
@@ -604,7 +762,7 @@ export class SkillPokerApp {
           if (this.roomInfo && event.responderSeat === this.roomInfo.mySeat) {
             this.cutTargetIds.clear();
             if (event.reason === "timeout") {
-              this.showToast("响应超时 · 自动放过，保留削牌次数", 1600);
+              this.showToast("响应超时 · 自动放过", 1500);
             }
           }
           break;
@@ -631,7 +789,7 @@ export class SkillPokerApp {
           } else {
             const label = this.getRelativeLabelForSeat(event.seat);
             this.showSeatBubbleByAbsoluteSeat(event.seat, "密文 +1", 1100);
-            this.showToast(`${label}发动密文重铸 · 复制 1 张字母牌（剩余 ${event.chargesLeft} 次）`, 1800);
+            this.showToast(`${label}发动密文重铸 · 复制 1 张字母牌`, 1800);
           }
           break;
         case "PALLAS_TRAPS_PLACED": {
@@ -658,6 +816,115 @@ export class SkillPokerApp {
           PaperSound.play("cut");
           this.showToast("✂ 凯撒剪破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
           break;
+        case "OGIER_REVOLUTION_TRIGGERED": {
+          PaperSound.play("bell");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚡ 大小倒转！", 1600, true);
+          this.showToast(`♠J ${label}发动逆转革命！本墩 3 最大、2 最小（双王不变）`, 2400);
+          break;
+        }
+        case "LANCELOT_COLOR_LOCKED": {
+          PaperSound.play("slide");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          const colorText = event.color === "red" ? "红牌（♥/♦）" : "黑牌（♠/♣）";
+          this.showSeatBubbleByAbsoluteSeat(event.seat, event.color === "red" ? "🔒 锁红" : "🔒 锁黑", 1400);
+          this.showToast(`♣J ${label}发动纹章锁色 · 本墩非炸弹须含${colorText}`, 2200);
+          break;
+        }
+        case "ALEXANDRE_TRICK_CLEARED": {
+          PaperSound.play("bell");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          const reasonText = event.reason === "sum21" ? "点数和 21" : "含 8 组合";
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 圣数斩墩！", 1600, true);
+          this.showToast(`♣K ${label}触发圣数斩墩（${reasonText}）· 清桌并连出！（下发禁单张）`, 2400);
+          break;
+        }
+        case "RACHEL_DRAWN":
+          PaperSound.play("riffle");
+          if (event.cards) {
+            this.showToast(`♦Q 剪纸拼贴 · 已生成 3 张牌，请任选 1–3 张并本手打出`, 2200);
+          } else {
+            this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴抽牌…", 1100);
+          }
+          break;
+        case "RACHEL_PICKED":
+          PaperSound.play("slide");
+          if (event.cards) {
+            for (const c of event.cards) this.pendingGeneratedIds.add(c.id);
+            this.showToast(`已拿走 ${event.pickedCount} 张拼贴牌 · 须在本手全部打出`, 2000);
+          } else {
+            const label = this.getRelativeLabelForSeat(event.seat);
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `拼贴 +${event.pickedCount}`, 1200);
+            this.showToast(`${label}从剪纸拼贴拿走 ${event.pickedCount} 张牌`, 1700);
+          }
+          break;
+        case "HECTOR_BURNED": {
+          PaperSound.play("cut");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          const burnedText = event.burnedCards.map((c) => c.label).join(" ");
+          const toLabel = VALUE_TO_RANK_LABEL[event.boostedRank] ?? String(event.boostedRank);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `焚稿→${toLabel}`, 1400, true);
+          this.showToast(`♦J ${label}明弃 [${burnedText}] · 焚稿升阶至 ${toLabel}！`, 2300);
+          break;
+        }
+        case "DIRECTION_REVERSED": {
+          PaperSound.play("bell");
+          const dirText = event.direction === -1 ? "↺ 逆时针" : "↻ 顺时针";
+          this.showSeatBubbleByAbsoluteSeat(event.seat, dirText, 1400, true);
+          this.showToast(`大王 弄臣逆流触发！出牌方向反转为 ${dirText}`, 2100);
+          break;
+        }
+        case "BLUFF_PLAYED": {
+          PaperSound.play("slam");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `暗牌：${formatComboLabel(event.claimedCombo)}`, 1600, true);
+          this.showToast(`小王 ${label}扣置打出 ${event.count} 张暗牌，宣言「${formatComboLabel(event.claimedCombo)}」！`, 2400);
+          break;
+        }
+        case "BLUFF_CHALLENGE_RESULT": {
+          PaperSound.play("bell");
+          const ownerLabel = this.getRelativeLabelForSeat(event.ownerSeat);
+          const challengerLabel = this.getRelativeLabelForSeat(event.challengerSeat);
+          const realText = event.realCards.map((c) => c.label).join(" ");
+          if (event.caughtLying) {
+            this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "抓包成功！", 1700, true);
+            this.showToast(
+              `掀牌揭穿！真实牌 [${realText}] 撒谎，${ownerLabel}倒收 ${event.penaltyCardCount} 张，${challengerLabel}获先手！`,
+              3000,
+            );
+          } else {
+            const revCard = event.revealedChallengerCard ? `，亮出最大牌 ${event.revealedChallengerCard.label}` : "";
+            this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑失败！", 1700, true);
+            this.showToast(
+              `暗牌为真 [${realText}]！${challengerLabel}质疑失败本墩禁出${revCard}！`,
+              2800,
+            );
+          }
+          break;
+        }
+        case "JUDITH_THORN_TRIGGERED": {
+          PaperSound.play("slide");
+          const jLabel = this.getRelativeLabelForSeat(event.seat);
+          const tLabel = this.getRelativeLabelForSeat(event.targetSeat);
+          if (event.choice === "take_min" && event.card) {
+            if (this.roomInfo && event.seat === this.roomInfo.mySeat) {
+              this.pendingGeneratedIds.add(event.card.id);
+            }
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `摘刺 ${event.card.label}`, 1400, true);
+            this.showToast(`♥Q ${jLabel}发动带刺蔷薇 · 复制 ${event.card.label} 入手！`, 2200);
+          } else if (event.choice === "give_prev" && event.card) {
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `塞刺 ${event.card.label}`, 1400, true);
+            this.showToast(`♥Q ${jLabel}发动带刺蔷薇 · 反塞 ${event.card.label} 进${tLabel}手牌！`, 2200);
+          }
+          break;
+        }
+        case "CHARLES_DECREE_CHOSEN": {
+          PaperSound.play("bell");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `敕令：${event.label}`, 1800, true);
+          this.showToast(`♥K ${label}刻下全场敕令【${event.label}】：${event.description}`, 3000);
+          break;
+        }
         case "ROUND_SETTLED":
           PaperSound.play("bell");
           break;
@@ -670,7 +937,6 @@ export class SkillPokerApp {
     this.snapshot = snapshot;
     this.roomInfo = roomInfo;
 
-    // Determine screen & visual mode from authoritative phase
     if (snapshot.phase === "character_select") {
       this.screen = "select";
       this.visualMode = "select";
@@ -689,7 +955,9 @@ export class SkillPokerApp {
         ? "cut"
         : this.isMyTrapSetup()
           ? "trap-setup"
-          : "ready";
+          : this.isMyDecreeSetup()
+            ? "decree-setup"
+            : "ready";
     }
 
     this.app.dataset.screen = this.screen;
@@ -705,7 +973,7 @@ export class SkillPokerApp {
       this.measure();
     }
 
-    // Prune selections no longer in hand / table
+    // Prune stale local selections/drafts
     const myHandIdSet = new Set(snapshot.myHand.map((c) => c.id));
     for (const id of [...this.selectedIds]) {
       if (!myHandIdSet.has(id)) this.selectedIds.delete(id);
@@ -713,15 +981,34 @@ export class SkillPokerApp {
     for (const id of [...this.trapDraftIds]) {
       if (!myHandIdSet.has(id)) this.trapDraftIds.delete(id);
     }
-    if (!this.isMyTrapSetup()) {
-      this.trapDraftIds.clear();
+    for (const id of [...this.hectorBurnIds]) {
+      if (!myHandIdSet.has(id)) this.hectorBurnIds.delete(id);
     }
+    if (!this.isMyTrapSetup()) this.trapDraftIds.clear();
+    if (snapshot.phase !== "turn_play" || snapshot.currentSeat !== snapshot.viewerSeat) {
+      this.hectorBurnMode = false;
+      this.hectorBurnIds.clear();
+      this.ogierRevolutionArmed = false;
+      this.lancelotLockArmed = false;
+      this.bluffDraft = null;
+    }
+
     const tableIdSet = new Set(snapshot.tableCards.map((c) => c.id));
     for (const id of [...this.cutTargetIds]) {
       if (!tableIdSet.has(id)) this.cutTargetIds.delete(id);
     }
-    if (!this.isMyCaesarWindow()) {
-      this.cutTargetIds.clear();
+    if (!this.isMyCaesarWindow()) this.cutTargetIds.clear();
+
+    // Auto-select Rachel's mandatory picked cards in hand for effortless play!
+    if (
+      snapshot.phase === "turn_play" &&
+      snapshot.currentSeat === snapshot.viewerSeat &&
+      mySeatView.skillState.kind === "rachel" &&
+      mySeatView.skillState.mandatoryCardIds.length > 0
+    ) {
+      for (const reqId of mySeatView.skillState.mandatoryCardIds) {
+        if (myHandIdSet.has(reqId)) this.selectedIds.add(reqId);
+      }
     }
 
     this.reconcileCardZones(snapshot);
@@ -742,9 +1029,9 @@ export class SkillPokerApp {
     const playedIds = snapshot.tableCards.map((c) => c.id);
     const allocated = new Set<string>([...handIds, ...playedIds]);
 
-    const prevLeft = this.zones.left.filter((c) => !allocated.has(c.id));
-    const prevRight = this.zones.right.filter((c) => !allocated.has(c.id));
-    const prevStock = this.zones.stock.filter((c) => !allocated.has(c.id));
+    const prevLeft = this.zones.left.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
+    const prevRight = this.zones.right.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
+    const prevStock = this.zones.stock.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
 
     const leftTargetCount = snapshot.seats[rel.left].handCount;
     const rightTargetCount = snapshot.seats[rel.right].handCount;
@@ -756,7 +1043,7 @@ export class SkillPokerApp {
 
     for (const c of [...leftCards, ...rightCards, ...stockCards]) allocated.add(c.id);
 
-    const unusedPool = this.cards.filter((c) => !allocated.has(c.id));
+    const unusedPool = this.cards.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
     const takeFromPool = (list: AnimatedCard[], needed: number): void => {
       while (list.length < needed && unusedPool.length > 0) {
         const next = unusedPool.shift();
@@ -782,7 +1069,14 @@ export class SkillPokerApp {
       left: leftCards,
       right: rightCards,
       stock: stockCards,
-      discard: unusedPool,
+      discard: this.cards.filter(
+        (c) =>
+          !newHand.includes(c) &&
+          !newPlayed.includes(c) &&
+          !leftCards.includes(c) &&
+          !rightCards.includes(c) &&
+          !stockCards.includes(c),
+      ),
     };
 
     const motions = new Map<AnimatedCard, (item: AnimatedCard, goal: CardPose, idx: number) => void>();
@@ -822,8 +1116,6 @@ export class SkillPokerApp {
       newPlayed.forEach((card, idx) => {
         if (!flyInfo.cardIds.has(card.id)) return;
         motions.set(card, (item, goal) => {
-          // If played by an opponent whose hidden card wasn't previously positioned at their stack,
-          // start the flight cleanly from that opponent's stack!
           if (originSide !== "player") {
             const seatPose = this.desk.seats[originSide];
             if (!prevZones[originSide].includes(item)) {
@@ -933,7 +1225,10 @@ export class SkillPokerApp {
       const spread = Math.max(size, handEnd - handStart - size);
       const step = Math.min(size * 0.76, spread / Math.max(1, columns - 1));
       const focus = this.hovered === card && !this.drag;
-      const raised = this.selectedIds.has(card.id) || this.trapDraftIds.has(card.id);
+      const raised =
+        this.selectedIds.has(card.id) ||
+        this.trapDraftIds.has(card.id) ||
+        this.hectorBurnIds.has(card.id);
       const lift = raised ? size * (mobile ? 0.2 : 0.275) : focus ? size * 0.115 : 0;
       const x = (handStart + handEnd) / 2 + position * step;
       const y = height * (mobile ? (rows ? 0.66 + row * 0.12 : 0.72) : 0.83);
@@ -1008,6 +1303,9 @@ export class SkillPokerApp {
     const confirmedTraps = new Set<string>(
       mySkill?.kind === "pallas" ? mySkill.trappedCardIds : [],
     );
+    const mandatoryIds = new Set<string>(
+      mySkill?.kind === "rachel" ? mySkill.mandatoryCardIds : [],
+    );
 
     for (const zone of ["discard", "left", "right", "stock", "played", "hand"] as const) {
       const pile = this.zones[zone];
@@ -1015,9 +1313,14 @@ export class SkillPokerApp {
         const goal = this.targetPose(card, zone, index, pile.length);
         const interactive =
           (canTouchHand && zone === "hand") || (canCutTable && zone === "played");
-        const isSelected = this.selectedIds.has(card.id) || this.trapDraftIds.has(card.id);
+        const isSelected =
+          this.selectedIds.has(card.id) ||
+          this.trapDraftIds.has(card.id) ||
+          this.hectorBurnIds.has(card.id);
         const isTrapped =
           zone === "hand" && (this.trapDraftIds.has(card.id) || confirmedTraps.has(card.id));
+        const isBurn = zone === "hand" && this.hectorBurnIds.has(card.id);
+        const isMandatory = zone === "hand" && mandatoryIds.has(card.id);
         card.element.dataset.zone = zone;
         card.element.style.zIndex = String(ZONE_DEPTHS[zone] + index);
         card.element.style.pointerEvents = interactive ? "auto" : "none";
@@ -1029,6 +1332,8 @@ export class SkillPokerApp {
         card.element.setAttribute("aria-pressed", String(isSelected));
         card.element.classList.toggle("selected", isSelected);
         card.element.classList.toggle("is-trapped", isTrapped);
+        card.element.classList.toggle("burn-target", isBurn);
+        card.element.classList.toggle("mandatory-card", isMandatory);
         card.element.classList.toggle("cut-target", this.cutTargetIds.has(card.id));
         card.zone = zone;
 
@@ -1051,7 +1356,6 @@ export class SkillPokerApp {
 
     this.updateSelectScreenUI();
 
-    // Top-left room HUD
     this.roomHud.hidden = this.screen === "select";
     if (roomInfo.mode === "online" && roomInfo.roomCode) {
       this.roomCodePill.hidden = false;
@@ -1061,7 +1365,6 @@ export class SkillPokerApp {
       this.roomCodePill.hidden = true;
     }
 
-    // Online Lobby Panel (when waiting in select screen)
     if (roomInfo.mode === "online" && roomInfo.waitingForPlayers) {
       queryRequired<HTMLElement>("#lobby-room-code").textContent = `房号 ${roomInfo.roomCode ?? "------"}`;
       for (const s of [0, 1, 2] as const) {
@@ -1086,13 +1389,11 @@ export class SkillPokerApp {
       fillAiBtn.hidden = roomInfo.hostSeat !== snapshot.viewerSeat;
     }
 
-    // Corner AUTO / ON / OFF toggle
     this.reactionToggle.hidden = this.screen !== "table";
     for (const btn of this.reactionToggle.querySelectorAll<HTMLButtonElement>("[data-reaction-mode]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.reactionMode === snapshot.myReactionMode));
     }
 
-    // Seat arts, names, public skill badges, counts, scores, landlord crowns, turn indicators
     applyCharacterBustImage(queryRequired<HTMLImageElement>("#player-art"), selfSeat.characterId);
     applyCharacterBustImage(queryRequired<HTMLImageElement>("#left-art"), leftSeat.characterId);
     applyCharacterBustImage(queryRequired<HTMLImageElement>("#right-art"), rightSeat.characterId);
@@ -1114,14 +1415,15 @@ export class SkillPokerApp {
       const el = queryRequired<HTMLElement>(`[data-seat="${key}"]`);
       el.classList.toggle("landlord", snapshot.landlordSeat === absSeat);
       const isTurn =
-        ((snapshot.phase === "turn_play" || snapshot.phase === "trap_setup") &&
+        ((snapshot.phase === "turn_play" ||
+          snapshot.phase === "decree_setup" ||
+          snapshot.phase === "trap_setup") &&
           snapshot.currentSeat === absSeat) ||
         (snapshot.phase === "pending_resolve" && snapshot.pendingResolve?.responderSeat === absSeat);
       el.classList.toggle("is-turn", isTurn);
       this.updateSeatScore(key, snapshot.seats[absSeat].score);
     }
 
-    // Multiplier seal
     const multEl = queryRequired<HTMLElement>("#multiplier-value");
     const multText = `×${snapshot.multiplier}`;
     if (multEl.textContent !== multText) {
@@ -1133,10 +1435,8 @@ export class SkillPokerApp {
       if (multEl.parentElement) this.popElement(multEl.parentElement);
     }
 
-    // Empty table watermark
     queryRequired<HTMLElement>("#played").hidden = snapshot.tableCards.length > 0;
 
-    // Stock / Revealed Bottom Cards preview fan
     const stockFan = queryRequired<HTMLElement>("#stock-fan");
     const deckCap = queryRequired<HTMLElement>("#deck-caption");
     if (snapshot.revealedBottomCards.length === 3) {
@@ -1155,61 +1455,9 @@ export class SkillPokerApp {
     }
     this.drawButton.disabled = snapshot.phase !== "landlord_reveal";
 
-    // Skill ticket (La Hire / Caesar / Argine / Pallas)
-    const skillLabelEl = queryRequired<HTMLElement>("#skill-action-label");
-    if (selfSeat.skillState.kind === "lahire") {
-      skillLabelEl.textContent = "DOUBLE";
-      queryRequired<HTMLElement>("#hire-count").textContent = `${pad2(selfSeat.skillState.progress)}/${selfSeat.skillState.threshold}`;
-      const awake = selfSeat.skillState.awakened;
-      if (awake && !this.lastKnownAwakened && !this.reducedMotion.matches) {
-        this.cutButton.animate({ transform: ["rotateX(180deg)", "rotateX(0deg)"] }, 390);
-      }
-      this.lastKnownAwakened = awake;
-      this.cutButton.classList.toggle("awakened", awake);
-      this.cutButton.title = `双接 · 己方已出 ${selfSeat.skillState.progress} / ${selfSeat.skillState.threshold} 张`;
-      this.argineBannerEl.hidden = true;
-    } else if (selfSeat.skillState.kind === "caesar") {
-      skillLabelEl.textContent = "CUT";
-      queryRequired<HTMLElement>("#caesar-count").textContent = `${pad2(selfSeat.skillState.charges)}/${pad2(selfSeat.skillState.quota)}`;
-      this.cutButton.classList.remove("awakened");
-      this.cutButton.title = `分而治之 · 剩余 ${selfSeat.skillState.charges} 次 / ${selfSeat.skillState.quota} 张`;
-      this.argineBannerEl.hidden = true;
-    } else if (selfSeat.skillState.kind === "argine") {
-      skillLabelEl.textContent = selfSeat.skillState.awakened ? "ANAGRAM" : "MISSION";
-      const awake = selfSeat.skillState.awakened;
-      if (awake && !this.lastKnownAwakened && !this.reducedMotion.matches) {
-        this.cutButton.animate({ transform: ["rotateX(180deg)", "rotateX(0deg)"] }, 390);
-      }
-      this.lastKnownAwakened = awake;
-      this.cutButton.classList.toggle("awakened", awake);
-      queryRequired<HTMLElement>("#argine-count").textContent = awake
-        ? `${pad2(selfSeat.skillState.chargesLeft)}/${pad2(selfSeat.skillState.maxCharges)}`
-        : selfSeat.skillState.mission?.targetRank
-          ? `单${selfSeat.skillState.mission.targetRank}`
-          : "待觉醒";
-      const missionLabel = selfSeat.skillState.mission?.label ?? "随机牌型";
-      this.cutButton.title = awake
-        ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft} 次复制字母牌`
-        : `密文任务：${missionLabel}`;
-      this.argineBannerEl.hidden = this.screen !== "table";
-      this.argineBannerEl.classList.toggle("is-awakened", awake);
-      this.argineBannerEl.textContent = awake
-        ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft}/${selfSeat.skillState.maxCharges} 次`
-        : `密文任务：${missionLabel}`;
-    } else if (selfSeat.skillState.kind === "pallas") {
-      skillLabelEl.textContent = "TRAP";
-      const remaining = selfSeat.skillState.trappedCardIds.length;
-      queryRequired<HTMLElement>("#pallas-count").textContent = `${pad2(remaining)}/${pad2(selfSeat.skillState.maxTraps)}`;
-      this.cutButton.classList.toggle("awakened", this.isMyTrapSetup() || remaining > 0);
-      this.cutButton.title = !selfSeat.skillState.setupDone
-        ? "智计伏兵 · 开局可暗置标记最多 2 张陷阱牌"
-        : `智计伏兵 · 手中尚余 ${remaining} 张陷阱牌（已触发 ${selfSeat.skillState.triggeredCount} 次）`;
-      this.argineBannerEl.hidden = true;
-    } else {
-      this.argineBannerEl.hidden = true;
-    }
+    this.syncSkillTicket(selfSeat);
+    this.syncTableRulesStrip(snapshot, selfSeat);
 
-    // Auction Panel
     if (this.screen === "auction") {
       queryRequired<HTMLElement>("#round-number").textContent = `ROUND ${pad2(Math.max(1, snapshot.roundNumber))}`;
       const isMyBid = snapshot.currentSeat === snapshot.viewerSeat;
@@ -1243,14 +1491,13 @@ export class SkillPokerApp {
         : `${activeBidLabel} 正在考虑叫地主…`;
     }
 
-    // Landlord Reveal Panel
     if (this.screen === "landlord" && snapshot.landlordSeat !== null) {
       const landlordLabel = this.getRelativeLabelForSeat(snapshot.landlordSeat);
       queryRequired<HTMLElement>("#landlord-title").textContent = `${landlordLabel}成为地主`;
       queryRequired<HTMLElement>("#landlord-bid").textContent = `叫分 ${snapshot.highestBid} 分`;
       queryRequired<HTMLElement>("#landlord-description").textContent =
         snapshot.landlordSeat === snapshot.viewerSeat
-          ? "三张底牌已亮明，点击「开始出牌」收齐底牌并先手出牌"
+          ? "三张底牌已亮明，点击「开始出牌」收齐底牌并进入对局"
           : `三张底牌归${landlordLabel} · 你是农民阵营`;
       const revealedHost = queryRequired<HTMLElement>("#revealed-bottom");
       const key = snapshot.revealedBottomCards.map((c) => c.id).join(",");
@@ -1260,7 +1507,6 @@ export class SkillPokerApp {
       }
     }
 
-    // Result Settlement Panel (with itemized multiplier breakdown)
     if (this.screen === "result" && snapshot.settlement) {
       const s = snapshot.settlement;
       const myRole = snapshot.landlordSeat === snapshot.viewerSeat ? "landlord" : "farmers";
@@ -1275,6 +1521,7 @@ export class SkillPokerApp {
       const parts = [`底分 ${s.baseScore}`, `叫分 ×${s.bid}`];
       const totalBombs = s.bombCount + s.rocketCount;
       if (totalBombs > 0) parts.push(`炸弹/王炸 ×${2 ** totalBombs}`);
+      if (s.longComboSurgeCount > 0) parts.push(`长阵加冕 ×${2 ** s.longComboSurgeCount}`);
       if (s.spring) parts.push("春天 ×2");
       else if (s.antiSpring) parts.push("反春 ×2");
       const capSuffix = s.capped && s.maxMultiplier ? `（封顶 ×${s.maxMultiplier}）` : "";
@@ -1289,46 +1536,305 @@ export class SkillPokerApp {
     this.syncInteractionControls(snapshot);
   }
 
+  private syncSkillTicket(selfSeat: PlayerViewState["seats"][number]): void {
+    const labelEl = queryRequired<HTMLElement>("#skill-action-label");
+    const countEl = queryRequired<HTMLElement>("#skill-action-counter");
+    const sk = selfSeat.skillState;
+
+    let awakened = false;
+    let armed = false;
+
+    switch (sk.kind) {
+      case "lahire":
+        labelEl.textContent = "DOUBLE";
+        countEl.textContent = `${pad2(sk.progress)}/${sk.threshold}`;
+        awakened = sk.awakened;
+        this.cutButton.title = `狂热冲锋 · 己方已出 ${sk.progress}/${sk.threshold} 张`;
+        break;
+      case "caesar":
+        labelEl.textContent = "CUT";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.quota)}`;
+        this.cutButton.title = `分而治之 · 剩余 ${sk.charges} 次 / ${sk.quota} 张`;
+        break;
+      case "argine":
+        labelEl.textContent = sk.awakened ? "ANAGRAM" : "MISSION";
+        countEl.textContent = sk.awakened
+          ? `${pad2(sk.chargesLeft)}/${pad2(sk.maxCharges)}`
+          : sk.mission?.targetRank
+            ? `单${sk.mission.targetRank}`
+            : "任务";
+        awakened = sk.awakened;
+        this.cutButton.title = sk.awakened
+          ? `密文重铸 · 剩余 ${sk.chargesLeft} 次复制字母牌`
+          : `密文任务：${sk.mission?.label ?? "随机牌型"}`;
+        break;
+      case "pallas":
+        labelEl.textContent = "TRAP";
+        countEl.textContent = `${pad2(sk.trappedCardIds.length)}/${pad2(sk.maxTraps)}`;
+        awakened = this.isMyTrapSetup() || sk.trappedCardIds.length > 0;
+        this.cutButton.title = `智计伏兵 · 手中剩余 ${sk.trappedCardIds.length} 张陷阱牌`;
+        break;
+      case "ogier":
+        labelEl.textContent = this.ogierRevolutionArmed ? "革命就绪" : "REVOLT";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = this.ogierRevolutionArmed;
+        this.cutButton.title = `逆转革命 · 剩余 ${sk.charges} 次（点击切换本手倒转大小）`;
+        break;
+      case "lancelot":
+        labelEl.textContent = this.lancelotLockArmed ? "锁色就绪" : "LOCK";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = this.lancelotLockArmed;
+        this.cutButton.title = `纹章锁色 · 剩余 ${sk.charges} 次（先手单张/对子可锁定红黑）`;
+        break;
+      case "alexandre":
+        labelEl.textContent = "SACRED";
+        countEl.textContent = `${pad2(sk.triggersLeft)}/${pad2(sk.maxTriggers)}`;
+        awakened = sk.noSingleNextLead;
+        this.cutButton.title = `圣数斩墩 · 剩余 ${sk.triggersLeft} 次（点数和=21 或非单张含 8 清桌连出）`;
+        break;
+      case "rachel":
+        labelEl.textContent = sk.draftPool.length > 0 ? "PICK" : "COLLAGE";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = sk.draftPool.length > 0 || sk.mandatoryCardIds.length > 0;
+        this.cutButton.title = `剪纸拼贴 · 剩余 ${sk.charges} 次（先手点击生成 3 张牌，选 1–3 张必打）`;
+        break;
+      case "david":
+        labelEl.textContent = "HARP";
+        countEl.textContent = "跳格顺";
+        awakened = true;
+        this.cutButton.title = "竖琴跳音 · 顺子改为公差为 2 的跳格顺（如 3-5-7-9-J），禁用普通连续顺";
+        break;
+      case "hector":
+        labelEl.textContent = this.hectorBurnMode ? "选废牌" : "BURN+2";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = this.hectorBurnMode;
+        this.cutButton.title = `焚稿升阶 · 剩余 ${sk.charges} 次（先选主牌，再点技能选 1–2 张废牌明弃 +2/+4 阶）`;
+        break;
+      case "joker_red":
+        labelEl.textContent = "REVERSE";
+        countEl.textContent = `×${sk.flipCount}`;
+        awakened = this.snapshot?.turnDirection === -1;
+        this.cutButton.title = "弄臣逆流 · 打出除单张与对子外的牌型自动反转牌桌顺逆时针方向";
+        break;
+      case "joker_black":
+        labelEl.textContent = this.bluffDraft ? "暗牌中" : "BLUFF";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = this.bluffDraft !== null;
+        this.cutButton.title = `薛定谔的暗牌 · 剩余 ${sk.charges} 次（选 1–5 张牌后点击扣置宣言）`;
+        break;
+      case "judith":
+        labelEl.textContent = "THORN";
+        countEl.textContent = `反咬×${sk.triggersCount}`;
+        awakened = this.isMyJudithWindow();
+        this.cutButton.title = "带刺蔷薇 · 被高 ≥4 阶或炸弹压制时可摘刺复制或反塞 1 张";
+        break;
+      case "charles":
+        labelEl.textContent = "DECREE";
+        countEl.textContent = sk.chosenDecree ? getCharlesDecreeInfo(sk.chosenDecree).shortLabel : "待立宪";
+        awakened = sk.chosenDecree !== null;
+        this.cutButton.title = sk.chosenDecree
+          ? `律法雕刻 · 当前敕令：${getCharlesDecreeInfo(sk.chosenDecree).label}`
+          : "律法雕刻 · 开局 3 选 1 全场敕令";
+        break;
+      default:
+        labelEl.textContent = "SKILL";
+        countEl.textContent = "--";
+        break;
+    }
+
+    if (awakened && !this.lastKnownAwakened && (sk.kind === "lahire" || sk.kind === "argine") && !this.reducedMotion.matches) {
+      this.cutButton.animate({ transform: ["rotateX(180deg)", "rotateX(0deg)"] }, 390);
+    }
+    if (sk.kind === "lahire" || sk.kind === "argine") {
+      this.lastKnownAwakened = awakened;
+    }
+    this.cutButton.classList.toggle("awakened", awakened);
+    this.cutButton.classList.toggle("is-armed", armed);
+  }
+
+  private syncTableRulesStrip(snapshot: PlayerViewState, selfSeat: PlayerViewState["seats"][number]): void {
+    if (this.screen !== "table") {
+      this.rulesStripEl.hidden = true;
+      return;
+    }
+    const pills: Array<{ text: string; tone?: "alert" | "mint" | "ink" }> = [];
+
+    if (selfSeat.skillState.kind === "argine") {
+      const sk = selfSeat.skillState;
+      pills.push({
+        text: sk.awakened
+          ? `密文已觉醒 · 剩 ${sk.chargesLeft}/${sk.maxCharges}`
+          : `密文任务：${sk.mission?.label ?? "随机"}`,
+        tone: sk.awakened ? "alert" : undefined,
+      });
+    }
+    if (selfSeat.skillState.kind === "david") {
+      pills.push({ text: "♫ 竖琴跳音：仅允许跳格顺（3-5-7-9-J）", tone: "mint" });
+    }
+    if (selfSeat.skillState.kind === "alexandre" && selfSeat.skillState.noSingleNextLead) {
+      pills.push({ text: "⚔ 斩墩连出：本手禁止出单张", tone: "alert" });
+    }
+    if (selfSeat.skillState.kind === "rachel" && selfSeat.skillState.mandatoryCardIds.length > 0) {
+      pills.push({
+        text: `♦Q 拼贴必打：须含全部 ${selfSeat.skillState.mandatoryCardIds.length} 张「贴」牌`,
+        tone: "alert",
+      });
+    }
+    for (const dec of snapshot.activeDecrees) {
+      const info = getCharlesDecreeInfo(dec);
+      pills.push({ text: `📜 敕令：${info.label}（${info.shortLabel}）`, tone: "mint" });
+    }
+    if (snapshot.tableRuleState.revolutionActive) {
+      pills.push({ text: "⚡ 逆转革命：本墩 3 最大 · 2 最小", tone: "alert" });
+    }
+    if (snapshot.tableRuleState.lockedColor) {
+      pills.push({
+        text: snapshot.tableRuleState.lockedColor === "red" ? "🔒 锁红牌（♥/♦）" : "🔒 锁黑牌（♠/♣）",
+        tone: snapshot.tableRuleState.lockedColor === "red" ? "alert" : "ink",
+      });
+    }
+    if (snapshot.tableRuleState.kingBlocksTwoActive) {
+      pills.push({ text: "👑 王权禁二：本墩非炸弹禁用 2", tone: "alert" });
+    }
+    if (snapshot.turnDirection === -1) {
+      pills.push({ text: "↺ 逆时针出牌", tone: "ink" });
+    }
+    if (snapshot.tableBluff && !snapshot.tableBluff.revealed) {
+      pills.push({
+        text: `🎭 扣置暗牌 · 宣言 ${formatComboLabel(snapshot.tableBluff.claimedCombo)}`,
+        tone: "ink",
+      });
+    }
+
+    if (pills.length === 0) {
+      this.rulesStripEl.hidden = true;
+      this.rulesStripEl.replaceChildren();
+      return;
+    }
+
+    this.rulesStripEl.hidden = false;
+    this.rulesStripEl.replaceChildren(
+      ...pills.map((p) => {
+        const span = document.createElement("span");
+        span.className = `rule-pill${p.tone ? ` is-${p.tone}` : ""}`;
+        span.textContent = p.text;
+        return span;
+      }),
+    );
+  }
+
   private updateOpponentSkillTag(side: "left" | "right", seat: PlayerViewState["seats"][number]): void {
     const tag = queryRequired<HTMLElement>(`#${side}-skill`);
-    if (seat.skillState.kind === "lahire") {
-      tag.hidden = false;
-      tag.classList.toggle("awakened-tag", seat.skillState.awakened);
-      tag.textContent = seat.skillState.awakened
-        ? "双接觉醒"
-        : `双接 ${pad2(seat.skillState.progress)}/${seat.skillState.threshold}`;
-    } else if (seat.skillState.kind === "caesar") {
-      tag.hidden = false;
-      tag.classList.remove("awakened-tag");
-      tag.textContent = `削牌 ${seat.skillState.charges}次/${seat.skillState.quota}张`;
-    } else if (seat.skillState.kind === "argine") {
-      tag.hidden = false;
-      tag.classList.toggle("awakened-tag", seat.skillState.awakened);
-      tag.textContent = seat.skillState.awakened
-        ? `密文 ${seat.skillState.chargesLeft}/${seat.skillState.maxCharges}`
-        : seat.skillState.mission
-          ? seat.skillState.mission.label
-          : "密文任务";
-    } else if (seat.skillState.kind === "pallas") {
-      tag.hidden = false;
-      tag.classList.toggle("awakened-tag", seat.skillState.triggeredCount > 0);
-      tag.textContent = !seat.skillState.setupDone
-        ? "布伏待定"
-        : `伏兵 ${seat.skillState.placedCount} · 触发 ${seat.skillState.triggeredCount}`;
-    } else {
-      tag.hidden = true;
+    const sk = seat.skillState;
+    tag.hidden = false;
+    tag.classList.remove("awakened-tag");
+    switch (sk.kind) {
+      case "lahire":
+        tag.classList.toggle("awakened-tag", sk.awakened);
+        tag.textContent = sk.awakened ? "双接觉醒" : `双接 ${pad2(sk.progress)}/${sk.threshold}`;
+        break;
+      case "caesar":
+        tag.textContent = `削牌 ${sk.charges}次/${sk.quota}张`;
+        break;
+      case "argine":
+        tag.classList.toggle("awakened-tag", sk.awakened);
+        tag.textContent = sk.awakened ? `密文 ${sk.chargesLeft}/${sk.maxCharges}` : sk.mission?.label ?? "密文任务";
+        break;
+      case "pallas":
+        tag.classList.toggle("awakened-tag", sk.triggeredCount > 0);
+        tag.textContent = !sk.setupDone ? "布伏待定" : `伏兵 ${sk.placedCount} · 触发 ${sk.triggeredCount}`;
+        break;
+      case "ogier":
+        tag.textContent = `革命 ${sk.charges}/${sk.maxCharges}`;
+        break;
+      case "lancelot":
+        tag.textContent = `锁色 ${sk.charges}/${sk.maxCharges}`;
+        break;
+      case "alexandre":
+        tag.classList.toggle("awakened-tag", sk.noSingleNextLead);
+        tag.textContent = `斩墩 ${sk.triggersLeft}/${sk.maxTriggers}`;
+        break;
+      case "rachel":
+        tag.textContent = `拼贴 ${sk.charges}/${sk.maxCharges}`;
+        break;
+      case "david":
+        tag.textContent = "竖琴跳格顺";
+        break;
+      case "hector":
+        tag.textContent = `焚稿 ${sk.charges}/${sk.maxCharges}`;
+        break;
+      case "joker_red":
+        tag.classList.toggle("awakened-tag", sk.flipCount > 0);
+        tag.textContent = `逆流 ×${sk.flipCount}`;
+        break;
+      case "joker_black":
+        tag.textContent = `暗牌 ${sk.charges}/${sk.maxCharges}`;
+        break;
+      case "judith":
+        tag.classList.toggle("awakened-tag", sk.triggersCount > 0);
+        tag.textContent = `带刺 ×${sk.triggersCount}`;
+        break;
+      case "charles":
+        tag.classList.toggle("awakened-tag", sk.chosenDecree !== null);
+        tag.textContent = sk.chosenDecree ? getCharlesDecreeInfo(sk.chosenDecree).shortLabel : "立宪待定";
+        break;
+      default:
+        tag.hidden = true;
     }
   }
 
   private syncInteractionControls(snapshot: PlayerViewState): void {
     const isMyTurn = snapshot.phase === "turn_play" && snapshot.currentSeat === snapshot.viewerSeat;
     const isCaesarWindow = this.isMyCaesarWindow();
+    const isChallengeWindow = this.isMyChallengeWindow();
+    const isJudithWindow = this.isMyJudithWindow();
+    const isDecreeSetup = this.isMyDecreeSetup();
     const isTrapSetup = this.isMyTrapSetup();
+    const mySeat = snapshot.seats[snapshot.viewerSeat];
+    const isRachelPicking =
+      isMyTurn && mySeat.skillState.kind === "rachel" && mySeat.skillState.draftPool.length > 0;
 
     this.app.classList.toggle("cut-mode", isCaesarWindow);
-    this.cutButton.setAttribute("aria-pressed", String(isCaesarWindow || isTrapSetup));
+    this.cutButton.setAttribute(
+      "aria-pressed",
+      String(
+        isCaesarWindow ||
+          isTrapSetup ||
+          isDecreeSetup ||
+          isRachelPicking ||
+          this.ogierRevolutionArmed ||
+          this.lancelotLockArmed ||
+          this.hectorBurnMode ||
+          this.bluffDraft !== null,
+      ),
+    );
 
-    // Inline Pallas Trap Setup Bar (opening phase only)
+    // 1. Charles Decree Setup Bar
+    if (isDecreeSetup && this.screen === "table" && mySeat.skillState.kind === "charles") {
+      this.decreeBar.hidden = false;
+      const key = mySeat.skillState.offeredDecrees.join(",");
+      if (key !== this.lastDecreeKey) {
+        this.lastDecreeKey = key;
+        this.decreeChoicesEl.replaceChildren(
+          ...mySeat.skillState.offeredDecrees.map((decId: CharlesDecreeId) => {
+            const info = getCharlesDecreeInfo(decId);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "decree-slip";
+            btn.dataset.decreeId = decId;
+            btn.innerHTML = `<strong>${info.label}</strong><small>${info.description}</small>`;
+            btn.addEventListener("click", () => {
+              void this.dispatchAction({ type: "choose_decree", decreeId: decId });
+            });
+            return btn;
+          }),
+        );
+      }
+    } else {
+      this.decreeBar.hidden = true;
+    }
+
+    // 2. Pallas Trap Setup Bar
     if (isTrapSetup && this.screen === "table") {
       this.trapBar.hidden = false;
       const picked = this.trapDraftIds.size;
@@ -1343,23 +1849,113 @@ export class SkillPokerApp {
       this.trapBar.hidden = true;
     }
 
-    // Double-receive banner
-    if (snapshot.doubleReceive && this.screen === "table") {
-      const dr = snapshot.doubleReceive;
-      const step = dr.completed + 1;
-      const isMeTarget = dr.targetSeat === snapshot.viewerSeat;
-      this.doubleEl.hidden = false;
-      this.doubleEl.textContent = isMeTarget
-        ? dr.completed === 0
-          ? `你需双接 · 1/2（可用炸弹直接破除）`
-          : `你需双接 · 2/2（继续压过第 1 手）`
-        : `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
+    // 3. Rachel Collage Pick Bar
+    if (isRachelPicking && this.screen === "table" && mySeat.skillState.kind === "rachel") {
+      this.rachelBar.hidden = false;
+      const pool = mySeat.skillState.draftPool;
+      const poolKey = pool.map((c) => c.id).join(",");
+      if (poolKey !== this.lastRachelPoolKey) {
+        this.lastRachelPoolKey = poolKey;
+        this.rachelDraftIds.clear();
+        this.rachelCardsEl.replaceChildren(
+          ...pool.map((card) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "rachel-pick-card";
+            btn.dataset.pickId = card.id;
+            btn.setAttribute("aria-pressed", "false");
+            btn.append(createPreviewCard(card));
+            btn.addEventListener("click", () => {
+              if (this.rachelDraftIds.has(card.id)) this.rachelDraftIds.delete(card.id);
+              else this.rachelDraftIds.add(card.id);
+              PaperSound.play("slide");
+              this.syncInteractionControls(snapshot);
+            });
+            return btn;
+          }),
+        );
+      }
+      for (const btn of this.rachelCardsEl.querySelectorAll<HTMLButtonElement>(".rachel-pick-card")) {
+        btn.setAttribute("aria-pressed", String(this.rachelDraftIds.has(btn.dataset.pickId ?? "")));
+      }
+      const n = this.rachelDraftIds.size;
+      this.rachelPreviewEl.textContent =
+        n === 0
+          ? "♦Q 剪纸拼贴 · 任选 1–3 张拿走（拿走的牌本手必须全打出）"
+          : `已选 ${n}/3 张拼贴牌 · 拿走后本手必须全部打出`;
+      this.rachelConfirmBtn.textContent = `确认拿走 (${n}/3)`;
+      this.rachelConfirmBtn.disabled = n === 0;
     } else {
-      this.doubleEl.hidden = true;
+      this.rachelBar.hidden = true;
     }
 
-    // Inline Caesar Response Window Bar
-    if (isCaesarWindow && snapshot.pendingResolve) {
+    // 4. Hector Burn Bar
+    if (this.hectorBurnMode && isMyTurn && this.screen === "table") {
+      this.hectorBar.hidden = false;
+      const mainCards = this.getSelectedCards(snapshot);
+      const baseCombo = analyzeCombo(mainCards, buildComboRuleContextFromView(snapshot));
+      const burnCount = this.hectorBurnIds.size;
+      if (baseCombo && burnCount > 0) {
+        const boostedRank = baseCombo.mainRank < 16 ? Math.min(15, baseCombo.mainRank + burnCount * 2) : baseCombo.mainRank;
+        const boostedLabel = VALUE_TO_RANK_LABEL[boostedRank] ?? String(boostedRank);
+        this.hectorPreviewEl.textContent = `主牌 ${formatComboLabel(baseCombo)} + 明弃 ${burnCount} 张 → 虚拟升阶至 ${boostedLabel}`;
+        this.hectorConfirmBtn.disabled = false;
+      } else {
+        this.hectorPreviewEl.textContent = "♦J 焚稿升阶 · 点选手中 1–2 张废牌标记为「焚」（每张主牌 +2 阶）";
+        this.hectorConfirmBtn.disabled = true;
+      }
+    } else {
+      this.hectorBar.hidden = true;
+    }
+
+    // 5. Black Joker Bluff Bar
+    if (this.bluffDraft && isMyTurn && this.screen === "table") {
+      this.bluffBar.hidden = false;
+      const claim = this.buildCurrentBluffClaim();
+      const combo = claim ? buildComboFromBluffClaim(claim, this.bluffDraft.cardIds.length) : null;
+      const isLead = snapshot.tableCombo === null;
+      const ruleCtx = buildComboRuleContextFromView(snapshot);
+      const legal = combo !== null && (isLead || canBeat(combo, snapshot.tableCombo, ruleCtx));
+      this.bluffKindBtn.textContent = combo ? formatComboLabel(combo).split(" ")[0] ?? "牌型" : "牌型";
+      this.bluffRankReadout.textContent = VALUE_TO_RANK_LABEL[this.bluffDraft.mainRank] ?? String(this.bluffDraft.mainRank);
+      this.bluffPreviewEl.textContent = combo
+        ? legal
+          ? `扣置 ${this.bluffDraft.cardIds.length} 张 · 宣言：${formatComboLabel(combo)}`
+          : `宣言 ${formatComboLabel(combo)} 无法压过桌牌，请调高点数`
+        : "请选择合法宣言牌型";
+      this.bluffPreviewEl.className = `caesar-preview ${legal ? "is-legal" : "is-illegal"}`;
+      this.bluffConfirmBtn.disabled = !legal;
+    } else {
+      this.bluffBar.hidden = true;
+    }
+
+    // 6. Bluff Challenge Response Bar
+    if (isChallengeWindow && snapshot.pendingResolve?.kind === "bluff_challenge" && this.screen === "table") {
+      this.challengeBar.hidden = false;
+      const ownerLabel = this.getRelativeLabelForSeat(snapshot.pendingResolve.sourceSeat);
+      this.challengePreviewEl.textContent = `${ownerLabel}扣置 ${snapshot.pendingResolve.cardCount} 张暗牌，宣言「${formatComboLabel(snapshot.pendingResolve.claimedCombo)}」· 是否掀牌质疑？`;
+    } else {
+      this.challengeBar.hidden = true;
+    }
+
+    // 7. Judith Thorn Response Bar
+    if (isJudithWindow && snapshot.pendingResolve?.kind === "judith_thorn" && this.screen === "table") {
+      this.judithBar.hidden = false;
+      const pr = snapshot.pendingResolve;
+      this.judithPreviewEl.textContent = `♥Q 带刺蔷薇触发！选一招反咬对手`;
+      this.judithTakeBtn.textContent = `摘刺 · 复制 ${pr.beaterMinCard.label}`;
+      if (pr.judithPrevCard) {
+        this.judithGiveBtn.hidden = false;
+        this.judithGiveBtn.textContent = `塞刺 · 反塞 ${pr.judithPrevCard.label}`;
+      } else {
+        this.judithGiveBtn.hidden = true;
+      }
+    } else {
+      this.judithBar.hidden = true;
+    }
+
+    // 8. Caesar Cut Response Bar
+    if (isCaesarWindow && snapshot.pendingResolve?.kind === "caesar_cut") {
       this.caesarBar.hidden = false;
       const selectedList = [...this.cutTargetIds];
       if (selectedList.length === 0) {
@@ -1387,10 +1983,26 @@ export class SkillPokerApp {
       this.caesarBar.hidden = true;
     }
 
+    // Double-receive banner
+    if (snapshot.doubleReceive && this.screen === "table") {
+      const dr = snapshot.doubleReceive;
+      const step = dr.completed + 1;
+      const isMeTarget = dr.targetSeat === snapshot.viewerSeat;
+      this.doubleEl.hidden = false;
+      this.doubleEl.textContent = isMeTarget
+        ? dr.completed === 0
+          ? `你需双接 · 1/2（可用炸弹直接破除）`
+          : `你需双接 · 2/2（继续压过第 1 手）`
+        : `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
+    } else {
+      this.doubleEl.hidden = true;
+    }
+
     // Play / Pass / Skill buttons
     const playBtn = queryRequired<HTMLButtonElement>(".action-play");
     const passBtn = queryRequired<HTMLButtonElement>(".action-pass");
     const isLead = snapshot.tableCombo === null;
+    const ruleCtx = buildComboRuleContextFromView(snapshot);
 
     let mustContinueDoubleReceive = false;
     if (
@@ -1400,41 +2012,72 @@ export class SkillPokerApp {
       snapshot.doubleReceive.completed === 1 &&
       snapshot.tableCombo !== null
     ) {
-      mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.tableCombo);
+      mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.tableCombo, ruleCtx);
     }
 
-    playBtn.disabled = !isMyTurn || this.selectedIds.size === 0;
-    passBtn.disabled = !isMyTurn || isLead || mustContinueDoubleReceive;
+    const blockedByInlineBar = isRachelPicking || this.hectorBurnMode || this.bluffDraft !== null;
+    playBtn.disabled = !isMyTurn || blockedByInlineBar || this.selectedIds.size === 0;
+    passBtn.disabled = !isMyTurn || isLead || mustContinueDoubleReceive || blockedByInlineBar;
     passBtn.title = isLead
       ? "先手必须出牌"
       : mustContinueDoubleReceive
         ? "双接第 2 手必须继续压制"
         : "过牌";
 
-    this.cutButton.disabled = this.screen !== "table" || (!isCaesarWindow && !isMyTurn && !isTrapSetup);
+    this.cutButton.disabled =
+      this.screen !== "table" ||
+      (!isCaesarWindow && !isMyTurn && !isTrapSetup && !isDecreeSetup && !isJudithWindow);
 
     // Table status hint
     if (this.screen === "table") {
-      if (isTrapSetup) {
+      if (isDecreeSetup) {
+        this.statusEl.textContent = "♥K 律法雕刻 · 请从 3 条帝国敕令中钦定 1 条";
+      } else if (snapshot.phase === "decree_setup") {
+        this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在钦定开局敕令…`;
+      } else if (isTrapSetup) {
         this.statusEl.textContent = "♠Q 智计伏兵 · 点选手牌标记最多 2 张陷阱牌后确认";
       } else if (snapshot.phase === "trap_setup") {
-        const who = this.getRelativeLabelForSeat(snapshot.currentSeat);
-        this.statusEl.textContent = `${who} 正在暗置开局伏兵…`;
+        this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在暗置开局伏兵…`;
+      } else if (isChallengeWindow) {
+        this.statusEl.textContent = "小王暗牌质疑窗口 · 选择掀牌质疑或放行相信";
+      } else if (isJudithWindow) {
+        this.statusEl.textContent = "♥Q 带刺蔷薇响应窗口 · 选择摘刺或塞刺";
       } else if (isCaesarWindow) {
         this.statusEl.textContent = "分而治之响应窗口 · 点选桌牌后确认削牌或放过";
       } else if (snapshot.phase === "pending_resolve" && snapshot.pendingResolve) {
         const who = this.getRelativeLabelForSeat(snapshot.pendingResolve.responderSeat);
-        this.statusEl.textContent = `${who} 正在考虑是否削牌…`;
+        const actionText =
+          snapshot.pendingResolve.kind === "bluff_challenge"
+            ? "决定是否掀牌质疑"
+            : snapshot.pendingResolve.kind === "judith_thorn"
+              ? "决定是否发动带刺蔷薇"
+              : "考虑是否削牌";
+        this.statusEl.textContent = `${who} 正在${actionText}…`;
       } else if (isMyTurn) {
         const selectedCards = this.getSelectedCards(snapshot);
         if (selectedCards.length > 0) {
-          const combo = analyzeCombo(selectedCards);
+          const previewCtx = {
+            ...ruleCtx,
+            revolutionActive: ruleCtx.revolutionActive || this.ogierRevolutionArmed,
+          };
+          const combo = analyzeCombo(selectedCards, previewCtx);
           if (!combo) {
-            this.statusEl.textContent = "已选牌型不合法";
-          } else if (!isLead && !canBeat(combo, snapshot.tableCombo)) {
+            this.statusEl.textContent =
+              mySeat.skillState.kind === "david"
+                ? "已选牌型不合法（大卫仅支持跳格顺，如 3-5-7-9-J）"
+                : "已选牌型不合法";
+          } else if (!isLead && !canBeat(combo, snapshot.tableCombo, previewCtx)) {
             this.statusEl.textContent = `${formatComboLabel(combo)} · 无法压过桌面牌型`;
+          } else if (!isLead && !checkTableRuleConstraints(selectedCards, combo, false, previewCtx).ok) {
+            const check = checkTableRuleConstraints(selectedCards, combo, false, previewCtx);
+            this.statusEl.textContent = !check.ok ? check.message : "不满足当前桌规";
           } else {
-            this.statusEl.textContent = `准备打出：${formatComboLabel(combo)}`;
+            const suffix = this.ogierRevolutionArmed
+              ? "（⚡ 附带逆转革命）"
+              : this.lancelotLockArmed
+                ? "（🔒 附带纹章锁色）"
+                : "";
+            this.statusEl.textContent = `准备打出：${formatComboLabel(combo)}${suffix}`;
           }
         } else {
           this.statusEl.textContent = isLead
@@ -1453,25 +2096,34 @@ export class SkillPokerApp {
   private syncCountdownTimer(roomInfo: SessionRoomInfo): void {
     this.clearCountdownInterval();
     const timer = roomInfo.timer;
-    if (
-      !timer ||
-      timer.kind !== "pending_resolve" ||
-      timer.seat !== roomInfo.mySeat ||
-      !this.isMyCaesarWindow()
-    ) {
-      this.caesarTimerRing.hidden = true;
+    if (!timer || timer.kind !== "pending_resolve" || timer.seat !== roomInfo.mySeat) {
       return;
     }
+
+    const ring = this.isMyCaesarWindow()
+      ? this.caesarTimerRing
+      : this.isMyChallengeWindow()
+        ? this.challengeTimerRing
+        : this.isMyJudithWindow()
+          ? this.judithTimerRing
+          : null;
+    const secEl = this.isMyCaesarWindow()
+      ? this.caesarTimerSec
+      : this.isMyChallengeWindow()
+        ? this.challengeTimerSec
+        : this.isMyJudithWindow()
+          ? this.judithTimerSec
+          : null;
+    if (!ring || !secEl) return;
 
     const endTime = timer.startedAt + timer.bufferMs + timer.durationMs;
     const tick = (): void => {
       const remainingMs = endTime - Date.now();
-      // Hide anxious timer until final 2 seconds!
       if (remainingMs <= 2000 && remainingMs > 0) {
-        this.caesarTimerRing.hidden = false;
-        this.caesarTimerSec.textContent = String(Math.ceil(remainingMs / 1000));
+        ring.hidden = false;
+        secEl.textContent = String(Math.ceil(remainingMs / 1000));
       } else {
-        this.caesarTimerRing.hidden = true;
+        ring.hidden = true;
       }
       if (remainingMs <= 0) {
         this.clearCountdownInterval();
@@ -1487,12 +2139,38 @@ export class SkillPokerApp {
       this.countdownInterval = null;
     }
     this.caesarTimerRing.hidden = true;
+    this.challengeTimerRing.hidden = true;
+    this.judithTimerRing.hidden = true;
   }
 
   private isMyCaesarWindow(): boolean {
     return (
       this.snapshot?.phase === "pending_resolve" &&
-      this.snapshot.pendingResolve?.canAct === true
+      this.snapshot.pendingResolve?.kind === "caesar_cut" &&
+      this.snapshot.pendingResolve.canAct
+    );
+  }
+
+  private isMyChallengeWindow(): boolean {
+    return (
+      this.snapshot?.phase === "pending_resolve" &&
+      this.snapshot.pendingResolve?.kind === "bluff_challenge" &&
+      this.snapshot.pendingResolve.canAct
+    );
+  }
+
+  private isMyJudithWindow(): boolean {
+    return (
+      this.snapshot?.phase === "pending_resolve" &&
+      this.snapshot.pendingResolve?.kind === "judith_thorn" &&
+      this.snapshot.pendingResolve.canAct
+    );
+  }
+
+  private isMyDecreeSetup(): boolean {
+    return (
+      this.snapshot?.phase === "decree_setup" &&
+      this.snapshot.currentSeat === this.snapshot.viewerSeat
     );
   }
 
@@ -1525,6 +2203,144 @@ export class SkillPokerApp {
     await this.dispatchAction({ type: "confirm_traps", cardIds });
   }
 
+  private async confirmRachelPick(): Promise<void> {
+    if (this.rachelDraftIds.size === 0) return;
+    const cardIds = [...this.rachelDraftIds];
+    await this.dispatchAction({ type: "rachel_pick", cardIds });
+  }
+
+  private toggleHectorBurnCard(id: string): void {
+    if (!this.hectorBurnMode) return;
+    if (this.selectedIds.has(id)) {
+      this.showToast("这张牌已选为主牌，请点击其他废牌来焚毁", 1300);
+      return;
+    }
+    if (this.hectorBurnIds.has(id)) {
+      this.hectorBurnIds.delete(id);
+      PaperSound.play("slide");
+      return;
+    }
+    if (this.hectorBurnIds.size >= 2) {
+      this.showToast("每次焚稿最多明弃 2 张废牌", 1300);
+      return;
+    }
+    this.hectorBurnIds.add(id);
+    PaperSound.play("slide");
+  }
+
+  private cancelHectorBurn(): void {
+    this.hectorBurnMode = false;
+    this.hectorBurnIds.clear();
+    this.layout();
+  }
+
+  private async confirmHectorPlay(): Promise<void> {
+    if (!this.snapshot || !this.hectorBurnMode || this.hectorBurnIds.size === 0) return;
+    const cardIds = this.snapshot.myHand
+      .filter((c) => this.selectedIds.has(c.id))
+      .map((c) => c.id);
+    const hectorBurnCardIds = [...this.hectorBurnIds];
+    this.hectorBurnMode = false;
+    this.hectorBurnIds.clear();
+    await this.dispatchAction({
+      type: "play_cards",
+      cardIds,
+      options: { hectorBurnCardIds },
+    });
+  }
+
+  private openBluffDraft(): void {
+    if (!this.snapshot) return;
+    const cardIds = this.snapshot.myHand
+      .filter((c) => this.selectedIds.has(c.id))
+      .map((c) => c.id);
+    if (cardIds.length < 1 || cardIds.length > 5) {
+      this.showToast("请先选中 1–5 张要扣置打出的手牌", 1600);
+      return;
+    }
+    if (cardIds.length >= this.snapshot.myHand.length) {
+      this.showToast("暗牌至少须留 1 张手牌，不能直接扣置收尾", 1600);
+      return;
+    }
+
+    const kindOptions = bluffKindOptionsForCount(cardIds.length);
+    let kindIdx = 0;
+    let mainRank = 14; // default A
+
+    const tc = this.snapshot.tableCombo;
+    if (tc) {
+      const matchIdx = kindOptions.indexOf(tc.kind);
+      if (matchIdx >= 0) {
+        kindIdx = matchIdx;
+        const [minR, maxR] = bluffRankBoundsForKind(kindOptions[kindIdx]!);
+        mainRank = this.snapshot.tableRuleState.revolutionActive
+          ? Math.max(minR, tc.mainRank - 1)
+          : Math.min(maxR, tc.mainRank + 1);
+      } else if (kindOptions.includes("bomb")) {
+        kindIdx = kindOptions.indexOf("bomb");
+        mainRank = tc.bombTier === 1 ? Math.min(15, tc.mainRank + 1) : 14;
+      } else if (kindOptions.includes("rocket")) {
+        kindIdx = kindOptions.indexOf("rocket");
+        mainRank = 17;
+      }
+    } else {
+      const [minR, maxR] = bluffRankBoundsForKind(kindOptions[kindIdx]!);
+      mainRank = Math.max(minR, Math.min(maxR, mainRank));
+    }
+
+    this.bluffDraft = { cardIds, kindOptions, kindIdx, mainRank };
+    this.layout();
+  }
+
+  private cycleBluffKind(): void {
+    if (!this.bluffDraft) return;
+    this.bluffDraft.kindIdx = (this.bluffDraft.kindIdx + 1) % this.bluffDraft.kindOptions.length;
+    const kind = this.bluffDraft.kindOptions[this.bluffDraft.kindIdx]!;
+    const [minR, maxR] = bluffRankBoundsForKind(kind);
+    this.bluffDraft.mainRank = Math.max(minR, Math.min(maxR, this.bluffDraft.mainRank));
+    PaperSound.play("slide");
+    if (this.snapshot) this.syncInteractionControls(this.snapshot);
+  }
+
+  private stepBluffRank(delta: number): void {
+    if (!this.bluffDraft) return;
+    const kind = this.bluffDraft.kindOptions[this.bluffDraft.kindIdx]!;
+    const [minR, maxR] = bluffRankBoundsForKind(kind);
+    this.bluffDraft.mainRank = Math.max(minR, Math.min(maxR, this.bluffDraft.mainRank + delta));
+    PaperSound.play("slide");
+    if (this.snapshot) this.syncInteractionControls(this.snapshot);
+  }
+
+  private buildCurrentBluffClaim(): BluffClaimInput | null {
+    if (!this.bluffDraft) return null;
+    const kind = this.bluffDraft.kindOptions[this.bluffDraft.kindIdx]!;
+    const len = this.bluffDraft.cardIds.length;
+    return {
+      kind,
+      mainRank: this.bluffDraft.mainRank,
+      length: len,
+      chainLength: kind === "straight" ? len : 1,
+    };
+  }
+
+  private cancelBluffDraft(): void {
+    this.bluffDraft = null;
+    this.layout();
+  }
+
+  private async confirmBluffPlay(): Promise<void> {
+    if (!this.bluffDraft) return;
+    const claim = this.buildCurrentBluffClaim();
+    if (!claim) return;
+    const cardIds = this.bluffDraft.cardIds.slice();
+    this.bluffDraft = null;
+    await this.dispatchAction({
+      type: "play_cards",
+      cardIds,
+      options: { bluffClaim: claim },
+    });
+  }
+
   private getSelectedCards(snapshot: PlayerViewState): Card[] {
     return snapshot.myHand.filter((c) => this.selectedIds.has(c.id));
   }
@@ -1542,11 +2358,30 @@ export class SkillPokerApp {
       this.showToast("请先点击或划选要打出的手牌");
       return;
     }
-    await this.dispatchAction({ type: "play_cards", cardIds });
+
+    const options =
+      this.ogierRevolutionArmed || this.lancelotLockArmed
+        ? {
+            ...(this.ogierRevolutionArmed ? { ogierRevolution: true } : {}),
+            ...(this.lancelotLockArmed ? { lancelotLockSuit: true } : {}),
+          }
+        : undefined;
+
+    const prevRev = this.ogierRevolutionArmed;
+    const prevLock = this.lancelotLockArmed;
+    this.ogierRevolutionArmed = false;
+    this.lancelotLockArmed = false;
+
+    const res = await this.session?.dispatch({ type: "play_cards", cardIds, options });
+    if (res && !res.ok) {
+      this.ogierRevolutionArmed = prevRev;
+      this.lancelotLockArmed = prevLock;
+      this.syncHUD(this.snapshot, this.roomInfo!);
+    }
   }
 
   private onTableCardClick(animated: AnimatedCard): void {
-    if (!this.isMyCaesarWindow() || !this.snapshot?.pendingResolve) return;
+    if (!this.isMyCaesarWindow() || this.snapshot?.pendingResolve?.kind !== "caesar_cut") return;
     const maxRemovable = this.snapshot.pendingResolve.maxRemovable;
 
     if (this.cutTargetIds.has(animated.id)) {
@@ -1573,46 +2408,162 @@ export class SkillPokerApp {
   private onSkillButtonClick(): void {
     if (!this.snapshot) return;
     const selfSeat = this.snapshot.seats[this.snapshot.viewerSeat];
-    if (selfSeat.skillState.kind === "lahire") {
-      const gap = Math.max(0, selfSeat.skillState.threshold - selfSeat.skillState.progress);
-      this.showToast(
-        selfSeat.skillState.awakened
-          ? "双接已觉醒 · 每次出牌令下家须连续接两手"
-          : `还需己方累计出牌 ${gap} 张即可觉醒`,
-      );
-      return;
-    }
-    if (selfSeat.skillState.kind === "caesar") {
-      if (this.isMyCaesarWindow()) {
-        if (this.cutTargetIds.size > 0) {
-          void this.confirmCaesarCut();
+    const isMyTurn =
+      this.snapshot.phase === "turn_play" && this.snapshot.currentSeat === this.snapshot.viewerSeat;
+    const sk = selfSeat.skillState;
+
+    switch (sk.kind) {
+      case "lahire": {
+        const gap = Math.max(0, sk.threshold - sk.progress);
+        this.showToast(
+          sk.awakened
+            ? "双接已觉醒 · 每次出牌令下家须连续接两手"
+            : `还需己方累计出牌 ${gap} 张即可觉醒`,
+        );
+        return;
+      }
+      case "caesar":
+        if (this.isMyCaesarWindow()) {
+          if (this.cutTargetIds.size > 0) void this.confirmCaesarCut();
+          else this.showToast("请直接点击桌面上的牌，再点「确认削牌」");
         } else {
-          this.showToast("请直接点击桌面上的牌，再点「确认削牌」");
+          this.showToast(`分而治之 · 剩余 ${sk.charges} 次 / ${sk.quota} 张，在他人出牌后响应发动`);
         }
-      } else {
+        return;
+      case "argine": {
+        const mission = sk.mission?.label ?? "随机牌型";
         this.showToast(
-          `分而治之 · 剩余 ${selfSeat.skillState.charges} 次 / ${selfSeat.skillState.quota} 张，在他人出牌后响应发动`,
+          sk.awakened
+            ? `密文重铸已觉醒 · 剩余 ${sk.chargesLeft} 次，每次出牌复制 1 张已有 J/Q/K/A 入手`
+            : `密文任务：${mission} · 完成后觉醒获 6 次字母牌复制`,
         );
+        return;
       }
-      return;
-    }
-    if (selfSeat.skillState.kind === "argine") {
-      const mission = selfSeat.skillState.mission?.label ?? "随机牌型";
-      this.showToast(
-        selfSeat.skillState.awakened
-          ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft} 次，每次出牌复制 1 张已有 J/Q/K/A 入手`
-          : `密文任务：${mission} · 完成后觉醒获 6 次字母牌复制`,
-      );
-      return;
-    }
-    if (selfSeat.skillState.kind === "pallas") {
-      if (this.isMyTrapSetup()) {
-        void this.confirmTrapSetup(false);
-      } else {
+      case "pallas":
+        if (this.isMyTrapSetup()) void this.confirmTrapSetup(false);
+        else this.showToast(`智计伏兵 · 手中剩余 ${sk.trappedCardIds.length} 张陷阱牌，仅开局可标记`);
+        return;
+      case "ogier":
+        if (!isMyTurn) {
+          this.showToast("轮到你出牌时，点击技能按钮即可为本手附带「逆转革命」");
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("逆转革命次数已用尽");
+          return;
+        }
+        this.ogierRevolutionArmed = !this.ogierRevolutionArmed;
+        PaperSound.play("slide");
         this.showToast(
-          `智计伏兵 · 手中剩余 ${selfSeat.skillState.trappedCardIds.length} 张陷阱牌（已触发 ${selfSeat.skillState.triggeredCount} 次），仅开局可标记`,
+          this.ogierRevolutionArmed
+            ? "⚡ 逆转革命已就绪 · 点击出牌即令本墩 3 最大、2 最小！"
+            : "已取消逆转革命就绪",
+          1600,
         );
-      }
+        this.syncHUD(this.snapshot, this.roomInfo!);
+        return;
+      case "lancelot":
+        if (!isMyTurn || this.snapshot.tableCombo !== null) {
+          this.showToast("♣J 纹章锁色仅可在先手（自由领出）单张或对子时发动");
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("纹章锁色次数已用尽");
+          return;
+        }
+        this.lancelotLockArmed = !this.lancelotLockArmed;
+        PaperSound.play("slide");
+        this.showToast(
+          this.lancelotLockArmed
+            ? "🔒 纹章锁色已就绪 · 领出单张或对子将锁定本墩红/黑颜色！"
+            : "已取消纹章锁色就绪",
+          1600,
+        );
+        this.syncHUD(this.snapshot, this.roomInfo!);
+        return;
+      case "alexandre":
+        this.showToast(
+          `♣K 圣数斩墩 · 剩余 ${sk.triggersLeft} 次（打出面值和 21 或含 8 非单张组合即清桌连出）`,
+          2200,
+        );
+        return;
+      case "rachel":
+        if (!isMyTurn || this.snapshot.tableCombo !== null) {
+          this.showToast("♦Q 剪纸拼贴仅可在先手（自由领出）时发动");
+          return;
+        }
+        if (sk.draftPool.length > 0) {
+          this.showToast("请先从桌面抽出的 3 张牌中选择 1–3 张拿走");
+          return;
+        }
+        if (sk.mandatoryCardIds.length > 0) {
+          this.showToast("你已拿走拼贴牌，本手必须将其全部打出");
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("剪纸拼贴次数已用尽");
+          return;
+        }
+        void this.dispatchAction({ type: "rachel_draw" });
+        return;
+      case "david":
+        this.showToast("♠K 竖琴跳音（常驻）：顺子改为公差为 2 的跳格顺（3-5-7-9-J 等），禁用普通连续顺", 2400);
+        return;
+      case "hector":
+        if (!isMyTurn) {
+          this.showToast("轮到你出牌时，先选好主牌，再点技能挑 1–2 张废牌焚稿升阶");
+          return;
+        }
+        if (this.hectorBurnMode) {
+          this.cancelHectorBurn();
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("焚稿升阶次数已用尽");
+          return;
+        }
+        if (this.selectedIds.size === 0) {
+          this.showToast("请先选中要打出的主牌，再点「焚稿升阶」挑 1–2 张废牌", 1800);
+          return;
+        }
+        if (!analyzeCombo(this.getSelectedCards(this.snapshot), buildComboRuleContextFromView(this.snapshot))) {
+          this.showToast("已选主牌不是合法牌型，请先选合法主牌再焚稿", 1800);
+          return;
+        }
+        this.hectorBurnMode = true;
+        this.hectorBurnIds.clear();
+        PaperSound.play("slide");
+        this.layout();
+        return;
+      case "joker_red":
+        this.showToast("大王 弄臣逆流（常驻）：打出除单张与对子外的合法牌型，立即反转出牌顺序", 2200);
+        return;
+      case "joker_black":
+        if (!isMyTurn) {
+          this.showToast("轮到你出牌时，先选 1–5 张牌再点技能即可扣置暗牌宣言");
+          return;
+        }
+        if (this.bluffDraft) {
+          this.cancelBluffDraft();
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("薛定谔的暗牌次数已用尽");
+          return;
+        }
+        this.openBluffDraft();
+        return;
+      case "judith":
+        this.showToast("♥Q 带刺蔷薇（被动）：被高 ≥4 阶大牌或炸弹压制时自动开启反咬窗口", 2200);
+        return;
+      case "charles":
+        if (sk.chosenDecree) {
+          const info = getCharlesDecreeInfo(sk.chosenDecree);
+          this.showToast(`当前全场敕令【${info.label}】：${info.description}`, 2600);
+        } else {
+          this.showToast("♥K 律法雕刻 · 开局从 3 条敕令中钦定 1 条全场生效");
+        }
+        return;
     }
   }
 
@@ -1632,6 +2583,9 @@ export class SkillPokerApp {
     this.hovered = null;
     this.selectedIds.clear();
     this.trapDraftIds.clear();
+    this.hectorBurnMode = false;
+    this.hectorBurnIds.clear();
+    this.bluffDraft = null;
     this.layout();
   }
 
@@ -1648,6 +2602,14 @@ export class SkillPokerApp {
     if (this.isMyTrapSetup()) {
       this.toggleTrapDraft(card.id);
       this.layout();
+      return;
+    }
+    if (this.hectorBurnMode) {
+      this.toggleHectorBurnCard(card.id);
+      this.layout();
+      return;
+    }
+    if (this.bluffDraft) {
       return;
     }
     this.drag = {

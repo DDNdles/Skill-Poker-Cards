@@ -1,12 +1,15 @@
 import { Room, type Client } from "@colyseus/core";
 import {
-  CHARACTER_REGISTRY,
   ClientMessageSchemas,
   PLAYABLE_CHARACTER_IDS,
   createGameState,
   decideBid,
+  decideBluffChallenge,
   decideCaesarReaction,
+  decideCharlesDecree,
+  decideJudithThorn,
   decidePallasTraps,
+  decideRachelPick,
   decideTurnAction,
   dispatch,
   getCharacterDefinition,
@@ -27,6 +30,7 @@ export interface SkillPokerRoomConfig {
   readonly turnTimeoutMs: number;
   readonly bidTimeoutMs: number;
   readonly landlordRevealMs: number;
+  readonly decreeSetupTimeoutMs: number;
   readonly trapSetupTimeoutMs: number;
   readonly responseScheduleMs: readonly [number, number, number];
   readonly animationBufferMs: number;
@@ -41,6 +45,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   turnTimeoutMs: 20_000,
   bidTimeoutMs: 20_000,
   landlordRevealMs: 3_000,
+  decreeSetupTimeoutMs: 15_000,
   trapSetupTimeoutMs: 15_000,
   responseScheduleMs: [6_000, 4_000, 3_000],
   animationBufferMs: 350,
@@ -68,16 +73,12 @@ interface SeatRuntime {
 }
 
 export interface ActiveTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "trap_setup" | "pending_resolve";
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "decree_setup" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
   readonly bufferMs: number;
 }
-
-const AI_FALLBACK_CHARACTERS: readonly CharacterId[] = CHARACTER_REGISTRY.filter((c) => !c.playable).map(
-  (c) => c.id,
-);
 
 export class SkillPokerRoom extends Room {
   override maxClients = 3;
@@ -179,7 +180,6 @@ export class SkillPokerRoom extends Room {
       this.gameState.seats[seat].ready = payload.ready;
       this.broadcastState([]);
 
-      // Auto-start when all 3 seats are occupied humans and ready
       const allHumansReady = this.seatMeta.every((meta, idx) => meta.isHuman && this.gameState.seats[idx as SeatIndex].ready);
       if (allHumansReady) {
         this.startMatchRound();
@@ -207,12 +207,29 @@ export class SkillPokerRoom extends Room {
       this.applyGameCommand(client, { type: "confirm_landlord", seat });
     });
 
+    bind("choose_decree", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "choose_decree", seat, decreeId: payload.decreeId });
+    });
+
     bind("confirm_traps", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "confirm_traps", seat, cardIds: payload.cardIds });
     });
 
+    bind("rachel_draw", (client, seat) => {
+      this.applyGameCommand(client, { type: "rachel_draw", seat });
+    });
+
+    bind("rachel_pick", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "rachel_pick", seat, cardIds: payload.cardIds });
+    });
+
     bind("play_cards", (client, seat, payload) => {
-      this.applyGameCommand(client, { type: "play_cards", seat, cardIds: payload.cardIds });
+      this.applyGameCommand(client, {
+        type: "play_cards",
+        seat,
+        cardIds: payload.cardIds,
+        options: payload.options,
+      });
     });
 
     bind("pass", (client, seat) => {
@@ -225,6 +242,26 @@ export class SkillPokerRoom extends Room {
         type: "caesar_cut",
         seat,
         removeCardIds: payload.removeCardIds,
+      });
+    });
+
+    bind("challenge_bluff", (client, seat, payload) => {
+      this.recordHumanResponseBudget(seat);
+      this.applyGameCommand(client, {
+        type: "challenge_bluff",
+        seat,
+        challenge: payload.challenge,
+        timedOut: false,
+      });
+    });
+
+    bind("judith_thorn", (client, seat, payload) => {
+      this.recordHumanResponseBudget(seat);
+      this.applyGameCommand(client, {
+        type: "judith_thorn",
+        seat,
+        choice: payload.choice,
+        timedOut: false,
       });
     });
 
@@ -307,7 +344,6 @@ export class SkillPokerRoom extends Room {
     const meta = this.seatMeta[seat];
     const seatState = this.gameState.seats[seat];
 
-    // Before match begins: free seat immediately on leave
     if (this.gameState.phase === "character_select") {
       meta.sessionId = null;
       meta.isHuman = false;
@@ -320,7 +356,6 @@ export class SkillPokerRoom extends Room {
       return;
     }
 
-    // Active match: switch seat to conservative AI takeover immediately
     seatState.connected = false;
     meta.autoPlay = true;
     this.broadcastState([]);
@@ -390,19 +425,19 @@ export class SkillPokerRoom extends Room {
       }
     }
 
-    // Ensure counterpart playable heroes join as AI seats for rich skill matchups
-    const preferredAI: CharacterId[] = [];
-    for (const id of PLAYABLE_CHARACTER_IDS) {
-      if (!usedChars.has(id)) preferredAI.push(id);
-    }
-    for (const id of AI_FALLBACK_CHARACTERS) {
-      if (!usedChars.has(id)) preferredAI.push(id);
+    const pool: CharacterId[] = PLAYABLE_CHARACTER_IDS.filter((id) => !usedChars.has(id));
+    // Shuffle candidate pool for lively variety across all 14 Paris heroes
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = pool[i]!;
+      pool[i] = pool[j]!;
+      pool[j] = tmp;
     }
 
     let pickIdx = 0;
     for (const s of [0, 1, 2] as const) {
       if (this.seatMeta[s].isHuman) continue;
-      const charId = preferredAI[pickIdx++] ?? "h_q_judith";
+      const charId = pool[pickIdx++] ?? "caesar";
       const def = getCharacterDefinition(charId);
       const res = dispatch(this.gameState, { type: "select_character", seat: s, characterId: charId });
       if (res.ok) this.gameState = res.state;
@@ -528,6 +563,27 @@ export class SkillPokerRoom extends Room {
       return;
     }
 
+    if (phase === "decree_setup") {
+      const seat = this.gameState.currentSeat;
+      const automated = this.isSeatAutomated(seat);
+      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.decreeSetupTimeoutMs;
+      this.activeTimerInfo = {
+        kind: "decree_setup",
+        seat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "decree_setup" || this.gameState.currentSeat !== seat) return;
+        const view = projectStateForSeat(this.gameState, seat);
+        const decreeId = decideCharlesDecree(view);
+        this.applyGameCommand(null, { type: "choose_decree", seat, decreeId });
+      }, durationMs);
+      return;
+    }
+
     if (phase === "trap_setup") {
       const seat = this.gameState.currentSeat;
       const automated = this.isSeatAutomated(seat);
@@ -589,9 +645,23 @@ export class SkillPokerRoom extends Room {
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
         const view = projectStateForSeat(this.gameState, seat);
+        const mySkill = view.seats[seat].skillState;
+        if (mySkill.kind === "rachel" && mySkill.draftPool.length > 0) {
+          this.applyGameCommand(null, { type: "rachel_pick", seat, cardIds: decideRachelPick(view) });
+          return;
+        }
         const decision = decideTurnAction(view, { conservative: !automated || conservative });
-        if (decision.type === "play_cards") {
-          this.applyGameCommand(null, { type: "play_cards", seat, cardIds: decision.cardIds });
+        if (decision.type === "rachel_draw") {
+          this.applyGameCommand(null, { type: "rachel_draw", seat });
+        } else if (decision.type === "rachel_pick") {
+          this.applyGameCommand(null, { type: "rachel_pick", seat, cardIds: decision.cardIds });
+        } else if (decision.type === "play_cards") {
+          this.applyGameCommand(null, {
+            type: "play_cards",
+            seat,
+            cardIds: decision.cardIds,
+            options: decision.options,
+          });
         } else {
           this.applyGameCommand(null, { type: "pass", seat });
         }
@@ -621,6 +691,52 @@ export class SkillPokerRoom extends Room {
 
       if (automated) {
         const view = projectStateForSeat(this.gameState, seat);
+        if (pending.kind === "bluff_challenge") {
+          const decision = decideBluffChallenge(view, { conservative });
+          const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.4));
+          this.activeTimerInfo = {
+            kind: "pending_resolve",
+            seat,
+            startedAt: Date.now(),
+            durationMs: delayMs,
+            bufferMs: 0,
+          };
+          this.broadcastState([]);
+          this.activeTimer = setTimeout(() => {
+            if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
+            this.applyGameCommand(null, {
+              type: "challenge_bluff",
+              seat,
+              challenge: decision.challenge,
+              timedOut: false,
+            });
+          }, delayMs);
+          return;
+        }
+
+        if (pending.kind === "judith_thorn") {
+          const decision = decideJudithThorn(view, { conservative });
+          const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.4));
+          this.activeTimerInfo = {
+            kind: "pending_resolve",
+            seat,
+            startedAt: Date.now(),
+            durationMs: delayMs,
+            bufferMs: 0,
+          };
+          this.broadcastState([]);
+          this.activeTimer = setTimeout(() => {
+            if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
+            this.applyGameCommand(null, {
+              type: "judith_thorn",
+              seat,
+              choice: decision.choice,
+              timedOut: false,
+            });
+          }, delayMs);
+          return;
+        }
+
         const decision = decideCaesarReaction(view, { conservative });
         const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.6));
         this.activeTimerInfo = {

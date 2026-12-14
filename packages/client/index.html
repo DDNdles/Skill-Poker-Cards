@@ -159,19 +159,11 @@
           <ellipse cx="165" cy="35" rx="135" ry="19" fill="none" stroke="var(--card)" stroke-dasharray="6 5"/>
           <path fill="var(--card)" filter="url(#layer)" d="M59 34 87 3 109 34H59ZM232 34 247 3 270 34Z"/>
         </symbol>
-        <symbol id="argine-fan" viewBox="0 0 100 92">
-          <path fill="var(--mint)" d="M50 82 10 34Q26 14 50 12Q74 14 90 34Z"/>
-          <path fill="var(--red)" filter="url(#layer)" d="M50 82 22 25Q36 13 50 12Q64 13 78 25Z"/>
-          <path fill="var(--card)" filter="url(#layer)" d="M50 82 37 22Q44 17 50 17Q56 17 63 22Z"/>
-          <path stroke="var(--blue)" stroke-width="2.5" d="M50 82 24 27M50 82 50 18M50 82 76 27"/>
-          <circle cx="50" cy="80" r="7" fill="var(--ink)"/>
-          <text x="50" y="54" text-anchor="middle" font-size="22" font-weight="900" fill="var(--blue)" font-family="ui-monospace,monospace">A</text>
-        </symbol>
-        <symbol id="pallas-trap" viewBox="0 0 100 96">
+        <symbol id="skill-crest" viewBox="0 0 100 96">
           <path fill="var(--blue)" d="M50 6 88 22V50Q86 76 50 92Q14 76 12 50V22Z"/>
           <path fill="var(--mint)" filter="url(#layer)" d="M50 15 79 28V49Q78 69 50 82Q22 69 21 49V28Z"/>
-          <path fill="var(--card)" filter="url(#layer)" d="M50 26 70 48 50 70 30 48Z"/>
-          <use href="#S" x="37" y="34" width="26" height="26" fill="var(--red)"/>
+          <path fill="var(--card)" filter="url(#layer)" d="M50 24 72 48 50 72 28 48Z"/>
+          <use href="#glint" x="50" y="48" fill="var(--red)"/>
         </symbol>
       </defs>
     </svg>
@@ -208,71 +200,41 @@
 
       <section class="character-screen" aria-labelledby="character-title">
         <div class="selection-heading">
-          <h2 id="character-title">选择你的角色</h2>
-          <p>CHOOSE YOUR CHARACTER</p>
+          <h2 id="character-title">巴黎宫廷 · 14 角色全集</h2>
+          <p>PORTRAIT DE PARIS — ALL 14 PLAYABLE HEROES</p>
           <div class="mode-tabs" role="tablist" aria-label="对局模式">
             <button type="button" class="mode-tab" role="tab" data-play-mode="local" aria-selected="true">单机人机</button>
             <button type="button" class="mode-tab" role="tab" data-play-mode="online" aria-selected="false">多人联机</button>
           </div>
         </div>
-        <div class="character-options four-heroes" role="group" aria-label="选择角色">
-          <button type="button" class="figure hire" data-character="lahire" aria-pressed="true" aria-label="红桃 J 拉海尔，双接" title="选择拉海尔">
-            <span class="display">
+
+        <div class="paris-select-stage">
+          <div class="hero-showcase" id="hero-showcase" data-accent="blue">
+            <div class="showcase-standee">
               <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
-              <span class="theatre"><img class="paper" src="/assets/characters/la-hire.svg" alt="手持长戟，羽饰蓝帽的拉海尔" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选择</span></span>
-            </span>
-            <span class="note">
-              <span class="note-leaf">
-                <span class="character-name"><b>J<svg><use href="#H"/></svg></b><strong>拉海尔<small>LA HIRE</small></strong></span>
-                <span class="rule"><img src="/assets/skills/la-hire-double.svg" alt="" />双接<small>被动</small></span>
-                <span class="details">农民累计出 <b>13</b> 张觉醒，地主 <b>10</b> 张。觉醒后下家须连续接两手。</span>
-              </span>
-            </span>
-          </button>
-          <button type="button" class="figure caesar" data-character="caesar" aria-pressed="false" aria-label="方块 K 凯撒，分而治之" title="选择凯撒">
-            <span class="display">
-              <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
-              <span class="theatre"><img class="paper" src="/assets/characters/caesar.svg" alt="侧脸持权杖、月桂冠红披风的凯撒" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选择</span></span>
-            </span>
-            <span class="note">
-              <span class="note-leaf">
-                <span class="character-name"><b>K<svg><use href="#D"/></svg></b><strong>凯撒<small>CAESAR</small></strong></span>
-                <span class="rule"><img src="/assets/skills/caesar-cut.svg" alt="" />分而治之<small>主动</small></span>
-                <span class="details">每局发动 <b>2</b> 次，共剪去 <b>4</b> 张桌牌。在响应窗内逐张剪开改写牌型。</span>
-              </span>
-            </span>
-          </button>
-          <button type="button" class="figure argine" data-character="c_q_argine" aria-pressed="false" aria-label="梅花 Q 阿金尼，密文重铸" title="选择阿金尼">
-            <span class="display">
-              <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
-              <span class="theatre"><img class="paper" src="/assets/characters/c-q-argine.svg" alt="手持折扇的梅花 Q 阿金尼" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选择</span></span>
-            </span>
-            <span class="note">
-              <span class="note-leaf">
-                <span class="character-name"><b>Q<svg><use href="#C"/></svg></b><strong>阿金尼<small>ARGINE</small></strong></span>
-                <span class="rule"><svg class="rule-icon" viewBox="0 0 100 92" aria-hidden="true"><use href="#argine-fan"/></svg>密文重铸<small>觉醒</small></span>
-                <span class="details">完成随机牌型任务觉醒获 <b>6</b> 次：每手出牌复制 <b>1</b> 张已有 J/Q/K/A 入手。</span>
-              </span>
-            </span>
-          </button>
-          <button type="button" class="figure pallas" data-character="s_q_pallas" aria-pressed="false" aria-label="黑桃 Q 帕拉斯，智计伏兵" title="选择帕拉斯">
-            <span class="display">
-              <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
-              <span class="theatre"><img class="paper" src="/assets/characters/s-q-pallas.svg" alt="侧脸持花配贝壳盾的黑桃 Q 帕拉斯" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选择</span></span>
-            </span>
-            <span class="note">
-              <span class="note-leaf">
-                <span class="character-name"><b>Q<svg><use href="#S"/></svg></b><strong>帕拉斯<small>PALLAS</small></strong></span>
-                <span class="rule"><svg class="rule-icon" viewBox="0 0 100 96" aria-hidden="true"><use href="#pallas-trap"/></svg>智计伏兵<small>主动</small></span>
-                <span class="details">开局暗标至多 <b>2</b> 张陷阱牌；他人接住陷阱牌时，所出牌权反归帕拉斯。</span>
-              </span>
-            </span>
-          </button>
+              <span class="theatre"><img class="paper" id="showcase-art" src="/assets/characters/la-hire.svg" alt="拉海尔" /></span>
+              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选定</span></span>
+            </div>
+            <div class="showcase-note">
+              <div class="showcase-leaf">
+                <div class="showcase-header">
+                  <span class="showcase-code" id="showcase-code">♥J</span>
+                  <div class="showcase-names">
+                    <strong id="showcase-name-zh">拉海尔</strong>
+                    <small id="showcase-name-en">LA HIRE</small>
+                  </div>
+                  <span class="showcase-type-pill" id="showcase-skill-type">被动</span>
+                </div>
+                <div class="showcase-skill-title" id="showcase-skill-name">狂热冲锋 · 双接</div>
+                <p class="showcase-desc" id="showcase-summary">农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，下家须连续接两手。</p>
+                <p class="showcase-edge" id="showcase-edge">双刃剑：无差别压制下家，顺位在前的队友同样会被迫双接。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-roster" id="hero-roster" role="group" aria-label="全部 14 位巴黎牌型角色"></div>
         </div>
+
         <div class="offcuts" aria-hidden="true">
           <svg><use href="#H"/></svg><svg><use href="#D"/></svg><svg><use href="#C"/></svg><svg><use href="#S"/></svg>
           <i></i><i></i><i></i><i></i><i></i><i></i>
@@ -363,8 +325,16 @@
             <use href="#D" x="214" y="27" width="38" height="38"/><use href="#glint" x="283" y="46"/>
           </svg>
         </div>
+
+        <div id="table-rules-strip" class="table-rules-strip" hidden></div>
         <div id="double-receive" class="double-receive" hidden>下家需双接 · 1/2</div>
-        <div id="argine-banner" class="argine-banner" hidden>密文任务</div>
+
+        <!-- Inline Skill Bars on Felt Table (only one active at a time) -->
+        <div id="decree-bar" class="caesar-bar decree-bar" hidden>
+          <span class="caesar-preview">♥K 律法雕刻 · 钦定 1 条全场敕令</span>
+          <div class="decree-choices" id="decree-choices"></div>
+        </div>
+
         <div id="trap-bar" class="caesar-bar trap-bar" hidden>
           <span class="caesar-preview" id="trap-preview">开局布伏 · 点选手牌标记最多 2 张陷阱牌</span>
           <div class="caesar-bar-actions">
@@ -372,6 +342,54 @@
             <button type="button" class="paper-btn" id="trap-skip" data-action="trap-skip">跳过</button>
           </div>
         </div>
+
+        <div id="rachel-bar" class="caesar-bar rachel-bar" hidden>
+          <span class="caesar-preview" id="rachel-preview">♦Q 剪纸拼贴 · 任选 1–3 张拿走且本手全打出</span>
+          <div class="rachel-cards" id="rachel-cards"></div>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="rachel-confirm" data-action="rachel-confirm" disabled>确认拿走 (0/3)</button>
+          </div>
+        </div>
+
+        <div id="hector-bar" class="caesar-bar hector-bar" hidden>
+          <span class="caesar-preview" id="hector-preview">♦J 焚稿升阶 · 点选 1–2 张废牌明弃（每张主牌 +2 阶）</span>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="hector-confirm" data-action="hector-confirm" disabled>焚稿出牌</button>
+            <button type="button" class="paper-btn" id="hector-cancel" data-action="hector-cancel">取消</button>
+          </div>
+        </div>
+
+        <div id="bluff-bar" class="caesar-bar bluff-bar" hidden>
+          <span class="caesar-preview" id="bluff-preview">小王 薛定谔的暗牌 · 宣言牌型</span>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn ghost" id="bluff-kind-btn" data-action="bluff-kind-cycle">牌型</button>
+            <button type="button" class="paper-btn ghost" id="bluff-rank-dec" data-action="bluff-rank-dec">-</button>
+            <span class="bluff-rank-readout" id="bluff-rank-readout">A</span>
+            <button type="button" class="paper-btn ghost" id="bluff-rank-inc" data-action="bluff-rank-inc">+</button>
+            <button type="button" class="paper-btn primary" id="bluff-confirm" data-action="bluff-confirm">扣置打出</button>
+            <button type="button" class="paper-btn" id="bluff-cancel" data-action="bluff-cancel">取消</button>
+          </div>
+        </div>
+
+        <div id="challenge-bar" class="caesar-bar challenge-bar" hidden>
+          <span class="caesar-preview" id="challenge-preview">对手扣置了暗牌 · 是否掀牌质疑？</span>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="challenge-yes" data-action="challenge-yes">掀牌质疑！</button>
+            <button type="button" class="paper-btn" id="challenge-no" data-action="challenge-no">放行相信</button>
+            <span class="countdown-ring" id="challenge-timer-ring" hidden><strong id="challenge-timer-sec">2</strong></span>
+          </div>
+        </div>
+
+        <div id="judith-bar" class="caesar-bar judith-bar" hidden>
+          <span class="caesar-preview" id="judith-preview">♥Q 带刺蔷薇 · 遭受重压反咬</span>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="judith-take" data-action="judith-take">摘刺复制</button>
+            <button type="button" class="paper-btn mint" id="judith-give" data-action="judith-give">反塞 1 张</button>
+            <button type="button" class="paper-btn" id="judith-skip" data-action="judith-skip">放过</button>
+            <span class="countdown-ring" id="judith-timer-ring" hidden><strong id="judith-timer-sec">2</strong></span>
+          </div>
+        </div>
+
         <div id="caesar-bar" class="caesar-bar" hidden>
           <span class="caesar-preview" id="caesar-preview">点选桌牌 · 剪去 1–3 张</span>
           <div class="caesar-bar-actions">
@@ -380,6 +398,7 @@
             <span class="countdown-ring" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
           </div>
         </div>
+
         <div id="status" class="table-status" role="status" aria-live="polite"></div>
         <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
       </section>
@@ -444,11 +463,10 @@
             <img class="blade" src="/assets/skills/caesar-cut.svg#upper" alt="" />
           </span>
           <img class="swords paper" src="/assets/skills/la-hire-double.svg" alt="" />
-          <svg class="argine-icon paper" viewBox="0 0 100 92" aria-hidden="true"><use href="#argine-fan"/></svg>
-          <svg class="pallas-icon paper" viewBox="0 0 100 96" aria-hidden="true"><use href="#pallas-trap"/></svg>
+          <svg class="generic-skill-icon paper" viewBox="0 0 100 96" aria-hidden="true"><use href="#skill-crest"/></svg>
           <span class="skill-ticket">
             <strong id="skill-action-label">DOUBLE</strong>
-            <span id="hire-count">00/13</span><span id="caesar-count">02/04</span><span id="argine-count">任务</span><span id="pallas-count">00/02</span>
+            <span id="skill-action-counter">00/13</span>
           </span>
         </button>
       </nav>

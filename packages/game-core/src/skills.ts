@@ -1,15 +1,18 @@
 import {
+  FACE_POINT_MAP,
   createGeneratedLetterCard,
   isLetterCard,
   nextRandom,
-  nextSeat,
   sortCardsDesc,
+  stepSeat,
 } from "./cards.js";
+import { CHARLES_DECREES } from "./characters.js";
 import type {
   ArgineMission,
   ArgineMissionKind,
   Card,
   CharacterId,
+  CharlesDecreeId,
   Combo,
   GameEvent,
   GameState,
@@ -44,6 +47,52 @@ export interface CharacterSkillHooks {
   onAnyPlay?(ctx: SkillHookContext): void;
 }
 
+/**
+ * Checks whether Alexandre's played combo triggers 【圣数斩墩】:
+ * 1) Face-value sum === 21 (A=1, 2=2, 3..10=face, J=11, Q=12, K=13; no Jokers), OR
+ * 2) Non-single legal combo containing at least one "8".
+ */
+export function checkAlexandreSacredCut(cards: readonly Card[]): "sum21" | "contains8" | null {
+  if (cards.length === 0) return null;
+  let hasJoker = false;
+  let sum = 0;
+  let hasEight = false;
+  for (const c of cards) {
+    if (c.rank === "8") hasEight = true;
+    const pts = FACE_POINT_MAP[c.rank];
+    if (pts === undefined) {
+      hasJoker = true;
+    } else {
+      sum += pts;
+    }
+  }
+  if (!hasJoker && sum === 21) return "sum21";
+  if (cards.length >= 2 && hasEight) return "contains8";
+  return null;
+}
+
+/**
+ * Assigns 3 distinct random decrees from CHARLES_DECREES for Charles to choose from at opening.
+ */
+export function assignCharlesOfferedDecrees(state: GameState, seatIndex: SeatIndex): void {
+  const seat = state.seats[seatIndex];
+  if (seat.skillState.kind !== "charles") return;
+
+  const pool: CharlesDecreeId[] = CHARLES_DECREES.map((d) => d.id);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const [nextRng, roll] = nextRandom(state.rngState);
+    state.rngState = nextRng;
+    const j = Math.floor(roll * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+
+  seat.skillState.offeredDecrees = pool.slice(0, 3);
+  seat.skillState.setupDone = false;
+  seat.skillState.chosenDecree = null;
+}
+
 const laHireHooks: CharacterSkillHooks = {
   onGameStart({ state, ownerSeat }) {
     const seat = state.seats[ownerSeat];
@@ -74,13 +123,13 @@ const laHireHooks: CharacterSkillHooks = {
       }
     }
 
-    // Trigger double-receive on immediate next seat whenever awakened La Hire plays (unless round ends immediately)
+    // Trigger double-receive on immediate next seat (respecting turnDirection!) whenever awakened La Hire plays
     if (
       actorSeat === ownerSeat &&
       owner.skillState.awakened &&
       state.seats[actorSeat].hand.length > 0
     ) {
-      const targetSeat = nextSeat(ownerSeat);
+      const targetSeat = stepSeat(ownerSeat, state.turnDirection);
       state.doubleReceive = {
         sourceSeat: ownerSeat,
         targetSeat,
@@ -147,7 +196,6 @@ export function assignArgineMission(
 
   let mission: ArgineMission;
   if (kind === "specific_single") {
-    // Pick a rank guaranteed to exist in Argine's opening hand (preferring non-Joker cards)
     const normalCards = seat.hand.filter((c) => c.suit !== "JOKER");
     const uniqueRanks = [...new Set((normalCards.length > 0 ? normalCards : seat.hand).map((c) => c.rank))];
     const [nextRng2, roll2] = nextRandom(state.rngState);
@@ -241,6 +289,32 @@ const pallasHooks: CharacterSkillHooks = {
   },
 };
 
+const charlesHooks: CharacterSkillHooks = {
+  onGameStart({ state, ownerSeat }) {
+    assignCharlesOfferedDecrees(state, ownerSeat);
+  },
+};
+
+const jokerRedHooks: CharacterSkillHooks = {
+  onAnyPlay({ state, ownerSeat, actorSeat, combo, events }) {
+    if (actorSeat !== ownerSeat || !combo) return;
+    const owner = state.seats[ownerSeat];
+    if (owner.skillState.kind !== "joker_red") return;
+    // User customization: triggers on any legal combo EXCEPT single and pair
+    if (combo.kind === "single" || combo.kind === "pair") return;
+    if (owner.hand.length === 0) return;
+
+    state.turnDirection = state.turnDirection === 1 ? -1 : 1;
+    owner.skillState.flipCount += 1;
+    events.push({
+      type: "DIRECTION_REVERSED",
+      seat: ownerSeat,
+      direction: state.turnDirection,
+      combo,
+    });
+  },
+};
+
 const EMPTY_HOOKS: CharacterSkillHooks = {};
 
 const SKILL_HOOK_REGISTRY: Partial<Record<CharacterId, CharacterSkillHooks>> = {
@@ -248,6 +322,8 @@ const SKILL_HOOK_REGISTRY: Partial<Record<CharacterId, CharacterSkillHooks>> = {
   caesar: caesarHooks,
   c_q_argine: argineHooks,
   s_q_pallas: pallasHooks,
+  h_k_charles: charlesHooks,
+  joker_red: jokerRedHooks,
 };
 
 export function getSkillHooks(characterId: CharacterId): CharacterSkillHooks {
@@ -267,9 +343,6 @@ export function triggerSkillHook(
     const hooks = getSkillHooks(seat.characterId);
     const fn = hooks[hook];
     if (!fn) continue;
-    // Seat-local hooks (`onTurn`, `onLead`, `onBeat`, `onPass`) run only for actorSeat,
-    // `onBeaten` runs for the beaten player (`lastPlaySeat`),
-    // while `onGameStart` and `onAnyPlay` run for all 3 seats.
     if (
       (hook === "onTurn" || hook === "onLead" || hook === "onBeat" || hook === "onPass") &&
       ownerSeat !== actorSeat

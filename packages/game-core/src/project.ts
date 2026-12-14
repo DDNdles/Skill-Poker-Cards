@@ -1,4 +1,4 @@
-import { STANDARD_DECK, isGeneratedCardId, sortCardsDesc } from "./cards.js";
+import { STANDARD_DECK, createMaskedBluffCard, isGeneratedCardId, sortCardsDesc } from "./cards.js";
 import type {
   CharacterSkillState,
   GameEvent,
@@ -10,31 +10,39 @@ import type {
 } from "./types.js";
 
 function cloneSkillState(skill: CharacterSkillState, isOwner: boolean): CharacterSkillState {
-  if (skill.kind === "lahire") {
-    return { ...skill };
+  switch (skill.kind) {
+    case "argine":
+      return {
+        ...skill,
+        mission: skill.mission ? { ...skill.mission } : null,
+      };
+    case "pallas":
+      return {
+        ...skill,
+        // Strict anti-cheat: never expose Pallas's marked trap card IDs to any other seat
+        trappedCardIds: isOwner ? skill.trappedCardIds.slice() : [],
+      };
+    case "rachel":
+      return {
+        ...skill,
+        // Strict anti-cheat: never expose Rachel's unplayed preview pool or mandatory card IDs to others
+        draftPool: isOwner ? skill.draftPool.slice() : [],
+        mandatoryCardIds: isOwner ? skill.mandatoryCardIds.slice() : [],
+      };
+    case "charles":
+      return {
+        ...skill,
+        offeredDecrees: isOwner ? skill.offeredDecrees.slice() : [],
+      };
+    default:
+      return { ...skill };
   }
-  if (skill.kind === "caesar") {
-    return { ...skill };
-  }
-  if (skill.kind === "argine") {
-    return {
-      ...skill,
-      mission: skill.mission ? { ...skill.mission } : null,
-    };
-  }
-  if (skill.kind === "pallas") {
-    return {
-      ...skill,
-      // Strict anti-cheat: never expose Pallas's marked trap card IDs to any other seat
-      trappedCardIds: isOwner ? skill.trappedCardIds.slice() : [],
-    };
-  }
-  return { kind: "none" };
 }
 
 /**
  * Anti-cheat perspective projector.
- * Strictly strips all opponent hand card IDs and all opponent reactionMode settings.
+ * Strictly strips all opponent hand card IDs, hidden traps, unrevealed bluff cards,
+ * Rachel's preview pool, Charles's unchosen decrees, and opponent reactionMode settings.
  */
 export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): PlayerViewState {
   const viewer = state.seats[viewerSeat];
@@ -57,26 +65,65 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     skillState: cloneSkillState(seat.skillState, seat.seat === viewerSeat),
   })) as [PublicSeatView, PublicSeatView, PublicSeatView];
 
-  const pendingResolve: PublicPendingResolveView | null = state.pendingResolve
-    ? {
-        kind: state.pendingResolve.kind,
-        responderSeat: state.pendingResolve.responderSeat,
-        sourceSeat: state.pendingResolve.sourceSeat,
-        windowIndexInTurn: state.pendingResolve.windowIndexInTurn,
-        maxRemovable: state.pendingResolve.maxRemovable,
-        openedAt: state.pendingResolve.openedAt,
-        durationMs: state.pendingResolve.durationMs,
-        canAct: state.pendingResolve.responderSeat === viewerSeat,
-      }
-    : null;
+  let pendingResolve: PublicPendingResolveView | null = null;
+  if (state.pendingResolve) {
+    const pr = state.pendingResolve;
+    if (pr.kind === "caesar_cut") {
+      pendingResolve = {
+        kind: "caesar_cut",
+        responderSeat: pr.responderSeat,
+        sourceSeat: pr.sourceSeat,
+        windowIndexInTurn: pr.windowIndexInTurn,
+        maxRemovable: pr.maxRemovable,
+        openedAt: pr.openedAt,
+        durationMs: pr.durationMs,
+        canAct: pr.responderSeat === viewerSeat,
+      };
+    } else if (pr.kind === "bluff_challenge") {
+      pendingResolve = {
+        kind: "bluff_challenge",
+        responderSeat: pr.responderSeat,
+        sourceSeat: pr.sourceSeat,
+        windowIndexInTurn: pr.windowIndexInTurn,
+        openedAt: pr.openedAt,
+        durationMs: pr.durationMs,
+        canAct: pr.responderSeat === viewerSeat,
+        claimedCombo: { ...pr.claimedCombo },
+        cardCount: pr.cardCount,
+      };
+    } else {
+      pendingResolve = {
+        kind: "judith_thorn",
+        responderSeat: pr.responderSeat,
+        sourceSeat: pr.sourceSeat,
+        windowIndexInTurn: pr.windowIndexInTurn,
+        openedAt: pr.openedAt,
+        durationMs: pr.durationMs,
+        canAct: pr.responderSeat === viewerSeat,
+        beaterMinCard: pr.beaterMinCard,
+        judithPrevCard: pr.judithPrevCard,
+      };
+    }
+  }
 
   const showBottom =
     state.phase === "landlord_reveal" ||
+    state.phase === "decree_setup" ||
     state.phase === "trap_setup" ||
     state.phase === "turn_play" ||
     state.phase === "pending_resolve" ||
     state.phase === "turn_advance" ||
     state.phase === "round_end";
+
+  // Mask face-down bluff cards on the table for non-owners while unrevealed
+  const hideBluffTable =
+    state.tableBluff !== null &&
+    !state.tableBluff.revealed &&
+    state.tableBluff.ownerSeat !== viewerSeat;
+
+  const projectedTableCards = hideBluffTable
+    ? state.tableCards.map((_, idx) => createMaskedBluffCard(idx))
+    : state.tableCards.slice();
 
   return {
     viewerSeat,
@@ -84,6 +131,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     roundNumber: state.roundNumber,
     redealCount: state.redealCount,
     currentSeat: state.currentSeat,
+    turnDirection: state.turnDirection,
     landlordSeat: state.landlordSeat,
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
@@ -91,11 +139,27 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     myHand: sortCardsDesc(viewer.hand),
     myReactionMode: viewer.reactionMode,
     myMatchResponseMuted: viewer.matchResponseMuted,
+    myLastLeadKind: viewer.lastLeadKind,
     seats: publicSeats,
     bottomCount: state.bottomCards.length,
     revealedBottomCards: showBottom ? state.revealedBottomCards.slice() : [],
-    tableCards: state.tableCards.slice(),
+    tableCards: projectedTableCards,
     tableCombo: state.tableCombo ? { ...state.tableCombo } : null,
+    tableBluff: state.tableBluff
+      ? {
+          ownerSeat: state.tableBluff.ownerSeat,
+          count: state.tableBluff.realCards.length,
+          claimedCombo: { ...state.tableBluff.claimedCombo },
+          revealed: state.tableBluff.revealed,
+        }
+      : null,
+    tableRuleState: {
+      revolutionActive: state.tableRuleState.revolutionActive,
+      lockedColor: state.tableRuleState.lockedColor,
+      kingBlocksTwoActive: state.tableRuleState.kingBlocksTwoActive,
+      lockedOutSeats: state.tableRuleState.lockedOutSeats.slice(),
+    },
+    activeDecrees: state.activeDecrees.slice(),
     lastPlaySeat: state.lastPlaySeat,
     passCount: state.passCount,
     discardCards: state.discardPile.slice(),
@@ -103,6 +167,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     pendingResolve,
     bombCount: state.bombCount,
     rocketCount: state.rocketCount,
+    longComboSurgeCount: state.longComboSurgeCount,
     multiplier: state.multiplier,
     baseScore: state.config.baseScore,
     maxMultiplier: state.config.maxMultiplier,
@@ -117,14 +182,23 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
 }
 
 /**
- * Sanitizes per-seat private information in GameEvents (e.g., strips generated card IDs for non-owners).
+ * Sanitizes per-seat private information in GameEvents.
  */
 export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: SeatIndex): GameEvent[] {
   return events.map((ev) => {
     if (ev.type === "ARGINE_LETTER_ADDED" && ev.seat !== viewerSeat) {
+      return { ...ev, card: null };
+    }
+    if (ev.type === "RACHEL_DRAWN" && ev.seat !== viewerSeat) {
+      return { ...ev, cards: null };
+    }
+    if (ev.type === "RACHEL_PICKED" && ev.seat !== viewerSeat) {
+      return { ...ev, cards: null };
+    }
+    if (ev.type === "CARDS_PLAYED" && ev.faceDown && ev.seat !== viewerSeat) {
       return {
         ...ev,
-        card: null,
+        cards: ev.cards.map((_, idx) => createMaskedBluffCard(idx)),
       };
     }
     return ev;

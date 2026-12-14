@@ -1,16 +1,18 @@
 import {
-  CHARACTER_REGISTRY,
   PLAYABLE_CHARACTER_IDS,
   createGameState,
   decideBid,
+  decideBluffChallenge,
   decideCaesarReaction,
+  decideCharlesDecree,
+  decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
   dispatch as engineDispatch,
   getCharacterDefinition,
   isPlayableCharacterId,
   projectStateForSeat,
-  type CharacterId,
+  sanitizeEventsForSeat,
   type ClientAction,
   type GameEvent,
   type GameState,
@@ -24,18 +26,20 @@ import type {
   SessionRoomInfo,
 } from "./types.js";
 
-const COURT_SUPPORT_POOL: readonly CharacterId[] = CHARACTER_REGISTRY.filter((c) => !c.playable).map(
-  (c) => c.id,
-);
-
-function pickCounterpartHero(hero: PlayableCharacterId): PlayableCharacterId {
-  const others = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
-  return others[Math.floor(Math.random() * others.length)] ?? (hero === "lahire" ? "caesar" : "lahire");
+function pickDistinctOpponents(hero: PlayableCharacterId): readonly [PlayableCharacterId, PlayableCharacterId] {
+  const pool = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+  return [pool[0] ?? "caesar", pool[1] ?? "h_q_judith"] as const;
 }
 
 /**
  * Out-of-the-box local singleplayer adapter running `@skill-poker/game-core` directly in browser
- * with non-cheating heuristic AI opponents (strictly fed `projectStateForSeat`).
+ * with non-cheating heuristic AI opponents across all 14 Paris-pattern heroes.
  */
 export class LocalSessionAdapter implements GameSessionAdapter {
   readonly mode = "local" as const;
@@ -49,20 +53,18 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     this.disposed = false;
     this.clearAiTimer();
     const hero: PlayableCharacterId = options?.characterId ?? "lahire";
-    const counterpart: PlayableCharacterId = pickCounterpartHero(hero);
-    const supportChar =
-      COURT_SUPPORT_POOL[Math.floor(Math.random() * COURT_SUPPORT_POOL.length)] ?? "h_q_judith";
+    const [rightHero, leftHero] = pickDistinctOpponents(hero);
 
-    const rightDef = getCharacterDefinition(counterpart);
-    const leftDef = getCharacterDefinition(supportChar);
+    const rightDef = getCharacterDefinition(rightHero);
+    const leftDef = getCharacterDefinition(leftHero);
 
     const seed = options?.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
     this.state = createGameState({
       seed,
       seats: [
         { name: options?.playerName ?? "我方", characterId: hero, isAI: false, connected: true, ready: true },
-        { name: `${rightDef.cardCode} ${rightDef.nameZh}`, characterId: counterpart, isAI: true, connected: true, ready: true },
-        { name: `${leftDef.cardCode} ${leftDef.nameZh}`, characterId: supportChar, isAI: true, connected: true, ready: true },
+        { name: `${rightDef.cardCode} ${rightDef.nameZh}`, characterId: rightHero, isAI: true, connected: true, ready: true },
+        { name: `${leftDef.cardCode} ${leftDef.nameZh}`, characterId: leftHero, isAI: true, connected: true, ready: true },
       ],
     });
 
@@ -100,17 +102,17 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         if (!res1.ok) {
           return { ok: false, code: res1.error?.code, error: res1.error?.message };
         }
-        // Keep another playable hero on right opponent seat so skills interact richly
-        const counterpart: PlayableCharacterId = pickCounterpartHero(action.characterId);
-        const rightDef = getCharacterDefinition(counterpart);
-        const res2 = engineDispatch(res1.state, {
-          type: "select_character",
-          seat: 1,
-          characterId: counterpart,
-        });
-        result = res2;
+        const [rightHero, leftHero] = pickDistinctOpponents(action.characterId);
+        const rightDef = getCharacterDefinition(rightHero);
+        const leftDef = getCharacterDefinition(leftHero);
+        const res2 = engineDispatch(res1.state, { type: "select_character", seat: 1, characterId: rightHero });
+        const res3 = res2.ok
+          ? engineDispatch(res2.state, { type: "select_character", seat: 2, characterId: leftHero })
+          : res2;
+        result = res3;
         if (result.ok) {
           result.state.seats[1].name = `${rightDef.cardCode} ${rightDef.nameZh}`;
+          result.state.seats[2].name = `${leftDef.cardCode} ${leftDef.nameZh}`;
         }
         break;
       }
@@ -120,18 +122,24 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       case "confirm_landlord":
         result = engineDispatch(this.state, { type: "confirm_landlord", seat: 0 });
         break;
+      case "choose_decree":
+        result = engineDispatch(this.state, { type: "choose_decree", seat: 0, decreeId: action.decreeId });
+        break;
       case "confirm_traps":
-        result = engineDispatch(this.state, {
-          type: "confirm_traps",
-          seat: 0,
-          cardIds: action.cardIds,
-        });
+        result = engineDispatch(this.state, { type: "confirm_traps", seat: 0, cardIds: action.cardIds });
+        break;
+      case "rachel_draw":
+        result = engineDispatch(this.state, { type: "rachel_draw", seat: 0 });
+        break;
+      case "rachel_pick":
+        result = engineDispatch(this.state, { type: "rachel_pick", seat: 0, cardIds: action.cardIds });
         break;
       case "play_cards":
         result = engineDispatch(this.state, {
           type: "play_cards",
           seat: 0,
           cardIds: action.cardIds,
+          options: action.options,
         });
         break;
       case "pass":
@@ -142,6 +150,22 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           type: "caesar_cut",
           seat: 0,
           removeCardIds: action.removeCardIds,
+        });
+        break;
+      case "challenge_bluff":
+        result = engineDispatch(this.state, {
+          type: "challenge_bluff",
+          seat: 0,
+          challenge: action.challenge,
+          timedOut: false,
+        });
+        break;
+      case "judith_thorn":
+        result = engineDispatch(this.state, {
+          type: "judith_thorn",
+          seat: 0,
+          choice: action.choice,
+          timedOut: false,
         });
         break;
       case "reaction_pass":
@@ -160,16 +184,18 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         });
         break;
       case "rematch": {
-        // Rotate support AI court character on rematch
-        const nextSupport =
-          COURT_SUPPORT_POOL[Math.floor(Math.random() * COURT_SUPPORT_POOL.length)] ?? "c_j_lancelot";
-        const leftDef = getCharacterDefinition(nextSupport);
-        const withNewLeft = engineDispatch(this.state, {
-          type: "select_character",
-          seat: 2,
-          characterId: nextSupport,
-        });
-        const base = withNewLeft.ok ? withNewLeft.state : this.state;
+        const myHero = isPlayableCharacterId(this.state.seats[0].characterId)
+          ? this.state.seats[0].characterId
+          : "lahire";
+        const [rightHero, leftHero] = pickDistinctOpponents(myHero);
+        const rightDef = getCharacterDefinition(rightHero);
+        const leftDef = getCharacterDefinition(leftHero);
+        const r1 = engineDispatch(this.state, { type: "select_character", seat: 1, characterId: rightHero });
+        const r2 = r1.ok
+          ? engineDispatch(r1.state, { type: "select_character", seat: 2, characterId: leftHero })
+          : r1;
+        const base = r2.ok ? r2.state : this.state;
+        base.seats[1].name = `${rightDef.cardCode} ${rightDef.nameZh}`;
         base.seats[2].name = `${leftDef.cardCode} ${leftDef.nameZh}`;
         result = engineDispatch(base, {
           type: "rematch",
@@ -197,9 +223,6 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     return { ok: true };
   }
 
-  /**
-   * Sandbox-only (?sandbox=1) helper to restart a round immediately without touching official gameplay paths.
-   */
   sandboxRestartRound(): void {
     if (!this.state) return;
     this.clearAiTimer();
@@ -208,13 +231,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     void this.connect({ characterId: hero });
   }
 
-  /**
-   * Sandbox-only (?sandbox=1) helper to stage an opponent bomb so Caesar cutting can be inspected instantly.
-   */
   sandboxTriggerDemoBomb(): void {
     if (!this.state || this.state.phase !== "turn_play") return;
     const bombIds = ["S-K", "H-K", "D-K", "C-K"];
-    // Put 4 Kings into seat 1's hand by swapping with whatever cards they hold, conserving all 54 cards
     const s = this.state;
     const allPiles = [s.seats[0].hand, s.seats[1].hand, s.seats[2].hand, s.tableCards, s.discardPile];
     const targetCards = [];
@@ -272,7 +291,25 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           this.emit(res.events);
           this.scheduleAI();
         }
-      }, 580);
+      }, 560);
+      return;
+    }
+
+    if (st.phase === "decree_setup" && st.currentSeat !== 0) {
+      const seat = st.currentSeat;
+      this.aiTimer = setTimeout(() => {
+        if (this.disposed || !this.state || this.state.phase !== "decree_setup" || this.state.currentSeat !== seat) {
+          return;
+        }
+        const view = projectStateForSeat(this.state, seat);
+        const decreeId = decideCharlesDecree(view);
+        const res = engineDispatch(this.state, { type: "choose_decree", seat, decreeId });
+        if (res.ok) {
+          this.state = res.state;
+          this.emit(res.events);
+          this.scheduleAI();
+        }
+      }, 520);
       return;
     }
 
@@ -296,17 +333,28 @@ export class LocalSessionAdapter implements GameSessionAdapter {
 
     if (st.phase === "turn_play" && st.currentSeat !== 0) {
       const seat = st.currentSeat;
-      const delay = 650 + Math.round(Math.random() * 320);
+      const delay = 620 + Math.round(Math.random() * 320);
       this.aiTimer = setTimeout(() => {
         if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== seat) {
           return;
         }
         const view = projectStateForSeat(this.state, seat);
         const decision = decideTurnAction(view);
-        const res =
-          decision.type === "play_cards"
-            ? engineDispatch(this.state, { type: "play_cards", seat, cardIds: decision.cardIds })
-            : engineDispatch(this.state, { type: "pass", seat });
+        let res: ReturnType<typeof engineDispatch>;
+        if (decision.type === "rachel_draw") {
+          res = engineDispatch(this.state, { type: "rachel_draw", seat });
+        } else if (decision.type === "rachel_pick") {
+          res = engineDispatch(this.state, { type: "rachel_pick", seat, cardIds: decision.cardIds });
+        } else if (decision.type === "play_cards") {
+          res = engineDispatch(this.state, {
+            type: "play_cards",
+            seat,
+            cardIds: decision.cardIds,
+            options: decision.options,
+          });
+        } else {
+          res = engineDispatch(this.state, { type: "pass", seat });
+        }
         if (res.ok) {
           this.state = res.state;
           this.emit(res.events);
@@ -317,8 +365,48 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     }
 
     if (st.phase === "pending_resolve" && st.pendingResolve && st.pendingResolve.responderSeat !== 0) {
-      const responder = st.pendingResolve.responderSeat;
+      const pending = st.pendingResolve;
+      const responder = pending.responderSeat;
       const view = projectStateForSeat(st, responder);
+
+      if (pending.kind === "bluff_challenge") {
+        const decision = decideBluffChallenge(view);
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
+          const res = engineDispatch(this.state, {
+            type: "challenge_bluff",
+            seat: responder,
+            challenge: decision.challenge,
+            timedOut: false,
+          });
+          if (res.ok) {
+            this.state = res.state;
+            this.emit(res.events);
+            this.scheduleAI();
+          }
+        }, decision.delayMs);
+        return;
+      }
+
+      if (pending.kind === "judith_thorn") {
+        const decision = decideJudithThorn(view);
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
+          const res = engineDispatch(this.state, {
+            type: "judith_thorn",
+            seat: responder,
+            choice: decision.choice,
+            timedOut: false,
+          });
+          if (res.ok) {
+            this.state = res.state;
+            this.emit(res.events);
+            this.scheduleAI();
+          }
+        }, decision.delayMs);
+        return;
+      }
+
       const decision = decideCaesarReaction(view);
       this.aiTimer = setTimeout(() => {
         if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
@@ -352,7 +440,6 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       connected: true,
       waitingForPlayers: false,
       humanCount: 1,
-      // Singleplayer relaxes human countdown pressure per specification
       timer: null,
     };
   }
@@ -361,9 +448,10 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     if (!this.state) return;
     const snapshot = projectStateForSeat(this.state, 0);
     const roomInfo = this.buildRoomInfo();
+    const safeEvents = sanitizeEventsForSeat(events, 0);
     for (const listener of this.listeners) {
-      if (events.length > 0) {
-        listener.onEvents(events);
+      if (safeEvents.length > 0) {
+        listener.onEvents(safeEvents);
       }
       listener.onSnapshot(snapshot, roomInfo);
     }

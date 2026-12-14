@@ -32,20 +32,24 @@ export interface Card {
 
 export type SeatIndex = 0 | 1 | 2;
 
-export type PlayableCharacterId = "lahire" | "caesar" | "c_q_argine" | "s_q_pallas";
-
 export type CharacterId =
-  | PlayableCharacterId
+  | "lahire"
+  | "caesar"
   | "s_k_david"
   | "h_k_charles"
   | "c_k_alexandre"
+  | "s_q_pallas"
   | "h_q_judith"
   | "d_q_rachel"
+  | "c_q_argine"
   | "s_j_ogier"
   | "d_j_hector"
   | "c_j_lancelot"
   | "joker_red"
   | "joker_black";
+
+/** All 14 Paris-pattern court figures and Jokers are playable! */
+export type PlayableCharacterId = CharacterId;
 
 export type ComboKind =
   | "single"
@@ -76,6 +80,7 @@ export type GamePhase =
   | "dealing"
   | "bidding"
   | "landlord_reveal"
+  | "decree_setup"
   | "trap_setup"
   | "turn_play"
   | "pending_resolve"
@@ -85,6 +90,19 @@ export type GamePhase =
 export type ReactionMode = "AUTO" | "ON" | "OFF";
 
 export type TeamSide = "landlord" | "farmers";
+
+export type CharlesDecreeId =
+  | "wild_five_bridge"
+  | "king_blocks_two"
+  | "lead_variety"
+  | "long_combo_surge";
+
+export interface CharlesDecreeInfo {
+  readonly id: CharlesDecreeId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly description: string;
+}
 
 export interface LaHireSkillState {
   readonly kind: "lahire";
@@ -132,9 +150,68 @@ export interface PallasSkillState {
   triggeredCount: number;
 }
 
-export interface ActiveTableTrapState {
-  readonly ownerSeat: SeatIndex;
-  readonly trapCardIds: readonly CardId[];
+export interface OgierSkillState {
+  readonly kind: "ogier";
+  charges: number;
+  readonly maxCharges: number;
+}
+
+export interface LancelotSkillState {
+  readonly kind: "lancelot";
+  charges: number;
+  readonly maxCharges: number;
+}
+
+export interface AlexandreSkillState {
+  readonly kind: "alexandre";
+  triggersLeft: number;
+  readonly maxTriggers: number;
+  noSingleNextLead: boolean;
+}
+
+export interface RachelSkillState {
+  readonly kind: "rachel";
+  charges: number;
+  readonly maxCharges: number;
+  /** Private 3-card preview pool while choosing; sanitized to [] for other viewers */
+  draftPool: Card[];
+  /** Picked cards that MUST all be played in this lead hand; sanitized to [] for other viewers */
+  mandatoryCardIds: CardId[];
+}
+
+export interface DavidSkillState {
+  readonly kind: "david";
+  readonly stepStraightOnly: true;
+}
+
+export interface HectorSkillState {
+  readonly kind: "hector";
+  charges: number;
+  readonly maxCharges: number;
+}
+
+export interface JokerRedSkillState {
+  readonly kind: "joker_red";
+  flipCount: number;
+}
+
+export interface JokerBlackSkillState {
+  readonly kind: "joker_black";
+  charges: number;
+  readonly maxCharges: number;
+}
+
+export interface JudithSkillState {
+  readonly kind: "judith";
+  triggersCount: number;
+}
+
+export interface CharlesSkillState {
+  readonly kind: "charles";
+  setupDone: boolean;
+  /** Private to Charles during decree_setup; sanitized to [] for other viewers */
+  offeredDecrees: CharlesDecreeId[];
+  chosenDecree: CharlesDecreeId | null;
 }
 
 export interface PassivePlaceholderSkillState {
@@ -146,7 +223,47 @@ export type CharacterSkillState =
   | CaesarSkillState
   | ArgineSkillState
   | PallasSkillState
+  | OgierSkillState
+  | LancelotSkillState
+  | AlexandreSkillState
+  | RachelSkillState
+  | DavidSkillState
+  | HectorSkillState
+  | JokerRedSkillState
+  | JokerBlackSkillState
+  | JudithSkillState
+  | CharlesSkillState
   | PassivePlaceholderSkillState;
+
+export interface ActiveTableTrapState {
+  readonly ownerSeat: SeatIndex;
+  readonly trapCardIds: readonly CardId[];
+}
+
+export interface TableRuleState {
+  revolutionActive: boolean;
+  lockedColor: "red" | "black" | null;
+  kingBlocksTwoActive: boolean;
+  lockedOutSeats: SeatIndex[];
+}
+
+export interface TableBluffState {
+  readonly ownerSeat: SeatIndex;
+  readonly realCards: Card[];
+  readonly claimedCombo: Combo;
+  readonly isTruth: boolean;
+  revealed: boolean;
+  /** Card IDs of the immediately previous table play sitting in discardPile (penalty pickup if caught lying) */
+  readonly previousTableCardIds: CardId[];
+  readonly hadPreviousTable: boolean;
+}
+
+export interface PublicTableBluffView {
+  readonly ownerSeat: SeatIndex;
+  readonly count: number;
+  readonly claimedCombo: Combo;
+  readonly revealed: boolean;
+}
 
 export interface DoubleReceiveState {
   readonly sourceSeat: SeatIndex;
@@ -156,7 +273,7 @@ export interface DoubleReceiveState {
   disruptedByCaesar: boolean;
 }
 
-export interface PendingResolveState {
+export interface CaesarPendingResolveState {
   readonly kind: "caesar_cut";
   readonly responderSeat: SeatIndex;
   readonly sourceSeat: SeatIndex;
@@ -166,6 +283,35 @@ export interface PendingResolveState {
   readonly durationMs: number;
   readonly queue: SeatIndex[];
 }
+
+export interface BluffChallengePendingResolveState {
+  readonly kind: "bluff_challenge";
+  readonly responderSeat: SeatIndex;
+  readonly sourceSeat: SeatIndex;
+  readonly windowIndexInTurn: number;
+  readonly openedAt: number;
+  readonly durationMs: number;
+  readonly queue: SeatIndex[];
+  readonly claimedCombo: Combo;
+  readonly cardCount: number;
+}
+
+export interface JudithThornPendingResolveState {
+  readonly kind: "judith_thorn";
+  readonly responderSeat: SeatIndex;
+  readonly sourceSeat: SeatIndex;
+  readonly windowIndexInTurn: number;
+  readonly openedAt: number;
+  readonly durationMs: number;
+  readonly queue: SeatIndex[];
+  readonly beaterMinCard: Card;
+  readonly judithPrevCard: Card | null;
+}
+
+export type PendingResolveState =
+  | CaesarPendingResolveState
+  | BluffChallengePendingResolveState
+  | JudithThornPendingResolveState;
 
 export interface SeatState {
   readonly seat: SeatIndex;
@@ -181,6 +327,7 @@ export interface SeatState {
   playedHandsCount: number;
   turnResponseCount: number;
   matchResponseMuted: boolean;
+  lastLeadKind: ComboKind | null;
 }
 
 export interface MatchConfig {
@@ -197,6 +344,7 @@ export interface RoundSettlement {
   readonly bid: number;
   readonly bombCount: number;
   readonly rocketCount: number;
+  readonly longComboSurgeCount: number;
   readonly spring: boolean;
   readonly antiSpring: boolean;
   readonly springFactor: 1 | 2;
@@ -215,6 +363,7 @@ export interface GameState {
   redealCount: number;
   startingBidder: SeatIndex;
   currentSeat: SeatIndex;
+  turnDirection: 1 | -1;
   landlordSeat: SeatIndex | null;
   highestBid: 0 | 1 | 2 | 3;
   highestBidder: SeatIndex | null;
@@ -230,12 +379,32 @@ export interface GameState {
   doubleReceive: DoubleReceiveState | null;
   pendingResolve: PendingResolveState | null;
   activeTableTrap: ActiveTableTrapState | null;
+  activeDecrees: CharlesDecreeId[];
+  tableRuleState: TableRuleState;
+  tableBluff: TableBluffState | null;
+  /** Transient reference to the immediately beaten play (for Judith thorn / Black Joker lie penalty) */
+  lastBeatenCards: Card[];
   generatedCardsCount: number;
   bombCount: number;
   rocketCount: number;
+  longComboSurgeCount: number;
   multiplier: number;
   settlement: RoundSettlement | null;
   rngState: number;
+}
+
+export interface BluffClaimInput {
+  readonly kind: ComboKind;
+  readonly mainRank: number;
+  readonly length: number;
+  readonly chainLength: number;
+}
+
+export interface PlayCardsOptions {
+  readonly ogierRevolution?: boolean;
+  readonly lancelotLockSuit?: boolean;
+  readonly hectorBurnCardIds?: readonly CardId[];
+  readonly bluffClaim?: BluffClaimInput;
 }
 
 export type GameEvent =
@@ -254,9 +423,11 @@ export type GameEvent =
       readonly cards: readonly Card[];
       readonly combo: Combo;
       readonly remainingCount: number;
+      readonly faceDown?: boolean;
     }
   | {
       readonly type: "RESPONSE_WINDOW_OPENED";
+      readonly kind: "caesar_cut" | "bluff_challenge" | "judith_thorn";
       readonly responderSeat: SeatIndex;
       readonly sourceSeat: SeatIndex;
       readonly maxRemovable: number;
@@ -279,7 +450,7 @@ export type GameEvent =
   | {
       readonly type: "RESPONSE_WINDOW_CLOSED";
       readonly responderSeat: SeatIndex;
-      readonly reason: "cut" | "pass" | "timeout";
+      readonly reason: "cut" | "pass" | "timeout" | "challenge" | "thorn";
     }
   | {
       readonly type: "LA_HIRE_AWAKENED";
@@ -338,6 +509,88 @@ export type GameEvent =
       readonly disarmedBySeat: SeatIndex;
     }
   | {
+      readonly type: "OGIER_REVOLUTION_TRIGGERED";
+      readonly seat: SeatIndex;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "LANCELOT_COLOR_LOCKED";
+      readonly seat: SeatIndex;
+      readonly color: "red" | "black";
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "ALEXANDRE_TRICK_CLEARED";
+      readonly seat: SeatIndex;
+      readonly reason: "sum21" | "contains8";
+      readonly triggersLeft: number;
+    }
+  | {
+      readonly type: "RACHEL_DRAWN";
+      readonly seat: SeatIndex;
+      /** Exact preview pool for Rachel; sanitized to null for other seats */
+      readonly cards: readonly Card[] | null;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "RACHEL_PICKED";
+      readonly seat: SeatIndex;
+      readonly pickedCount: number;
+      /** Exact picked cards for Rachel; sanitized to null for other seats */
+      readonly cards: readonly Card[] | null;
+    }
+  | {
+      readonly type: "HECTOR_BURNED";
+      readonly seat: SeatIndex;
+      readonly burnedCards: readonly Card[];
+      readonly originalRank: number;
+      readonly boostedRank: number;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "DIRECTION_REVERSED";
+      readonly seat: SeatIndex;
+      readonly direction: 1 | -1;
+      readonly combo: Combo;
+    }
+  | {
+      readonly type: "BLUFF_PLAYED";
+      readonly seat: SeatIndex;
+      readonly count: number;
+      readonly claimedCombo: Combo;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "BLUFF_CHALLENGE_RESULT";
+      readonly ownerSeat: SeatIndex;
+      readonly challengerSeat: SeatIndex;
+      readonly caughtLying: boolean;
+      readonly realCards: readonly Card[];
+      readonly claimedCombo: Combo;
+      readonly penaltyCardCount: number;
+      readonly revealedChallengerCard: Card | null;
+    }
+  | {
+      readonly type: "JUDITH_THORN_TRIGGERED";
+      readonly seat: SeatIndex;
+      readonly targetSeat: SeatIndex;
+      readonly choice: "take_min" | "give_prev" | "skip";
+      readonly card: Card | null;
+    }
+  | {
+      readonly type: "CHARLES_DECREE_CHOSEN";
+      readonly seat: SeatIndex;
+      readonly decreeId: CharlesDecreeId;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly type: "LONG_COMBO_SURGED";
+      readonly seat: SeatIndex;
+      readonly multiplier: number;
+      readonly surgeCount: number;
+    }
+  | {
       readonly type: "PASSED";
       readonly seat: SeatIndex;
       readonly trickCleared: boolean;
@@ -360,10 +613,25 @@ export type GameCommand =
   | { readonly type: "start_round"; readonly seed?: number; readonly startingBidder?: SeatIndex }
   | { readonly type: "place_bid"; readonly seat: SeatIndex; readonly bid: 0 | 1 | 2 | 3 }
   | { readonly type: "confirm_landlord"; readonly seat?: SeatIndex }
+  | { readonly type: "choose_decree"; readonly seat: SeatIndex; readonly decreeId: CharlesDecreeId }
   | { readonly type: "confirm_traps"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
-  | { readonly type: "play_cards"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
+  | { readonly type: "rachel_draw"; readonly seat: SeatIndex }
+  | { readonly type: "rachel_pick"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
+  | {
+      readonly type: "play_cards";
+      readonly seat: SeatIndex;
+      readonly cardIds: readonly CardId[];
+      readonly options?: PlayCardsOptions;
+    }
   | { readonly type: "pass"; readonly seat: SeatIndex }
   | { readonly type: "caesar_cut"; readonly seat: SeatIndex; readonly removeCardIds: readonly CardId[] }
+  | { readonly type: "challenge_bluff"; readonly seat: SeatIndex; readonly challenge: boolean; readonly timedOut?: boolean }
+  | {
+      readonly type: "judith_thorn";
+      readonly seat: SeatIndex;
+      readonly choice: "take_min" | "give_prev" | "skip";
+      readonly timedOut?: boolean;
+    }
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }
   | { readonly type: "set_reaction_mode"; readonly seat: SeatIndex; readonly mode: ReactionMode }
   | { readonly type: "rematch"; readonly seed?: number };
@@ -393,16 +661,39 @@ export interface PublicSeatView {
   readonly skillState: CharacterSkillState;
 }
 
-export interface PublicPendingResolveView {
-  readonly kind: "caesar_cut";
-  readonly responderSeat: SeatIndex;
-  readonly sourceSeat: SeatIndex;
-  readonly windowIndexInTurn: number;
-  readonly maxRemovable: number;
-  readonly openedAt: number;
-  readonly durationMs: number;
-  readonly canAct: boolean;
-}
+export type PublicPendingResolveView =
+  | {
+      readonly kind: "caesar_cut";
+      readonly responderSeat: SeatIndex;
+      readonly sourceSeat: SeatIndex;
+      readonly windowIndexInTurn: number;
+      readonly maxRemovable: number;
+      readonly openedAt: number;
+      readonly durationMs: number;
+      readonly canAct: boolean;
+    }
+  | {
+      readonly kind: "bluff_challenge";
+      readonly responderSeat: SeatIndex;
+      readonly sourceSeat: SeatIndex;
+      readonly windowIndexInTurn: number;
+      readonly openedAt: number;
+      readonly durationMs: number;
+      readonly canAct: boolean;
+      readonly claimedCombo: Combo;
+      readonly cardCount: number;
+    }
+  | {
+      readonly kind: "judith_thorn";
+      readonly responderSeat: SeatIndex;
+      readonly sourceSeat: SeatIndex;
+      readonly windowIndexInTurn: number;
+      readonly openedAt: number;
+      readonly durationMs: number;
+      readonly canAct: boolean;
+      readonly beaterMinCard: Card;
+      readonly judithPrevCard: Card | null;
+    };
 
 export interface PlayerViewState {
   readonly viewerSeat: SeatIndex;
@@ -410,6 +701,7 @@ export interface PlayerViewState {
   readonly roundNumber: number;
   readonly redealCount: number;
   readonly currentSeat: SeatIndex;
+  readonly turnDirection: 1 | -1;
   readonly landlordSeat: SeatIndex | null;
   readonly highestBid: 0 | 1 | 2 | 3;
   readonly highestBidder: SeatIndex | null;
@@ -417,11 +709,15 @@ export interface PlayerViewState {
   readonly myHand: readonly Card[];
   readonly myReactionMode: ReactionMode;
   readonly myMatchResponseMuted: boolean;
+  readonly myLastLeadKind: ComboKind | null;
   readonly seats: readonly [PublicSeatView, PublicSeatView, PublicSeatView];
   readonly bottomCount: number;
   readonly revealedBottomCards: readonly Card[];
   readonly tableCards: readonly Card[];
   readonly tableCombo: Combo | null;
+  readonly tableBluff: PublicTableBluffView | null;
+  readonly tableRuleState: TableRuleState;
+  readonly activeDecrees: readonly CharlesDecreeId[];
   readonly lastPlaySeat: SeatIndex | null;
   readonly passCount: number;
   readonly discardCards: readonly Card[];
@@ -429,6 +725,7 @@ export interface PlayerViewState {
   readonly pendingResolve: PublicPendingResolveView | null;
   readonly bombCount: number;
   readonly rocketCount: number;
+  readonly longComboSurgeCount: number;
   readonly multiplier: number;
   readonly baseScore: number;
   readonly maxMultiplier: number | null;

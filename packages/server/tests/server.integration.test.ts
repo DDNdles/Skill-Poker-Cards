@@ -2,7 +2,11 @@ import { Client as ColyseusClient, type Room as ClientRoom } from "colyseus.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   decideBid,
+  decideBluffChallenge,
   decideCaesarReaction,
+  decideCharlesDecree,
+  decideJudithThorn,
+  decidePallasTraps,
   decideTurnAction,
   type PlayerViewState,
 } from "@skill-poker/game-core";
@@ -258,17 +262,31 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
         reconnectedRoom.send("place_bid", { bid: decideBid(snap) });
       } else if (snap.phase === "landlord_reveal") {
         reconnectedRoom.send("confirm_landlord", {});
+      } else if (snap.phase === "decree_setup" && snap.currentSeat === 0) {
+        reconnectedRoom.send("choose_decree", { decreeId: decideCharlesDecree(snap) });
+      } else if (snap.phase === "trap_setup" && snap.currentSeat === 0) {
+        reconnectedRoom.send("confirm_traps", { cardIds: decidePallasTraps(snap) });
       } else if (snap.phase === "pending_resolve" && snap.pendingResolve?.canAct) {
-        const decision = decideCaesarReaction(snap);
-        if (decision.action === "cut") {
-          reconnectedRoom.send("caesar_cut", { removeCardIds: decision.removeCardIds });
+        if (snap.pendingResolve.kind === "bluff_challenge") {
+          reconnectedRoom.send("challenge_bluff", { challenge: decideBluffChallenge(snap).challenge });
+        } else if (snap.pendingResolve.kind === "judith_thorn") {
+          reconnectedRoom.send("judith_thorn", { choice: decideJudithThorn(snap).choice });
         } else {
-          reconnectedRoom.send("reaction_pass", {});
+          const decision = decideCaesarReaction(snap);
+          if (decision.action === "cut") {
+            reconnectedRoom.send("caesar_cut", { removeCardIds: decision.removeCardIds });
+          } else {
+            reconnectedRoom.send("reaction_pass", {});
+          }
         }
       } else if (snap.phase === "turn_play" && snap.currentSeat === 0) {
         const action = decideTurnAction(snap);
-        if (action.type === "play_cards") {
-          reconnectedRoom.send("play_cards", { cardIds: action.cardIds });
+        if (action.type === "rachel_draw") {
+          reconnectedRoom.send("rachel_draw", {});
+        } else if (action.type === "rachel_pick") {
+          reconnectedRoom.send("rachel_pick", { cardIds: action.cardIds });
+        } else if (action.type === "play_cards") {
+          reconnectedRoom.send("play_cards", { cardIds: action.cardIds, options: action.options });
         } else {
           reconnectedRoom.send("pass", {});
         }
@@ -280,4 +298,89 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     expect(handle.latest?.snapshot.phase).toBe("round_end");
     expect(handle.latest?.snapshot.settlement).not.toBeNull();
   }, 25_000);
+
+  it("executes Charles decree_setup and Rachel lead collage draw/pick over live WebSocket", async () => {
+    runningServer = await createSkillPokerServer({
+      port: 0,
+      roomConfig: {
+        aiThinkDelayMs: 20,
+        landlordRevealMs: 80,
+        decreeSetupTimeoutMs: 5_000,
+        trapSetupTimeoutMs: 5_000,
+        turnTimeoutMs: 5_000,
+        bidTimeoutMs: 5_000,
+      },
+    });
+
+    const client = new ColyseusClient(runningServer.baseWsUrl);
+    const charlesRoom = await client.create("skill_poker", {
+      mode: "create",
+      playerName: "房主查理",
+      characterId: "h_k_charles",
+      seed: 12345,
+    });
+    openRooms.push(charlesRoom);
+    const charles = new TestClientHandle(charlesRoom);
+    const init = await charles.waitFor((p) => p.roomInfo.roomCode.length === 6);
+
+    const lookupRes = await fetch(`${runningServer.baseHttpUrl}/rooms/code/${init.roomInfo.roomCode}`);
+    const lookupBody = (await lookupRes.json()) as { roomId: string };
+    const rachelRoom = await client.joinById(lookupBody.roomId, {
+      playerName: "访客拉结",
+      characterId: "d_q_rachel",
+    });
+    openRooms.push(rachelRoom);
+    const rachel = new TestClientHandle(rachelRoom);
+    await rachel.waitFor((p) => p.roomInfo.mySeat === 1);
+
+    charlesRoom.send("fill_ai_and_start", {});
+    await charles.waitFor((p) => p.snapshot.phase === "bidding");
+    // Seat 0 passes, Seat 1 (Rachel) bids 3 -> becomes landlord -> enters decree_setup for Charles!
+    charlesRoom.send("place_bid", { bid: 0 });
+    await rachel.waitFor((p) => p.snapshot.phase === "bidding" && p.snapshot.currentSeat === 1);
+    rachelRoom.send("place_bid", { bid: 3 });
+
+    const decreeSnap = await charles.waitFor((p) => p.snapshot.phase === "decree_setup");
+    expect(decreeSnap.snapshot.currentSeat).toBe(0);
+    const mySkill = decreeSnap.snapshot.seats[0].skillState;
+    expect(mySkill.kind).toBe("charles");
+    if (mySkill.kind !== "charles") throw new Error("expected charles");
+    expect(mySkill.offeredDecrees).toHaveLength(3);
+
+    // Anti-cheat: Rachel cannot see Charles's offeredDecrees before he picks
+    const rachelDecreeView = await rachel.waitFor((p) => p.snapshot.phase === "decree_setup");
+    expect(
+      rachelDecreeView.snapshot.seats[0].skillState.kind === "charles" &&
+        rachelDecreeView.snapshot.seats[0].skillState.offeredDecrees,
+    ).toEqual([]);
+
+    const chosenDecree = mySkill.offeredDecrees[0]!;
+    charlesRoom.send("choose_decree", { decreeId: chosenDecree });
+
+    // Now Rachel (landlord, seat 1) gets turn_play lead!
+    const rachelLead = await rachel.waitFor(
+      (p) => p.snapshot.phase === "turn_play" && p.snapshot.currentSeat === 1,
+    );
+    expect(rachelLead.snapshot.activeDecrees).toContain(chosenDecree);
+
+    // Rachel executes rachel_draw over WebSocket
+    rachelRoom.send("rachel_draw", {});
+    const drawn = await rachel.waitFor((p) => {
+      const sk = p.snapshot.seats[1].skillState;
+      return sk.kind === "rachel" && sk.draftPool.length === 3;
+    });
+    const rSkill = drawn.snapshot.seats[1].skillState;
+    if (rSkill.kind !== "rachel") throw new Error("expected rachel");
+
+    // Pick 1 card & play it immediately
+    const pickedId = rSkill.draftPool[0]!.id;
+    rachelRoom.send("rachel_pick", { cardIds: [pickedId] });
+    await rachel.waitFor((p) => {
+      const sk = p.snapshot.seats[1].skillState;
+      return sk.kind === "rachel" && sk.mandatoryCardIds.includes(pickedId);
+    });
+    rachelRoom.send("play_cards", { cardIds: [pickedId] });
+    const afterPlay = await rachel.waitFor((p) => p.snapshot.tableCards.some((c) => c.id === pickedId));
+    expect(afterPlay.snapshot.tableCards[0]?.id).toBe(pickedId);
+  }, 20_000);
 });

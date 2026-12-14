@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  PLAYABLE_CHARACTER_IDS,
   createGameState,
   decideBid,
+  decideBluffChallenge,
   decideCaesarReaction,
+  decideCharlesDecree,
+  decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
   dispatch,
@@ -29,7 +33,6 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     const view0 = projectStateForSeat(state, 0);
     const serialized = JSON.stringify(view0);
 
-    // Must never contain any card ID from seat 1, seat 2, or hidden bottomCards
     for (const hiddenCard of [
       ...state.seats[1].hand,
       ...state.seats[2].hand,
@@ -38,11 +41,9 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
       expect(serialized).not.toContain(`"${hiddenCard.id}"`);
     }
 
-    // Must not reveal bottom cards during bidding
     expect(view0.revealedBottomCards).toEqual([]);
     expect(view0.bottomCount).toBe(3);
 
-    // Must never expose opponent reactionMode (seat 0 is AUTO, seat 1 is OFF, seat 2 is ON)
     expect(view0.myReactionMode).toBe("AUTO");
     expect(serialized).not.toContain('"OFF"');
     expect(serialized).not.toContain('"ON"');
@@ -51,7 +52,6 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
       expect("hand" in seatView).toBe(false);
     }
 
-    // After landlord decided, revealedBottomCards becomes visible
     state = dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).state;
     const revealedView = projectStateForSeat(state, 1);
     expect(revealedView.revealedBottomCards).toHaveLength(3);
@@ -76,14 +76,12 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     expect(trapRes.ok).toBe(true);
     state = trapRes.state;
 
-    // Pallas herself sees her trap IDs
     const pallasView = projectStateForSeat(state, 0);
     expect(pallasView.seats[0].skillState.kind).toBe("pallas");
     if (pallasView.seats[0].skillState.kind === "pallas") {
       expect(pallasView.seats[0].skillState.trappedCardIds).toEqual(trapIds);
     }
 
-    // Opponents MUST NOT see Pallas's trap IDs
     const opponentView = projectStateForSeat(state, 1);
     expect(opponentView.seats[0].skillState.kind).toBe("pallas");
     if (opponentView.seats[0].skillState.kind === "pallas") {
@@ -93,7 +91,6 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     expect(serializedOpponent).not.toContain(`"${trapIds[0]}"`);
     expect(serializedOpponent).not.toContain(`"${trapIds[1]}"`);
 
-    // Sanitized events hide Argine's generated card details from other seats
     const fakeGenEvent = [
       {
         type: "ARGINE_LETTER_ADDED" as const,
@@ -115,27 +112,25 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
   });
 });
 
-describe("50-match randomized AI-vs-AI stress test", () => {
-  it("completes 50 full games with zero deadlocks, zero errors, strict card conservation, and <100ms AI decisions", () => {
-    const roster: [CharacterId, CharacterId, CharacterId][] = [
-      ["lahire", "caesar", "c_q_argine"],
-      ["c_q_argine", "s_q_pallas", "caesar"],
-      ["s_q_pallas", "lahire", "caesar"],
-      ["s_q_pallas", "c_q_argine", "lahire"],
-      ["caesar", "c_q_argine", "s_q_pallas"],
-    ];
+describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
+  it("completes 100 full games covering all 14 Paris heroes with zero deadlocks, zero errors, strict card conservation, and <100ms AI decisions", () => {
+    expect(PLAYABLE_CHARACTER_IDS).toHaveLength(14);
 
     let totalSteps = 0;
     let maxDecisionMs = 0;
-    let caesarCutsTriggered = 0;
-    let laHireAwakenings = 0;
-    let argineAwakenings = 0;
-    let argineLettersAdded = 0;
-    let pallasTrapsTriggered = 0;
+    const eventCounts = new Map<string, number>();
 
-    for (let matchIdx = 0; matchIdx < 50; matchIdx += 1) {
-      const lineup = roster[matchIdx % roster.length]!;
-      const seed = 10_000 + matchIdx * 97;
+    const bump = (type: string): void => {
+      eventCounts.set(type, (eventCounts.get(type) ?? 0) + 1);
+    };
+
+    for (let matchIdx = 0; matchIdx < 100; matchIdx += 1) {
+      const lineup: [CharacterId, CharacterId, CharacterId] = [
+        PLAYABLE_CHARACTER_IDS[(matchIdx * 3) % 14]!,
+        PLAYABLE_CHARACTER_IDS[(matchIdx * 3 + 1) % 14]!,
+        PLAYABLE_CHARACTER_IDS[(matchIdx * 3 + 2) % 14]!,
+      ];
+      const seed = 20_000 + matchIdx * 131;
       let state = createGameState({
         seed,
         startingBidder: (matchIdx % 3) as SeatIndex,
@@ -155,7 +150,7 @@ describe("50-match randomized AI-vs-AI stress test", () => {
       while (state.phase !== "round_end") {
         steps += 1;
         totalSteps += 1;
-        expect(steps).toBeLessThan(600);
+        expect(steps).toBeLessThan(800);
 
         if (state.phase === "bidding") {
           const seat = state.currentSeat;
@@ -170,6 +165,16 @@ describe("50-match randomized AI-vs-AI stress test", () => {
           res = dispatch(state, { type: "confirm_landlord" });
           expect(res.ok, res.error?.message).toBe(true);
           state = res.state;
+        } else if (state.phase === "decree_setup") {
+          const seat = state.currentSeat;
+          const view = projectStateForSeat(state, seat);
+          const t0 = performance.now();
+          const decreeId = decideCharlesDecree(view);
+          maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
+          res = dispatch(state, { type: "choose_decree", seat, decreeId });
+          expect(res.ok, res.error?.message).toBe(true);
+          for (const ev of res.events) bump(ev.type);
+          state = res.state;
         } else if (state.phase === "trap_setup") {
           const seat = state.currentSeat;
           const view = projectStateForSeat(state, seat);
@@ -178,28 +183,47 @@ describe("50-match randomized AI-vs-AI stress test", () => {
           maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
           res = dispatch(state, { type: "confirm_traps", seat, cardIds: trapIds });
           expect(res.ok, res.error?.message).toBe(true);
+          for (const ev of res.events) bump(ev.type);
           state = res.state;
         } else if (state.phase === "pending_resolve" && state.pendingResolve) {
-          const responder = state.pendingResolve.responderSeat;
+          const pending = state.pendingResolve;
+          const responder = pending.responderSeat;
           const view = projectStateForSeat(state, responder);
           const t0 = performance.now();
-          const reaction = decideCaesarReaction(view);
-          maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
-          if (reaction.action === "cut") {
+          if (pending.kind === "bluff_challenge") {
+            const decision = decideBluffChallenge(view);
+            maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
             res = dispatch(state, {
-              type: "caesar_cut",
+              type: "challenge_bluff",
               seat: responder,
-              removeCardIds: reaction.removeCardIds,
+              challenge: decision.challenge,
             });
-            if (res.ok) caesarCutsTriggered += 1;
+          } else if (pending.kind === "judith_thorn") {
+            const decision = decideJudithThorn(view);
+            maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
+            res = dispatch(state, {
+              type: "judith_thorn",
+              seat: responder,
+              choice: decision.choice,
+            });
           } else {
-            res = dispatch(state, {
-              type: "reaction_pass",
-              seat: responder,
-              hesitated: reaction.hesitated,
-            });
+            const reaction = decideCaesarReaction(view);
+            maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
+            res =
+              reaction.action === "cut"
+                ? dispatch(state, {
+                    type: "caesar_cut",
+                    seat: responder,
+                    removeCardIds: reaction.removeCardIds,
+                  })
+                : dispatch(state, {
+                    type: "reaction_pass",
+                    seat: responder,
+                    hesitated: reaction.hesitated,
+                  });
           }
-          expect(res.ok, res.error?.message).toBe(true);
+          expect(res.ok, `Match ${matchIdx} pending(${pending.kind}): ${res.error?.message}`).toBe(true);
+          for (const ev of res.events) bump(ev.type);
           state = res.state;
         } else if (state.phase === "turn_play") {
           const seat = state.currentSeat;
@@ -207,17 +231,25 @@ describe("50-match randomized AI-vs-AI stress test", () => {
           const t0 = performance.now();
           const action = decideTurnAction(view);
           maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
-          res =
-            action.type === "play_cards"
-              ? dispatch(state, { type: "play_cards", seat, cardIds: action.cardIds })
-              : dispatch(state, { type: "pass", seat });
-          expect(res.ok, `Match ${matchIdx} step ${steps}: ${res.error?.message}`).toBe(true);
-          for (const ev of res.events) {
-            if (ev.type === "LA_HIRE_AWAKENED") laHireAwakenings += 1;
-            if (ev.type === "ARGINE_AWAKENED") argineAwakenings += 1;
-            if (ev.type === "ARGINE_LETTER_ADDED") argineLettersAdded += 1;
-            if (ev.type === "PALLAS_TRAP_TRIGGERED") pallasTrapsTriggered += 1;
+          if (action.type === "rachel_draw") {
+            res = dispatch(state, { type: "rachel_draw", seat });
+          } else if (action.type === "rachel_pick") {
+            res = dispatch(state, { type: "rachel_pick", seat, cardIds: action.cardIds });
+          } else if (action.type === "play_cards") {
+            res = dispatch(state, {
+              type: "play_cards",
+              seat,
+              cardIds: action.cardIds,
+              options: action.options,
+            });
+          } else {
+            res = dispatch(state, { type: "pass", seat });
           }
+          expect(
+            res.ok,
+            `Match ${matchIdx} (${lineup.join(",")}) step ${steps}: ${res.error?.message}`,
+          ).toBe(true);
+          for (const ev of res.events) bump(ev.type);
           state = res.state;
         } else {
           throw new Error(`Unexpected phase: ${state.phase}`);
@@ -228,17 +260,22 @@ describe("50-match randomized AI-vs-AI stress test", () => {
       }
 
       expect(state.settlement).not.toBeNull();
-      // Scores must remain strictly zero-sum (sum of 3 seats === 3000)
       const totalScore = state.seats[0].score + state.seats[1].score + state.seats[2].score;
       expect(totalScore).toBe(3000);
     }
 
-    expect(totalSteps).toBeGreaterThan(200);
+    expect(totalSteps).toBeGreaterThan(500);
     expect(maxDecisionMs).toBeLessThan(100);
-    expect(laHireAwakenings).toBeGreaterThan(0);
-    expect(caesarCutsTriggered).toBeGreaterThan(0);
-    expect(argineAwakenings).toBeGreaterThan(0);
-    expect(argineLettersAdded).toBeGreaterThan(0);
-    expect(pallasTrapsTriggered).toBeGreaterThan(0);
+    // Verify major new & existing skill mechanics all fired organically across the 100 matches
+    expect(eventCounts.get("LA_HIRE_AWAKENED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("CAESAR_CUT") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("ARGINE_AWAKENED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("PALLAS_TRAP_TRIGGERED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("CHARLES_DECREE_CHOSEN") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("ALEXANDRE_TRICK_CLEARED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("RACHEL_PICKED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("LANCELOT_COLOR_LOCKED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("DIRECTION_REVERSED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("JUDITH_THORN_TRIGGERED") ?? 0).toBeGreaterThan(0);
   });
 });

@@ -4,8 +4,6 @@ import type { CharacterId, PlayableCharacterId, ReactionMode, SeatIndex } from "
 
 export const SeatIndexSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 
-export const PlayableCharacterIdSchema = z.enum(["lahire", "caesar", "c_q_argine", "s_q_pallas"]);
-
 export const CharacterIdSchema = z.enum([
   "lahire",
   "caesar",
@@ -23,13 +21,57 @@ export const CharacterIdSchema = z.enum([
   "joker_black",
 ]);
 
+export const PlayableCharacterIdSchema = CharacterIdSchema;
+
 export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
 
 export const BidValueSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
+export const CharlesDecreeIdSchema = z.enum([
+  "wild_five_bridge",
+  "king_blocks_two",
+  "lead_variety",
+  "long_combo_surge",
+]);
+
+export const ComboKindSchema = z.enum([
+  "single",
+  "pair",
+  "triple",
+  "triple_one",
+  "triple_pair",
+  "straight",
+  "double_straight",
+  "airplane",
+  "airplane_single",
+  "airplane_pair",
+  "four_two_singles",
+  "four_two_pairs",
+  "bomb",
+  "rocket",
+]);
+
 export const CardIdSchema = z.string().refine((value) => isValidCardId(value), {
   message: "Invalid card ID",
 });
+
+export const BluffClaimSchema = z.object({
+  kind: ComboKindSchema,
+  mainRank: z.number().int().min(3).max(17),
+  length: z.number().int().min(1).max(5),
+  chainLength: z.number().int().min(1).max(5),
+});
+
+export const PlayCardsOptionsSchema = z
+  .object({
+    ogierRevolution: z.boolean().optional(),
+    lancelotLockSuit: z.boolean().optional(),
+    hectorBurnCardIds: z.array(CardIdSchema).min(1).max(2).optional(),
+    bluffClaim: BluffClaimSchema.optional(),
+  })
+  .optional();
+
+export const JudithThornChoiceSchema = z.enum(["take_min", "give_prev", "skip"]);
 
 export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
@@ -52,14 +94,29 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     seat: SeatIndexSchema.optional(),
   }),
   z.object({
+    type: z.literal("choose_decree"),
+    seat: SeatIndexSchema,
+    decreeId: CharlesDecreeIdSchema,
+  }),
+  z.object({
     type: z.literal("confirm_traps"),
     seat: SeatIndexSchema,
     cardIds: z.array(CardIdSchema).max(2),
   }),
   z.object({
+    type: z.literal("rachel_draw"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
+    type: z.literal("rachel_pick"),
+    seat: SeatIndexSchema,
+    cardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
+  z.object({
     type: z.literal("play_cards"),
     seat: SeatIndexSchema,
-    cardIds: z.array(CardIdSchema).min(1).max(26),
+    cardIds: z.array(CardIdSchema).min(1).max(28),
+    options: PlayCardsOptionsSchema,
   }),
   z.object({
     type: z.literal("pass"),
@@ -69,6 +126,18 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("caesar_cut"),
     seat: SeatIndexSchema,
     removeCardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
+  z.object({
+    type: z.literal("challenge_bluff"),
+    seat: SeatIndexSchema,
+    challenge: z.boolean(),
+    timedOut: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("judith_thorn"),
+    seat: SeatIndexSchema,
+    choice: JudithThornChoiceSchema,
+    timedOut: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("reaction_pass"),
@@ -103,15 +172,29 @@ export const ClientMessageSchemas = {
     bid: BidValueSchema,
   }),
   confirm_landlord: z.object({}).optional().default({}),
+  choose_decree: z.object({
+    decreeId: CharlesDecreeIdSchema,
+  }),
   confirm_traps: z.object({
     cardIds: z.array(CardIdSchema).max(2),
   }),
+  rachel_draw: z.object({}).optional().default({}),
+  rachel_pick: z.object({
+    cardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
   play_cards: z.object({
-    cardIds: z.array(CardIdSchema).min(1).max(26),
+    cardIds: z.array(CardIdSchema).min(1).max(28),
+    options: PlayCardsOptionsSchema,
   }),
   pass: z.object({}).optional().default({}),
   caesar_cut: z.object({
     removeCardIds: z.array(CardIdSchema).min(1).max(3),
+  }),
+  challenge_bluff: z.object({
+    challenge: z.boolean(),
+  }),
+  judith_thorn: z.object({
+    choice: JudithThornChoiceSchema,
   }),
   reaction_pass: z.object({}).optional().default({}),
   set_reaction_mode: z.object({
@@ -130,10 +213,19 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fill_ai_and_start") }),
   z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
   z.object({ type: z.literal("confirm_landlord") }),
+  z.object({ type: z.literal("choose_decree"), decreeId: CharlesDecreeIdSchema }),
   z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
-  z.object({ type: z.literal("play_cards"), cardIds: z.array(CardIdSchema).min(1).max(26) }),
+  z.object({ type: z.literal("rachel_draw") }),
+  z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).min(1).max(3) }),
+  z.object({
+    type: z.literal("play_cards"),
+    cardIds: z.array(CardIdSchema).min(1).max(28),
+    options: PlayCardsOptionsSchema,
+  }),
   z.object({ type: z.literal("pass") }),
   z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
+  z.object({ type: z.literal("challenge_bluff"), challenge: z.boolean() }),
+  z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema }),
   z.object({ type: z.literal("reaction_pass") }),
   z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
   z.object({ type: z.literal("rematch") }),

@@ -1,11 +1,29 @@
 import { findLegalCaesarCuts } from "../caesar.js";
-import { nextSeat, sortCardsAsc } from "../cards.js";
-import { analyzeCombo, canBeat, generateLegalMoves, hasAnyBeatingMove } from "../combos.js";
-import { matchesArgineMission } from "../skills.js";
-import type { Card, CardId, Combo, PlayerViewState, SeatIndex } from "../types.js";
+import { sortCardsAsc, stepSeat } from "../cards.js";
+import {
+  analyzeCombo,
+  canBeat,
+  findMovesContainingAllCards,
+  generateLegalMoves,
+  hasAnyBeatingMove,
+  type ComboRuleContext,
+} from "../combos.js";
+import { buildComboRuleContextFromView } from "../engine.js";
+import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
+import type {
+  Card,
+  CardId,
+  CharlesDecreeId,
+  Combo,
+  PlayCardsOptions,
+  PlayerViewState,
+  SeatIndex,
+} from "../types.js";
 
 export type TurnDecision =
-  | { readonly type: "play_cards"; readonly cardIds: readonly CardId[] }
+  | { readonly type: "play_cards"; readonly cardIds: readonly CardId[]; readonly options?: PlayCardsOptions }
+  | { readonly type: "rachel_draw" }
+  | { readonly type: "rachel_pick"; readonly cardIds: readonly CardId[] }
   | { readonly type: "pass" };
 
 export type CaesarReactionDecision =
@@ -19,6 +37,16 @@ export type CaesarReactionDecision =
       readonly hesitated: boolean;
       readonly delayMs: number;
     };
+
+export interface BluffChallengeDecision {
+  readonly challenge: boolean;
+  readonly delayMs: number;
+}
+
+export interface JudithThornDecision {
+  readonly choice: "take_min" | "give_prev" | "skip";
+  readonly delayMs: number;
+}
 
 export interface AIDecisionOptions {
   /** Conservative mode used for disconnected player auto-play (preserves rare skills & bombs). */
@@ -40,14 +68,12 @@ function estimateHandTurns(cards: readonly Card[]): number {
   }
 
   let turns = 0;
-  // Count rocket
   if ((counts.get(16) ?? 0) > 0 && (counts.get(17) ?? 0) > 0) {
     counts.delete(16);
     counts.delete(17);
     turns += 1;
   }
 
-  // Count bombs (support 5+ of a rank from Argine duplication cleanly)
   for (const [r, c] of [...counts.entries()]) {
     if (c >= 4) {
       const rem = c - 4;
@@ -57,7 +83,6 @@ function estimateHandTurns(cards: readonly Card[]): number {
     }
   }
 
-  // Greedily extract 5+ straights from single ranks
   let foundStraight = true;
   while (foundStraight) {
     foundStraight = false;
@@ -83,7 +108,6 @@ function estimateHandTurns(cards: readonly Card[]): number {
     }
   }
 
-  // Count triples, pairs, singles; triples can absorb 1 single or 1 pair
   let triples = 0;
   let pairs = 0;
   let singles = 0;
@@ -98,9 +122,6 @@ function estimateHandTurns(cards: readonly Card[]): number {
   return turns;
 }
 
-/**
- * Non-cheating bid evaluator based solely on viewer's own 17 cards.
- */
 export function decideBid(view: PlayerViewState): 0 | 1 | 2 | 3 {
   const hand = view.myHand;
   const counts = new Map<number, number>();
@@ -111,9 +132,9 @@ export function decideBid(view: PlayerViewState): 0 | 1 | 2 | 3 {
   let score = 0;
   if (counts.has(17)) score += 4;
   if (counts.has(16)) score += 3;
-  score += (counts.get(15) ?? 0) * 2.1; // 2s
-  score += (counts.get(14) ?? 0) * 0.9; // Aces
-  score += (counts.get(13) ?? 0) * 0.35; // Kings
+  score += (counts.get(15) ?? 0) * 2.1;
+  score += (counts.get(14) ?? 0) * 0.9;
+  score += (counts.get(13) ?? 0) * 0.35;
 
   for (const [rank, c] of counts) {
     if (c === 4) score += 3.6;
@@ -161,7 +182,6 @@ function scoreMove(
   const moveIds = new Set<string>(move.map((c) => c.id));
   const remaining = hand.filter((c) => !moveIds.has(c.id));
 
-  // Immediate win is always top priority
   if (remaining.length === 0) return 100_000;
 
   const opponentDanger = getOpponentMinHandCount(view) <= 2;
@@ -171,7 +191,6 @@ function scoreMove(
 
   let value = turnGain * 24 + move.length * 4.5 - combo.mainRank * 1.65;
 
-  // Prefer shedding multi-card combos when leading
   if (isLead) {
     if (combo.kind === "straight" || combo.kind === "double_straight" || combo.kind.startsWith("airplane")) {
       value += 14 + move.length * 1.4;
@@ -180,21 +199,17 @@ function scoreMove(
     } else if (combo.kind === "pair" && combo.mainRank <= 12) {
       value += 4;
     }
-    // Avoid breaking high pairs or bombs on lead
     if (combo.kind === "single" && combo.mainRank >= 15 && remaining.length > 2) {
       value -= 12;
     }
-    // Feed teammate if teammate has 1 card left
     const teammate = getTeammateSeat(view);
     if (teammate !== null && view.seats[teammate].handCount === 1 && combo.kind === "single" && combo.mainRank <= 10) {
       value += 35;
     }
-    // Block opponent with 1 card left by avoiding low singles
     if (opponentDanger && combo.kind === "single" && combo.mainRank <= 11) {
       value -= 30;
     }
   } else {
-    // Following: prefer cheapest beat that does not shred hand structure
     if (combo.bombTier >= 1) {
       const targetIsBomb = (view.tableCombo?.bombTier ?? 0) >= 1;
       if (conservative && !opponentDanger && remaining.length > 3) {
@@ -213,16 +228,13 @@ function scoreMove(
     }
   }
 
-  // La Hire bonus: prefer pushing across awakening threshold when close
   const mySeat = view.seats[view.viewerSeat];
+
   if (mySeat.skillState.kind === "lahire" && !mySeat.skillState.awakened) {
     const gap = mySeat.skillState.threshold - mySeat.skillState.progress;
-    if (move.length >= gap) {
-      value += 12;
-    }
+    if (move.length >= gap) value += 12;
   }
 
-  // Argine bonus: prioritize completing the per-round awakening mission
   if (
     mySeat.skillState.kind === "argine" &&
     !mySeat.skillState.awakened &&
@@ -232,7 +244,6 @@ function scoreMove(
     value += 26;
   }
 
-  // Pallas bonus: deploy trapped cards mid-round when opponents are likely to beat them
   if (
     mySeat.skillState.kind === "pallas" &&
     mySeat.skillState.trappedCardIds.length > 0 &&
@@ -241,12 +252,18 @@ function scoreMove(
     combo.mainRank <= 13
   ) {
     const trapSet = new Set(mySeat.skillState.trappedCardIds);
-    if (move.some((c) => trapSet.has(c.id))) {
-      value += 10;
-    }
+    if (move.some((c) => trapSet.has(c.id))) value += 10;
   }
 
-  // Slight penalty for breaking a bomb in hand to play a single/pair
+  // Alexandre bonus: strongly favor combos that trigger 【圣数斩墩】 (sum=21 or non-single containing 8)
+  if (
+    mySeat.skillState.kind === "alexandre" &&
+    mySeat.skillState.triggersLeft > 0 &&
+    checkAlexandreSacredCut(move) !== null
+  ) {
+    value += 30;
+  }
+
   const handRankCounts = new Map<number, number>();
   for (const c of hand) handRankCounts.set(c.rankValue, (handRankCounts.get(c.rankValue) ?? 0) + 1);
   if (combo.bombTier === 0) {
@@ -262,15 +279,81 @@ function scoreMove(
 }
 
 /**
- * Non-cheating heuristic turn AI. Uses strictly `PlayerViewState`.
- * Fast (< 5ms typical, guaranteed < 100ms).
+ * Picks the best 1..3 cards from Rachel's 3-card draftPool that form a legal lead combo with hand.
  */
+export function decideRachelPick(view: PlayerViewState): CardId[] {
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind !== "rachel" || mySeat.skillState.draftPool.length === 0) return [];
+  const pool = mySeat.skillState.draftPool;
+  const ctx = buildComboRuleContextFromView(view);
+
+  // Try subsets of size 3, 2, 1 and pick the one yielding highest combo length / rank synergy
+  const subsets: Card[][] = [];
+  for (let mask = 1; mask < 1 << pool.length; mask += 1) {
+    const sub: Card[] = [];
+    for (let i = 0; i < pool.length; i += 1) {
+      if ((mask & (1 << i)) !== 0) sub.push(pool[i]!);
+    }
+    subsets.push(sub);
+  }
+
+  let bestPick: CardId[] = [pool[0]!.id];
+  let bestScore = -Infinity;
+
+  for (const sub of subsets) {
+    const ids = sub.map((c) => c.id);
+    const combined = [...view.myHand, ...sub];
+    const moves = findMovesContainingAllCards(combined, ids, ctx, 6);
+    if (moves.length === 0) continue;
+    for (const move of moves) {
+      const combo = analyzeCombo(move, ctx);
+      if (!combo) continue;
+      // Prefer shedding more real hand cards along with the picked collage cards!
+      const realCardsShed = move.length - sub.length;
+      const sc = realCardsShed * 18 + move.length * 4 + combo.bombTier * 35 + sub.length * 2;
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestPick = ids;
+      }
+    }
+  }
+
+  return bestPick;
+}
+
 export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOptions): TurnDecision {
   const conservative = options?.conservative ?? false;
+  const rng = options?.rng ?? Math.random;
   const hand = view.myHand;
   if (hand.length === 0) return { type: "pass" };
 
+  const mySeat = view.seats[view.viewerSeat];
   const isLead = view.tableCombo === null;
+  const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(view);
+
+  // Rachel pending draft pick MUST be resolved immediately
+  if (mySeat.skillState.kind === "rachel" && mySeat.skillState.draftPool.length > 0) {
+    return { type: "rachel_pick", cardIds: decideRachelPick(view) };
+  }
+
+  // Rachel proactive lead draw when leading with >= 4 cards and charges remaining
+  if (
+    !conservative &&
+    isLead &&
+    mySeat.skillState.kind === "rachel" &&
+    mySeat.skillState.charges > 0 &&
+    mySeat.skillState.mandatoryCardIds.length === 0 &&
+    hand.length >= 4 &&
+    rng() < 0.45
+  ) {
+    return { type: "rachel_draw" };
+  }
+
+  // Locked out by failed Black Joker bluff challenge -> must pass
+  if (!isLead && view.tableRuleState.lockedOutSeats.includes(view.viewerSeat)) {
+    return { type: "pass" };
+  }
+
   const isDoubleReceiveFirst =
     view.doubleReceive !== null &&
     view.doubleReceive.targetSeat === view.viewerSeat &&
@@ -280,7 +363,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     view.doubleReceive.targetSeat === view.viewerSeat &&
     view.doubleReceive.completed === 1;
 
-  // Teammate cooperation: don't aggressively beat teammate's strong play unless we can win immediately
+  // Teammate cooperation
   if (
     !isLead &&
     !isDoubleReceiveSecond &&
@@ -289,9 +372,8 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
   ) {
     const teammate = view.seats[view.lastPlaySeat];
     const tableCombo = view.tableCombo;
-    // Check if we can empty our hand in 1 shot
-    const wholeCombo = analyzeCombo(hand);
-    if (wholeCombo && canBeat(wholeCombo, tableCombo)) {
+    const wholeCombo = analyzeCombo(hand, ruleCtx);
+    if (wholeCombo && canBeat(wholeCombo, tableCombo, ruleCtx)) {
       return { type: "play_cards", cardIds: hand.map((c) => c.id) };
     }
     if (
@@ -305,31 +387,140 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  const candidates = generateLegalMoves(hand, view.tableCombo, { maxMoves: 96 });
-  if (candidates.length === 0) {
-    return isLead
-      ? { type: "play_cards", cardIds: [sortCardsAsc(hand)[0]!.id] }
-      : { type: "pass" };
+  const candidates = generateLegalMoves(hand, view.tableCombo, { maxMoves: 96, ruleCtx });
+
+  // Ogier active 【逆转革命】: if following a high play (mainRank >= 13) and cannot cheaply beat normally, try activating revolution!
+  if (
+    !conservative &&
+    !isLead &&
+    !view.tableRuleState.revolutionActive &&
+    mySeat.skillState.kind === "ogier" &&
+    mySeat.skillState.charges > 0 &&
+    view.tableCombo &&
+    view.tableCombo.bombTier === 0 &&
+    view.tableCombo.mainRank >= 13 &&
+    candidates.length === 0
+  ) {
+    const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: true };
+    const revMoves = generateLegalMoves(hand, view.tableCombo, { maxMoves: 24, ruleCtx: revCtx });
+    const nonBombRev = revMoves.find((m) => (analyzeCombo(m, revCtx)?.bombTier ?? 1) === 0);
+    if (nonBombRev) {
+      return {
+        type: "play_cards",
+        cardIds: nonBombRev.map((c) => c.id),
+        options: { ogierRevolution: true },
+      };
+    }
   }
 
-  // Handle La Hire double-receive 1st hand: filter to moves that either empty hand, are bombs, or have a valid 2nd hand
+  // Hector active 【焚稿升阶】: if following and unable to beat normally, try burning 1 low single (+2 rank) to beat!
+  if (
+    !conservative &&
+    !isLead &&
+    !isDoubleReceiveFirst &&
+    mySeat.skillState.kind === "hector" &&
+    mySeat.skillState.charges > 0 &&
+    view.tableCombo &&
+    view.tableCombo.bombTier === 0 &&
+    view.tableCombo.mainRank <= 15 &&
+    candidates.length === 0 &&
+    hand.length >= view.tableCombo.length + 1
+  ) {
+    const allOwnLeads = generateLegalMoves(hand, null, { maxMoves: 48, ruleCtx });
+    const sortedLow = sortCardsAsc(hand);
+    for (const move of allOwnLeads) {
+      const c = analyzeCombo(move, ruleCtx);
+      if (!c || c.kind !== view.tableCombo.kind || c.length !== view.tableCombo.length || c.chainLength !== view.tableCombo.chainLength) {
+        continue;
+      }
+      if (c.mainRank >= 16) continue;
+      const moveSet = new Set(move.map((x) => x.id));
+      const waste = sortedLow.filter((x) => !moveSet.has(x.id) && x.rankValue <= 10);
+      for (const burnCount of [1, 2] as const) {
+        if (waste.length < burnCount) continue;
+        const boosted: Combo = { ...c, mainRank: Math.min(15, c.mainRank + burnCount * 2) };
+        if (canBeat(boosted, view.tableCombo, ruleCtx)) {
+          return {
+            type: "play_cards",
+            cardIds: move.map((x) => x.id),
+            options: { hectorBurnCardIds: waste.slice(0, burnCount).map((x) => x.id) },
+          };
+        }
+      }
+    }
+  }
+
+  // Black Joker active 【薛定谔的暗牌】: occasional smart bluff when unable to beat an opponent's single/pair
+  if (
+    !conservative &&
+    !isLead &&
+    !isDoubleReceiveFirst &&
+    !isDoubleReceiveSecond &&
+    mySeat.skillState.kind === "joker_black" &&
+    mySeat.skillState.charges > 0 &&
+    view.tableCombo &&
+    view.tableCombo.bombTier === 0 &&
+    (view.tableCombo.kind === "single" || view.tableCombo.kind === "pair") &&
+    view.tableCombo.mainRank <= 14 &&
+    hand.length > view.tableCombo.length + 1 &&
+    candidates.length === 0 &&
+    rng() < 0.35
+  ) {
+    const lowCards = sortCardsAsc(hand).slice(0, view.tableCombo.length);
+    const claimRank = view.tableRuleState.revolutionActive
+      ? Math.max(3, view.tableCombo.mainRank - 1)
+      : Math.min(15, view.tableCombo.mainRank + 1);
+    const claimed: Combo = {
+      kind: view.tableCombo.kind,
+      mainRank: claimRank,
+      length: view.tableCombo.length,
+      chainLength: 1,
+      bombTier: 0,
+    };
+    if (canBeat(claimed, view.tableCombo, ruleCtx)) {
+      return {
+        type: "play_cards",
+        cardIds: lowCards.map((c) => c.id),
+        options: {
+          bluffClaim: {
+            kind: claimed.kind,
+            mainRank: claimed.mainRank,
+            length: claimed.length,
+            chainLength: claimed.chainLength,
+          },
+        },
+      };
+    }
+  }
+
+  if (candidates.length === 0) {
+    if (isLead) {
+      // Fallback: if mandatoryCardIds exist, find guaranteed valid move containing them; else lowest card
+      if (ruleCtx.mandatoryCardIds && ruleCtx.mandatoryCardIds.length > 0) {
+        const fallback = findMovesContainingAllCards(hand, ruleCtx.mandatoryCardIds, ruleCtx, 1)[0];
+        if (fallback) return { type: "play_cards", cardIds: fallback.map((c) => c.id) };
+      }
+      return { type: "play_cards", cardIds: [sortCardsAsc(hand)[0]!.id] };
+    }
+    return { type: "pass" };
+  }
+
   if (isDoubleReceiveFirst) {
     let bestMove: Card[] | null = null;
     let bestScore = -Infinity;
 
     for (const move of candidates) {
-      const combo = analyzeCombo(move);
+      const combo = analyzeCombo(move, ruleCtx);
       if (!combo) continue;
       const moveIds = new Set<string>(move.map((c) => c.id));
       const remaining = hand.filter((c) => !moveIds.has(c.id));
 
-      if (remaining.length > 0 && combo.bombTier === 0 && !hasAnyBeatingMove(remaining, combo)) {
+      if (remaining.length > 0 && combo.bombTier === 0 && !hasAnyBeatingMove(remaining, combo, ruleCtx)) {
         continue;
       }
 
       let score = scoreMove(hand, move, combo, view, false, conservative);
       if (combo.bombTier >= 1) {
-        // Breaking double-receive with a bomb is valuable if opponent is dangerous or we're close to winning
         score += getOpponentMinHandCount(view) <= 4 || remaining.length <= 5 ? 20 : -18;
       }
       if (score > bestScore) {
@@ -347,12 +538,11 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
   }
 
-  // Standard lead / follow / double-receive 2nd hand
   let bestMove: Card[] | null = null;
   let bestScore = -Infinity;
 
   for (const move of candidates) {
-    const combo = analyzeCombo(move);
+    const combo = analyzeCombo(move, ruleCtx);
     if (!combo) continue;
     const score = scoreMove(hand, move, combo, view, isLead, conservative);
     if (score > bestScore) {
@@ -375,13 +565,29 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
+  // Lancelot active 【纹章锁色】: opportunistically lock color when leading a mid/high single or pair
+  const bestCombo = analyzeCombo(bestMove, ruleCtx);
+  if (
+    !conservative &&
+    isLead &&
+    mySeat.skillState.kind === "lancelot" &&
+    mySeat.skillState.charges > 0 &&
+    bestCombo &&
+    (bestCombo.kind === "single" || bestCombo.kind === "pair") &&
+    bestCombo.mainRank >= 9 &&
+    hand.length > bestMove.length &&
+    rng() < 0.5
+  ) {
+    return {
+      type: "play_cards",
+      cardIds: bestMove.map((c) => c.id),
+      options: { lancelotLockSuit: true },
+    };
+  }
+
   return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
 }
 
-/**
- * Non-cheating Caesar AI reaction decision with natural human-like pacing (650ms-1400ms)
- * and strategic hesitation acting (`hesitated: true`).
- */
 export function decideCaesarReaction(
   view: PlayerViewState,
   options?: AIDecisionOptions,
@@ -391,11 +597,10 @@ export function decideCaesarReaction(
   const conservative = options?.conservative ?? false;
 
   const pending = view.pendingResolve;
-  if (!pending || pending.responderSeat !== view.viewerSeat) {
+  if (!pending || pending.kind !== "caesar_cut" || pending.responderSeat !== view.viewerSeat) {
     return { action: "pass", hesitated: false, delayMs: 0 };
   }
 
-  // Disconnected human托管: never waste rare Caesar active charges
   if (conservative) {
     return { action: "pass", hesitated: false, delayMs: 450 };
   }
@@ -405,7 +610,6 @@ export function decideCaesarReaction(
     return { action: "pass", hesitated: false, delayMs: 0 };
   }
 
-  // Don't sabotage own play or teammate's play
   if (isSameTeam(view, view.viewerSeat, pending.sourceSeat)) {
     return { action: "pass", hesitated: false, delayMs: 450 };
   }
@@ -421,8 +625,9 @@ export function decideCaesarReaction(
   }
 
   const sourceHandCount = view.seats[pending.sourceSeat].handCount;
-  const nextAfterSource = nextSeat(pending.sourceSeat);
+  const nextAfterSource = stepSeat(pending.sourceSeat, view.turnDirection);
   const nextIsFriendly = isSameTeam(view, view.viewerSeat, nextAfterSource);
+  const ruleCtx = buildComboRuleContextFromView(view);
 
   let bestCut: (typeof legalCuts)[number] | null = null;
   let bestCutScore = -Infinity;
@@ -430,7 +635,6 @@ export function decideCaesarReaction(
   for (const cut of legalCuts) {
     let score = 0;
 
-    // Cutting a bomb or rocket into a weak single is huge value
     if (tableCombo.kind === "bomb") {
       score += cut.remainingCombo.kind === "single" ? 90 : cut.remainingCombo.kind === "pair" ? 55 : 25;
     } else if (tableCombo.kind === "rocket") {
@@ -447,24 +651,20 @@ export function decideCaesarReaction(
       score += 8;
     }
 
-    // Bonus if the transformed table combo can now be beaten by our own hand (when we act next)
     if (nextAfterSource === view.viewerSeat) {
-      const couldBeatBefore = hasAnyBeatingMove(view.myHand, tableCombo);
-      const canBeatAfter = hasAnyBeatingMove(view.myHand, cut.remainingCombo);
+      const couldBeatBefore = hasAnyBeatingMove(view.myHand, tableCombo, ruleCtx);
+      const canBeatAfter = hasAnyBeatingMove(view.myHand, cut.remainingCombo, ruleCtx);
       if (!couldBeatBefore && canBeatAfter) score += 32;
       else if (couldBeatBefore && tableCombo.bombTier === 0) score -= 22;
     } else if (nextIsFriendly) {
       score += 10;
     }
 
-    // Extra urgency if opponent is low on cards
     if (sourceHandCount <= 4) score += 20;
 
-    // Prefer leaving lower mainRank and conserving quota slightly when value is equal
     score -= cut.remainingCombo.mainRank * 1.1;
     score -= cut.removeIds.length * 3.5;
 
-    // Penalize spending last charge on mediocre plays
     if (mySeat.skillState.charges === 1 && tableCombo.bombTier === 0 && sourceHandCount > 5) {
       score -= 18;
     }
@@ -483,7 +683,6 @@ export function decideCaesarReaction(
     };
   }
 
-  // Hesitation acting on notable opponent plays when holding charges
   const notablePlay =
     tableCombo.bombTier >= 1 ||
     tableCombo.length >= 4 ||
@@ -497,10 +696,99 @@ export function decideCaesarReaction(
   };
 }
 
-/**
- * Non-cheating Pallas opening trap selector.
- * Prefers mid-rank non-bomb cards (6..Q) that opponents are very likely to beat mid-game.
- */
+export function decideBluffChallenge(
+  view: PlayerViewState,
+  options?: AIDecisionOptions,
+): BluffChallengeDecision {
+  const rng = options?.rng ?? Math.random;
+  const delayMs = Math.round(620 + rng() * 680);
+  const conservative = options?.conservative ?? false;
+  const pending = view.pendingResolve;
+  if (!pending || pending.kind !== "bluff_challenge" || pending.responderSeat !== view.viewerSeat) {
+    return { challenge: false, delayMs: 0 };
+  }
+  // Never challenge teammate or when conservative
+  if (conservative || isSameTeam(view, view.viewerSeat, pending.sourceSeat)) {
+    return { challenge: false, delayMs: 450 };
+  }
+
+  // Basic non-cheating card counting: if we already hold cards making their claim impossible (e.g. claimed bomb of rank we hold!), challenge!
+  const claim = pending.claimedCombo;
+  const mySameRank = view.myHand.filter((c) => c.rankValue === claim.mainRank).length;
+  const discardSameRank = view.discardCards.filter((c) => c.rankValue === claim.mainRank).length;
+  if (claim.kind === "bomb" && mySameRank + discardSameRank >= 1) {
+    return { challenge: true, delayMs };
+  }
+  if (claim.kind === "rocket" && view.myHand.some((c) => c.suit === "JOKER")) {
+    return { challenge: true, delayMs };
+  }
+  if ((claim.kind === "triple" || claim.kind === "triple_one" || claim.kind === "triple_pair") && mySameRank >= 2) {
+    return { challenge: true, delayMs };
+  }
+
+  // Otherwise challenge ~40% on high claims / low opponent hand count
+  const suspicious = claim.bombTier >= 1 || claim.mainRank >= 14 || view.seats[pending.sourceSeat].handCount <= 4;
+  return { challenge: suspicious ? rng() < 0.45 : rng() < 0.22, delayMs };
+}
+
+export function decideJudithThorn(
+  view: PlayerViewState,
+  options?: AIDecisionOptions,
+): JudithThornDecision {
+  const rng = options?.rng ?? Math.random;
+  const delayMs = Math.round(580 + rng() * 520);
+  const conservative = options?.conservative ?? false;
+  const pending = view.pendingResolve;
+  if (!pending || pending.kind !== "judith_thorn" || pending.responderSeat !== view.viewerSeat) {
+    return { choice: "skip", delayMs: 0 };
+  }
+  if (conservative || isSameTeam(view, view.viewerSeat, pending.sourceSeat)) {
+    return { choice: "skip", delayMs: 400 };
+  }
+
+  // If opponent is close to winning (<= 5 cards), shoving a card back into their hand is huge!
+  if (pending.judithPrevCard && view.seats[pending.sourceSeat].handCount <= 6) {
+    return { choice: "give_prev", delayMs };
+  }
+  // If beater played a high card (>= A or 2 or Joker), copying it is great unless we're close to winning
+  if (pending.beaterMinCard.rankValue >= 14 && view.myHand.length >= 4) {
+    return { choice: "take_min", delayMs };
+  }
+  if (pending.judithPrevCard) {
+    return { choice: "give_prev", delayMs };
+  }
+  return { choice: "skip", delayMs };
+}
+
+export function decideCharlesDecree(view: PlayerViewState): CharlesDecreeId {
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind !== "charles" || mySeat.skillState.offeredDecrees.length === 0) {
+    return "wild_five_bridge";
+  }
+  const offered = mySeat.skillState.offeredDecrees;
+  const hand = view.myHand;
+  let best = offered[0]!;
+  let bestScore = -Infinity;
+
+  for (const decree of offered) {
+    let score = 0;
+    if (decree === "wild_five_bridge") {
+      score = hand.filter((c) => c.rank === "5").length * 14 + 5;
+    } else if (decree === "king_blocks_two") {
+      score = hand.filter((c) => c.rank === "K").length * 12 - hand.filter((c) => c.rank === "2").length * 5;
+    } else if (decree === "long_combo_surge") {
+      score = hand.length >= 17 ? 10 : 6;
+    } else if (decree === "lead_variety") {
+      score = 7;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = decree;
+    }
+  }
+  return best;
+}
+
 export function decidePallasTraps(view: PlayerViewState): CardId[] {
   const mySeat = view.seats[view.viewerSeat];
   if (mySeat.skillState.kind !== "pallas" || mySeat.skillState.setupDone) {
@@ -517,13 +805,12 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   const scored = view.myHand.map((card) => {
     const count = rankCounts.get(card.rankValue) ?? 1;
     let score = 0;
-    // Ideal trap bait: 7..Q singles/pairs (easy to lead and very likely to be beaten)
     if (card.rankValue >= 7 && card.rankValue <= 12) score += 20;
     else if (card.rankValue >= 5 && card.rankValue <= 13) score += 12;
-    else if (card.rankValue >= 15) score -= 25; // Don't waste traps on 2s / Jokers
+    else if (card.rankValue >= 15) score -= 25;
     if (count === 1) score += 10;
     else if (count === 2) score += 6;
-    else if (count >= 4) score -= 30; // Keep bombs clean
+    else if (count >= 4) score -= 30;
     return { card, score };
   });
 
@@ -533,12 +820,10 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   const usedRanks = new Set<number>();
   for (const item of scored) {
     if (picked.length >= maxTraps) break;
-    // Spread traps across distinct ranks so Pallas gets two separate ambush opportunities
     if (usedRanks.has(item.card.rankValue)) continue;
     picked.push(item.card.id);
     usedRanks.add(item.card.rankValue);
   }
-  // Fallback if hand somehow had fewer distinct ranks than maxTraps
   for (const item of scored) {
     if (picked.length >= maxTraps) break;
     if (!picked.includes(item.card.id)) picked.push(item.card.id);

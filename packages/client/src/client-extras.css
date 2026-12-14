@@ -1,6 +1,6 @@
-/* Additive paper-cut styles for dual-mode lobby, real turn indicators,
-   Caesar inline response window, hesitation bubble, and corner AUTO/ON/OFF toggle.
-   Strictly uses the 5-color palette from design/styles.css and preserves single-screen layout. */
+/* Additive paper-cut styles for 14-hero Paris court selection, dual-mode lobby,
+   real turn indicators, active rule pills, and diegetic inline skill bars.
+   Strictly uses the 5-color Pantone palette from design/styles.css. */
 
 .identity {
   display: flex;
@@ -41,7 +41,7 @@
   cursor: pointer;
 }
 
-/* Corner AUTO / ON / OFF paper switch (upper-right whitespace beside Bell) */
+/* Corner AUTO / ON / OFF paper switch */
 .reaction-toggle {
   position: absolute;
   top: 4.1%;
@@ -87,8 +87,8 @@
   display: inline-flex;
   align-items: center;
   gap: .45em;
-  margin-top: .7vh;
-  padding: .22em .32em;
+  margin-top: .55vh;
+  padding: .2em .3em;
   background: var(--card);
   clip-path: polygon(2% 4%, 99% 0, 98% 95%, 0 100%);
   filter: var(--object);
@@ -96,8 +96,8 @@
 }
 
 .mode-tab {
-  padding: .32em 1.05em;
-  font: 800 clamp(12px, 1.5vh, 15px)/1.1 var(--sans);
+  padding: .28em 1em;
+  font: 800 clamp(12px, 1.45vh, 15px)/1.1 var(--sans);
   color: #4d596b;
   letter-spacing: .06em;
   clip-path: polygon(4% 0, 100% 3%, 96% 100%, 0 97%);
@@ -113,118 +113,282 @@
   background: var(--red);
 }
 
-/* Keep select screen standees neatly clear of mode-tabs at both 1440x900 and 1280x720 */
 [data-screen="select"] .selection-heading {
-  top: 2.2%;
+  top: 1.8%;
   z-index: 20;
 }
 
 [data-screen="select"] .selection-heading p {
-  margin-top: .45vh;
+  margin-top: .32vh;
 }
 
-[data-screen="select"] .character-options.four-heroes {
-  top: 21.2%;
-  height: 61.5%;
-  width: min(94%, 166vh);
+/* 14-Hero Paris Court Character Select Stage */
+.paris-select-stage {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  translate: -50% 0;
+  width: min(94%, 158vh);
+  height: 64.5%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.1vh;
+  z-index: 12;
+}
+
+.hero-showcase {
+  flex: 0 1 54%;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: min(1.8vw, 22px);
-  align-items: stretch;
+  grid-template-columns: minmax(190px, 31%) minmax(0, 1fr);
+  align-items: center;
+  gap: min(2.4vw, 28px);
+  padding: 0 2.5%;
+  --accent: var(--blue);
+  --paper-back: var(--mint);
 }
 
-.four-heroes .figure {
+.hero-showcase[data-accent="red"] {
+  --accent: var(--red);
+  --paper-back: var(--blue);
+}
+
+.hero-showcase[data-accent="mint"] {
+  --accent: var(--mint);
+  --paper-back: var(--red);
+}
+
+.hero-showcase[data-accent="ink"] {
+  --accent: var(--ink);
+  --paper-back: var(--mint);
+}
+
+.showcase-standee {
+  position: relative;
+  height: 100%;
+  min-height: 180px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.showcase-standee .platform {
+  position: absolute;
+  left: 50%;
+  bottom: 2%;
+  translate: -50% 0;
+  width: min(96%, 290px);
+  height: auto;
+  color: var(--accent);
+}
+
+.showcase-standee .theatre {
+  position: relative;
+  z-index: 2;
+  height: 92%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-bottom: 5%;
+}
+
+.showcase-standee .theatre img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  filter: url(#die) var(--object);
+  transition: transform .24s var(--spring);
+}
+
+.showcase-standee .chosen {
+  position: absolute;
+  bottom: -2%;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 4;
+  width: 66%;
+  color: var(--red);
+  font-size: clamp(11px, 1.5vh, 15px);
+}
+
+.showcase-note {
+  position: relative;
+  background: var(--paper-back);
+  padding: 5px;
+  clip-path: polygon(1% 3%, 99% 0, 100% 97%, 0 100%);
+  filter: var(--object);
+  rotate: -.7deg;
+}
+
+.showcase-leaf {
+  background: var(--card);
+  padding: clamp(12px, 2vh, 22px) clamp(16px, 2.2vw, 28px);
+  clip-path: polygon(0 1%, 99% 0, 100% 98%, 1% 100%);
+  display: flex;
+  flex-direction: column;
+  gap: .65vh;
+}
+
+.showcase-header {
+  display: flex;
+  align-items: center;
+  gap: .8em;
+}
+
+.showcase-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .2em .55em;
+  background: var(--accent);
+  color: var(--card);
+  font: 900 clamp(14px, 2.2vh, 22px)/1 var(--mono);
+  clip-path: polygon(4% 0, 100% 4%, 96% 100%, 0 96%);
+}
+
+.hero-showcase[data-accent="mint"] .showcase-code {
+  color: var(--ink);
+}
+
+.showcase-names {
+  display: flex;
+  flex-direction: column;
+}
+
+.showcase-names strong {
+  font: 900 clamp(18px, 2.7vh, 28px)/1.05 var(--sans);
+  color: var(--ink);
+  letter-spacing: .04em;
+}
+
+.showcase-names small {
+  font: 800 clamp(10px, 1.25vh, 13px)/1.1 var(--mono);
+  color: #5b6677;
+  letter-spacing: .12em;
+}
+
+.showcase-type-pill {
+  margin-left: auto;
+  padding: .24em .72em;
+  background: var(--paper);
+  color: var(--blue);
+  border: 1.5px solid var(--blue);
+  font: 800 clamp(10px, 1.35vh, 13px)/1 var(--sans);
+  clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
+}
+
+.showcase-skill-title {
+  font: 900 clamp(14px, 2vh, 20px)/1.2 var(--sans);
+  color: var(--red);
+  letter-spacing: .03em;
+}
+
+.showcase-desc {
+  margin: 0;
+  font: 700 clamp(12px, 1.62vh, 16px)/1.42 var(--sans);
+  color: var(--ink);
+}
+
+.showcase-edge {
+  margin: 0;
+  padding-top: .45vh;
+  border-top: 1.5px dashed #294e8f44;
+  font: 700 clamp(11px, 1.42vh, 14px)/1.35 var(--sans);
+  color: var(--blue);
+}
+
+/* 14-Hero Die-Cut Roster Grid (2 rows × 7 columns) */
+.hero-roster {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(6px, .9vw, 12px);
+}
+
+.roster-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  height: 100%;
-  --slant: -2deg;
-  --lean: -1.2deg;
+  justify-content: flex-end;
+  padding: 5px 4px 6px;
+  background: var(--card);
+  border: 2px solid #d2d6d0;
+  clip-path: polygon(2% 3%, 98% 0, 100% 97%, 0 100%);
+  filter: var(--surface);
+  transition: translate .16s var(--spring), border-color .16s ease, background .16s ease, filter .16s ease;
+  cursor: pointer;
 }
 
-.four-heroes .figure.caesar {
-  --accent: var(--red);
-  --paper-back: var(--blue);
-  --slant: 1.8deg;
-  --lean: 1.2deg;
+.roster-tile:hover {
+  translate: 0 -3px;
+  border-color: var(--blue);
+  filter: var(--raised);
 }
 
-.four-heroes .figure.argine {
-  --accent: var(--mint);
-  --paper-back: var(--red);
-  --slant: -1.6deg;
-  --lean: -1deg;
-}
-
-.four-heroes .figure.pallas {
-  --accent: var(--blue);
-  --paper-back: var(--ink);
-  --slant: 2deg;
-  --lean: 1deg;
-}
-
-.four-heroes .display,
-.four-heroes .caesar .display {
-  position: relative;
-  left: auto;
-  right: auto;
-  bottom: auto;
-  width: 100%;
-  height: 58%;
-  flex: 0 0 58%;
-}
-
-.four-heroes .chosen {
-  bottom: -6%;
-  width: 72%;
-  font-size: clamp(11px, min(1.05vw, 1.7vh), 16px);
-}
-
-.four-heroes .note,
-.four-heroes .caesar .note {
-  position: relative;
-  left: auto;
-  right: auto;
-  top: auto;
-  translate: none;
-  width: 96%;
-  margin-top: 1.2vh;
-  font-size: clamp(10px, min(.86vw, 1.44vh), 14px);
-}
-
-.four-heroes .figure:is(:hover, :focus-visible) .note {
-  rotate: calc(var(--slant) * .45);
+.roster-tile[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--red);
   translate: 0 -4px;
+  filter: var(--raised);
 }
 
-.four-heroes .note-leaf {
-  padding: 1.25em 1.05em 1.15em 1.15em;
+.roster-tile .tile-bust {
+  width: clamp(34px, 5.2vh, 54px);
+  height: clamp(34px, 5.2vh, 54px);
+  object-fit: contain;
+  pointer-events: none;
+  filter: url(#die);
 }
 
-.four-heroes .rule-icon {
-  width: 1.35em;
-  height: 1.35em;
-  flex-shrink: 0;
+.roster-tile .tile-code {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  font: 900 clamp(9px, 1.18vh, 12px)/1 var(--mono);
+  color: var(--blue);
+}
+
+.roster-tile.is-red-suit .tile-code {
+  color: var(--red);
+}
+
+.roster-tile[aria-pressed="true"] .tile-code {
+  color: var(--mint);
+}
+
+.roster-tile .tile-name {
+  margin-top: 2px;
+  font: 800 clamp(10px, 1.32vh, 13px)/1.1 var(--sans);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.roster-tile[aria-pressed="true"] .tile-name {
+  color: var(--card);
 }
 
 @media (max-width: 900px) {
-  [data-screen="select"] .character-options.four-heroes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    gap: 1.2vh 2.4vw;
-    top: 20%;
-    height: 64%;
+  .paris-select-stage {
+    top: 17.5%;
+    height: 66%;
   }
 
-  .four-heroes .display,
-  .four-heroes .caesar .display {
-    height: 54%;
-    flex-basis: 54%;
+  .hero-showcase {
+    grid-template-columns: minmax(110px, 28%) minmax(0, 1fr);
+    gap: 12px;
   }
 
-  .four-heroes .note-leaf {
-    padding: .85em .85em .8em;
+  .hero-roster {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .roster-tile .tile-bust {
+    width: 32px;
+    height: 32px;
   }
 }
 
@@ -234,7 +398,7 @@
   right: 2.4%;
 }
 
-/* Online join/create bar occupying the exact same footer slot as .start */
+/* Online join/create bar */
 .online-bar {
   position: absolute;
   z-index: 10;
@@ -278,11 +442,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: .44em 1em;
+  padding: .42em .9em;
   background: var(--blue);
   color: var(--card);
-  font: 800 clamp(12px, 1.55vh, 15px)/1.1 var(--sans);
-  letter-spacing: .05em;
+  font: 800 clamp(11px, 1.48vh, 14px)/1.1 var(--sans);
+  letter-spacing: .04em;
   clip-path: polygon(3% 0, 99% 4%, 97% 100%, 0 96%);
   filter: var(--surface);
   transition: translate .18s var(--spring), filter .18s ease, opacity .18s ease;
@@ -377,12 +541,11 @@
   margin-top: .85em;
 }
 
-/* Center stock deck cleanly when sandbox tools are hidden */
 .tools:not(.sandbox-enabled) {
   justify-content: center;
 }
 
-/* Seat labels, skill badges, active-turn cue & hesitation/action speech bubbles */
+/* Seat labels, skill badges, active-turn cue & bubbles */
 .seat-meta {
   position: absolute;
   bottom: 103%;
@@ -458,9 +621,9 @@
 }
 
 .player-bubble {
-  top: -12%;
-  left: 88%;
-  rotate: -3deg;
+  top: -24%;
+  left: 10%;
+  rotate: -2deg;
 }
 
 .seat-bubble.hesitate {
@@ -480,26 +643,74 @@
   100% { transform: scale(1) rotate(0deg); }
 }
 
-/* Inline Caesar Response Bar on felt table (zero mobile modal) */
+/* Active table rules strip (cleanly below ×N rosette) */
+.table-rules-strip {
+  position: absolute;
+  z-index: 27;
+  top: 22.8%;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  max-width: 78%;
+  pointer-events: none;
+}
+
+.rule-pill {
+  padding: .2em .72em;
+  background: var(--card);
+  color: var(--blue);
+  font: 900 clamp(10px, 1.35vh, 13px)/1.15 var(--sans);
+  white-space: nowrap;
+  clip-path: polygon(2% 4%, 99% 0, 98% 96%, 0 100%);
+  filter: url(#die) var(--surface);
+}
+
+.rule-pill.is-alert {
+  background: var(--red);
+  color: var(--card);
+}
+
+.rule-pill.is-mint {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.rule-pill.is-ink {
+  background: var(--ink);
+  color: var(--card);
+}
+
+/* Inline Skill Bars on Felt Table */
 .caesar-bar {
   position: absolute;
   z-index: 36;
   left: 50%;
-  bottom: 6.8%;
+  bottom: 6.4%;
   translate: -50% 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: .75em;
-  padding: .36em .78em;
+  justify-content: center;
+  gap: .55em .75em;
+  max-width: 88%;
+  padding: .48em .9em;
   background: var(--card);
-  clip-path: polygon(1% 5%, 99% 0, 98% 95%, 0 100%);
+  clip-path: polygon(0.6% 2%, 99.4% 0, 99.4% 98%, 0.6% 100%);
   filter: url(#die) var(--raised);
-  white-space: nowrap;
   animation: bubble-pop .25s var(--spring);
 }
 
+.toast {
+  max-width: min(86%, 720px);
+  white-space: normal;
+  text-align: center;
+}
+
 .caesar-preview {
-  font: 800 clamp(12px, 1.55vh, 15px)/1.2 var(--sans);
+  font: 800 clamp(11px, 1.48vh, 14px)/1.2 var(--sans);
   color: var(--blue);
 }
 
@@ -514,7 +725,88 @@
 .caesar-bar-actions {
   display: inline-flex;
   align-items: center;
+  gap: .42em;
+}
+
+.decree-choices {
+  display: flex;
+  flex-wrap: wrap;
   gap: .45em;
+}
+
+.decree-slip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: .38em .72em;
+  background: var(--paper);
+  border: 2px solid var(--blue);
+  color: var(--ink);
+  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
+  transition: translate .16s var(--spring), background .16s ease, color .16s ease;
+  text-align: left;
+  max-width: 210px;
+}
+
+.decree-slip:hover {
+  translate: 0 -3px;
+  background: var(--blue);
+  color: var(--card);
+}
+
+.decree-slip strong {
+  font: 900 12px/1.15 var(--sans);
+}
+
+.decree-slip small {
+  font: 600 10px/1.25 var(--sans);
+  opacity: .88;
+}
+
+.rachel-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rachel-pick-card {
+  position: relative;
+  width: 52px;
+  height: 74px;
+  padding: 0;
+  border: 2px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: transform .16s var(--spring), filter .16s ease;
+}
+
+.rachel-pick-card .sample {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.rachel-pick-card[aria-pressed="true"] {
+  transform: translateY(-8px) scale(1.06);
+  filter: drop-shadow(0 0 0 var(--red));
+}
+
+.rachel-pick-card[aria-pressed="true"] .face {
+  box-shadow: inset 0 0 0 4px var(--red);
+}
+
+.bluff-rank-readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.8em;
+  padding: .24em .5em;
+  background: var(--ink);
+  color: var(--card);
+  font: 900 clamp(12px, 1.5vh, 15px)/1 var(--mono);
+  clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
 }
 
 .countdown-ring {
@@ -540,18 +832,24 @@
   visibility: hidden;
 }
 
-/* Move toast cleanly to top of table while Caesar cut bar occupies bottom */
 .table:has(.caesar-bar:not([hidden])) .toast {
-  top: 12%;
+  top: 29%;
   bottom: auto;
 }
 
-/* Marked card on table during Caesar cut selection */
+.action-cut .skill-ticket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.05;
+}
+
 .card.cut-target .face {
   box-shadow: inset 0 0 0 4px var(--red), inset -1px -3px #9c2b1f;
 }
 
-/* Settlement itemized breakdown line */
 .result-breakdown {
   margin-top: .45em;
   color: var(--blue);
@@ -559,21 +857,18 @@
   letter-spacing: .02em;
 }
 
-/* Ensure auction panel only displays when screen === "auction" and mode starts with bid */
 [data-screen="select"] .reaction-toggle,
 [data-screen="select"] .room-hud {
   display: none;
 }
 
-/* Keep Double-Receive banner crisp above status */
 .double-receive {
   bottom: 10.6%;
   z-index: 28;
 }
 
-/* Four-hero skill button icons & counters */
-.argine-icon,
-.pallas-icon {
+/* Unified skill button icons across all 14 heroes */
+.generic-skill-icon {
   height: 100%;
   width: 54%;
   object-fit: contain;
@@ -581,81 +876,36 @@
 }
 
 [data-hero="lahire"] .scissors,
-[data-hero="lahire"] #caesar-count,
-[data-hero="lahire"] .argine-icon,
-[data-hero="lahire"] #argine-count,
-[data-hero="lahire"] .pallas-icon,
-[data-hero="lahire"] #pallas-count {
+[data-hero="lahire"] .generic-skill-icon {
   display: none;
 }
 
 [data-hero="caesar"] .swords,
-[data-hero="caesar"] #hire-count,
-[data-hero="caesar"] .argine-icon,
-[data-hero="caesar"] #argine-count,
-[data-hero="caesar"] .pallas-icon,
-[data-hero="caesar"] #pallas-count {
+[data-hero="caesar"] .generic-skill-icon {
   display: none;
 }
 
-[data-hero="c_q_argine"] .scissors,
-[data-hero="c_q_argine"] #caesar-count,
-[data-hero="c_q_argine"] .swords,
-[data-hero="c_q_argine"] #hire-count,
-[data-hero="c_q_argine"] .pallas-icon,
-[data-hero="c_q_argine"] #pallas-count {
+:not([data-hero="lahire"]):not([data-hero="caesar"]) .scissors,
+:not([data-hero="lahire"]):not([data-hero="caesar"]) .swords {
   display: none;
 }
 
-[data-hero="s_q_pallas"] .scissors,
-[data-hero="s_q_pallas"] #caesar-count,
-[data-hero="s_q_pallas"] .swords,
-[data-hero="s_q_pallas"] #hire-count,
-[data-hero="s_q_pallas"] .argine-icon,
-[data-hero="s_q_pallas"] #argine-count {
-  display: none;
+.action-cut.is-armed {
+  filter: drop-shadow(0 0 0 var(--red)) var(--raised);
+  transform: translateY(-4px) scale(1.04);
 }
 
-/* Argine per-round mission pill cleanly below multiplier rosette on felt table */
-.argine-banner {
-  position: absolute;
-  z-index: 27;
-  top: 23.5%;
-  left: 50%;
-  translate: -50% 0;
-  padding: .24em .88em;
-  background: var(--card);
-  color: var(--blue);
-  font: 900 clamp(11px, 1.48vh, 15px)/1.18 var(--sans);
-  white-space: nowrap;
-  clip-path: polygon(2% 4%, 99% 0, 98% 96%, 0 100%);
-  filter: url(#die) var(--surface);
-  pointer-events: none;
-}
-
-.argine-banner.is-awakened {
+.action-cut.is-armed .skill-ticket {
   background: var(--red);
   color: var(--card);
 }
 
-/* Pallas opening trap setup bar */
-.trap-bar {
-  border-left: 4px solid var(--blue);
-}
-
-.table:has(.trap-bar:not([hidden])) .table-status,
-.table:has(.trap-bar:not([hidden])) .double-receive {
-  visibility: hidden;
-}
-
-.table:has(.trap-bar:not([hidden])) .toast {
-  top: 12%;
-  bottom: auto;
-}
-
-/* Die-cut paper stamps on cards (Pallas hidden trap seal & Argine generated letter card) */
+/* Die-cut paper stamps on cards */
 .trap-seal,
-.gen-stamp {
+.burn-seal,
+.mandatory-seal,
+.gen-stamp,
+.bluff-stamp {
   position: absolute;
   z-index: 8;
   display: inline-flex;
@@ -668,21 +918,46 @@
   clip-path: polygon(10% 0, 94% 4%, 100% 90%, 6% 100%);
 }
 
-.trap-seal {
+.trap-seal,
+.burn-seal,
+.mandatory-seal {
   display: none;
   top: 42%;
   left: 4px;
-  background: var(--red);
-  color: var(--card);
   box-shadow: 0 2px 3px #10182944;
 }
 
-.card.is-trapped .trap-seal {
+.trap-seal {
+  background: var(--red);
+  color: var(--card);
+}
+
+.burn-seal {
+  background: var(--ink);
+  color: var(--card);
+}
+
+.mandatory-seal {
+  background: var(--blue);
+  color: var(--card);
+}
+
+.card.is-trapped .trap-seal,
+.card.burn-target .burn-seal,
+.card.mandatory-card .mandatory-seal {
   display: inline-flex;
 }
 
 .card.is-trapped .face {
   box-shadow: inset 0 0 0 3.5px var(--red), inset -1px -3px #9c2b1f;
+}
+
+.card.burn-target .face {
+  box-shadow: inset 0 0 0 4px var(--ink), inset -1px -3px #00000088;
+}
+
+.card.mandatory-card .face {
+  box-shadow: inset 0 0 0 3.5px var(--blue);
 }
 
 .gen-stamp {
@@ -691,6 +966,17 @@
   background: var(--mint);
   color: var(--ink);
   box-shadow: 0 1px 2px #10182938;
+}
+
+.bluff-stamp {
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+  background: var(--red);
+  color: var(--card);
 }
 
 .card.generated-card .face {

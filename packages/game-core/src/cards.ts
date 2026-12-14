@@ -43,6 +43,23 @@ export const RANK_VALUE_MAP: Record<CardRank, number> = {
   RJ: 17,
 };
 
+/** Face value used for Alexandre's 21-sum check (A=1, 2=2, 3..10=face, J=11, Q=12, K=13; Jokers not eligible). */
+export const FACE_POINT_MAP: Partial<Record<CardRank, number>> = {
+  A: 1,
+  "2": 2,
+  "3": 3,
+  "4": 4,
+  "5": 5,
+  "6": 6,
+  "7": 7,
+  "8": 8,
+  "9": 9,
+  "10": 10,
+  J: 11,
+  Q: 12,
+  K: 13,
+};
+
 export const VALUE_TO_RANK_LABEL: Record<number, string> = {
   3: "3",
   4: "4",
@@ -112,7 +129,8 @@ const CARD_BY_ID = new Map<CardId, Card>(STANDARD_DECK.map((card) => [card.id, c
 
 export const LETTER_RANKS: ReadonlySet<CardRank> = new Set<CardRank>(["J", "Q", "K", "A"]);
 
-export const GENERATED_CARD_ID_REGEX = /^GEN-([0-9]+)-([0-9]+)-(S|H|D|C)-(J|Q|K|A)$/;
+export const GENERATED_CARD_ID_REGEX =
+  /^GEN-([0-9]+)-([0-9]+)-(?:(S|H|D|C)-(3|4|5|6|7|8|9|10|J|Q|K|A|2)|JOKER-(BJ|RJ))$/;
 
 export function isLetterCard(card: Card): boolean {
   return LETTER_RANKS.has(card.rank);
@@ -126,9 +144,25 @@ export function isValidCardId(id: CardId): boolean {
   return CARD_BY_ID.has(id) || isGeneratedCardId(id);
 }
 
-export function createGeneratedLetterCard(source: Card, roundNumber: number, seq: number): Card {
-  const suit = source.suit === "JOKER" ? "S" : source.suit;
-  const rank = isLetterCard(source) ? source.rank : "A";
+export function createGeneratedCard(
+  suit: Suit,
+  rank: CardRank,
+  roundNumber: number,
+  seq: number,
+): Card {
+  if (suit === "JOKER" || rank === "BJ" || rank === "RJ") {
+    const jokerRank: "BJ" | "RJ" = rank === "RJ" ? "RJ" : "BJ";
+    const isRed = jokerRank === "RJ";
+    return Object.freeze({
+      id: `GEN-${roundNumber}-${seq}-JOKER-${jokerRank}`,
+      suit: "JOKER",
+      rank: jokerRank,
+      rankValue: RANK_VALUE_MAP[jokerRank],
+      isRed,
+      label: isRed ? "大王" : "小王",
+      isGenerated: true,
+    });
+  }
   const isRed = suit === "H" || suit === "D";
   return Object.freeze({
     id: `GEN-${roundNumber}-${seq}-${suit}-${rank}`,
@@ -141,6 +175,27 @@ export function createGeneratedLetterCard(source: Card, roundNumber: number, seq
   });
 }
 
+export function createGeneratedCardFromSource(source: Card, roundNumber: number, seq: number): Card {
+  return createGeneratedCard(source.suit, source.rank, roundNumber, seq);
+}
+
+export function createGeneratedLetterCard(source: Card, roundNumber: number, seq: number): Card {
+  const suit = source.suit === "JOKER" ? "S" : source.suit;
+  const rank = isLetterCard(source) ? source.rank : "A";
+  return createGeneratedCard(suit, rank, roundNumber, seq);
+}
+
+export function createMaskedBluffCard(index: number): Card {
+  return Object.freeze({
+    id: `BLUFF-MASK-${index}`,
+    suit: "JOKER",
+    rank: "BJ",
+    rankValue: 16,
+    isRed: false,
+    label: "暗牌",
+  });
+}
+
 export function createStandardDeck(): Card[] {
   return [...STANDARD_DECK];
 }
@@ -150,8 +205,21 @@ export function getCardById(id: CardId): Card | undefined {
   if (standard) return standard;
   const match = GENERATED_CARD_ID_REGEX.exec(id);
   if (!match) return undefined;
+  if (match[5]) {
+    const jokerRank = match[5] as "BJ" | "RJ";
+    const isRed = jokerRank === "RJ";
+    return Object.freeze({
+      id,
+      suit: "JOKER",
+      rank: jokerRank,
+      rankValue: RANK_VALUE_MAP[jokerRank],
+      isRed,
+      label: isRed ? "大王" : "小王",
+      isGenerated: true,
+    });
+  }
   const suit = match[3] as Exclude<Suit, "JOKER">;
-  const rank = match[4] as "J" | "Q" | "K" | "A";
+  const rank = match[4] as Exclude<CardRank, "BJ" | "RJ">;
   return Object.freeze({
     id,
     suit,
@@ -211,6 +279,10 @@ export function nextSeat(seat: SeatIndex): SeatIndex {
 
 export function prevSeat(seat: SeatIndex): SeatIndex {
   return ((seat + 2) % 3) as SeatIndex;
+}
+
+export function stepSeat(seat: SeatIndex, direction: 1 | -1 = 1): SeatIndex {
+  return direction === 1 ? nextSeat(seat) : prevSeat(seat);
 }
 
 export function getRelativeSeats(viewerSeat: SeatIndex): {
