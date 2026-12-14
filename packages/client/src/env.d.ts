@@ -9,6 +9,7 @@ interface ImportMeta {
 }
 
 interface Window {
+  __SKILL_POKER_ONLINE__?: "same-origin" | string;
   COURT_ART_MANIFEST?: Readonly<Record<string, string>>;
   SkillPoker?: Readonly<{
     getState: () => Record<string, unknown>;

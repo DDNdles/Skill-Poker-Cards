@@ -35,9 +35,68 @@ interface ServerErrorPacket {
   readonly message: string;
 }
 
-function resolveServerUrls(): { readonly wsUrl: string; readonly httpUrl: string } {
+function isLocalOrIpHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  if (
+    clean === "" ||
+    clean === "localhost" ||
+    clean === "127.0.0.1" ||
+    clean === "::1" ||
+    clean === "[::1]" ||
+    clean.endsWith(".local")
+  ) {
+    return true;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) {
+    return true;
+  }
+  if (clean.includes(":")) {
+    return true;
+  }
+  return false;
+}
+
+function formatHostForUrl(hostname: string): string {
+  const clean = hostname.trim();
+  if (!clean) return "localhost";
+  if (clean.includes(":") && !clean.startsWith("[")) {
+    return `[${clean}]`;
+  }
+  return clean;
+}
+
+export function isOnlineServerAvailable(): boolean {
   const configured = import.meta.env.VITE_SERVER_URL?.trim();
-  const wsUrl = configured && configured.length > 0 ? configured : "ws://localhost:2567";
+  if (configured && configured.length > 0) return true;
+  if (typeof window !== "undefined") {
+    if (window.__SKILL_POKER_ONLINE__) return true;
+    return isLocalOrIpHostname(window.location.hostname);
+  }
+  return true;
+}
+
+export function resolveServerUrls(): { readonly wsUrl: string; readonly httpUrl: string } {
+  const wsProto =
+    typeof window !== "undefined" && window.location.protocol === "https:" ? "wss:" : "ws:";
+  const configured = import.meta.env.VITE_SERVER_URL?.trim();
+  const runtimeFlag = typeof window !== "undefined" ? window.__SKILL_POKER_ONLINE__ : undefined;
+
+  let wsUrl: string;
+  if (configured && configured.length > 0) {
+    wsUrl =
+      configured === "same-origin" && typeof window !== "undefined"
+        ? `${wsProto}//${window.location.host}`
+        : configured;
+  } else if (runtimeFlag === "same-origin" && typeof window !== "undefined") {
+    wsUrl = `${wsProto}//${window.location.host}`;
+  } else if (typeof runtimeFlag === "string" && runtimeFlag.length > 0) {
+    wsUrl = runtimeFlag;
+  } else if (typeof window !== "undefined" && window.location.hostname) {
+    wsUrl = `${wsProto}//${formatHostForUrl(window.location.hostname)}:2567`;
+  } else {
+    wsUrl = "ws://localhost:2567";
+  }
+
   const httpUrl = wsUrl.replace(/^wss:\/\//, "https://").replace(/^ws:\/\//, "http://");
   return { wsUrl, httpUrl };
 }

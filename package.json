@@ -10,7 +10,9 @@
     "build:web": "pnpm --filter @skill-poker/game-core build && pnpm --filter @skill-poker/client build",
     "test": "pnpm -r test",
     "dev:server": "pnpm --filter @skill-poker/server dev",
-    "dev:client": "pnpm --filter @skill-poker/client dev"
+    "dev:client": "pnpm --filter @skill-poker/client dev",
+    "lan": "node scripts/start-campus-lan.mjs",
+    "lan:fast": "node scripts/start-campus-lan.mjs --no-build"
   },
   "devDependencies": {
     "tsx": "^4.19.3",
