@@ -1,11 +1,14 @@
 import {
   CHARACTER_REGISTRY,
+  PLAYABLE_CHARACTER_IDS,
   createGameState,
   decideBid,
   decideCaesarReaction,
+  decidePallasTraps,
   decideTurnAction,
   dispatch as engineDispatch,
   getCharacterDefinition,
+  isPlayableCharacterId,
   projectStateForSeat,
   type CharacterId,
   type ClientAction,
@@ -25,6 +28,11 @@ const COURT_SUPPORT_POOL: readonly CharacterId[] = CHARACTER_REGISTRY.filter((c)
   (c) => c.id,
 );
 
+function pickCounterpartHero(hero: PlayableCharacterId): PlayableCharacterId {
+  const others = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
+  return others[Math.floor(Math.random() * others.length)] ?? (hero === "lahire" ? "caesar" : "lahire");
+}
+
 /**
  * Out-of-the-box local singleplayer adapter running `@skill-poker/game-core` directly in browser
  * with non-cheating heuristic AI opponents (strictly fed `projectStateForSeat`).
@@ -41,7 +49,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     this.disposed = false;
     this.clearAiTimer();
     const hero: PlayableCharacterId = options?.characterId ?? "lahire";
-    const counterpart: PlayableCharacterId = hero === "lahire" ? "caesar" : "lahire";
+    const counterpart: PlayableCharacterId = pickCounterpartHero(hero);
     const supportChar =
       COURT_SUPPORT_POOL[Math.floor(Math.random() * COURT_SUPPORT_POOL.length)] ?? "h_q_judith";
 
@@ -92,8 +100,8 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         if (!res1.ok) {
           return { ok: false, code: res1.error?.code, error: res1.error?.message };
         }
-        // Keep counterpart hero on right opponent seat so both skills are always showcased
-        const counterpart: PlayableCharacterId = action.characterId === "lahire" ? "caesar" : "lahire";
+        // Keep another playable hero on right opponent seat so skills interact richly
+        const counterpart: PlayableCharacterId = pickCounterpartHero(action.characterId);
         const rightDef = getCharacterDefinition(counterpart);
         const res2 = engineDispatch(res1.state, {
           type: "select_character",
@@ -111,6 +119,13 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         break;
       case "confirm_landlord":
         result = engineDispatch(this.state, { type: "confirm_landlord", seat: 0 });
+        break;
+      case "confirm_traps":
+        result = engineDispatch(this.state, {
+          type: "confirm_traps",
+          seat: 0,
+          cardIds: action.cardIds,
+        });
         break;
       case "play_cards":
         result = engineDispatch(this.state, {
@@ -188,8 +203,8 @@ export class LocalSessionAdapter implements GameSessionAdapter {
   sandboxRestartRound(): void {
     if (!this.state) return;
     this.clearAiTimer();
-    const hero: PlayableCharacterId =
-      this.state.seats[0].characterId === "caesar" ? "caesar" : "lahire";
+    const currentId = this.state.seats[0].characterId;
+    const hero: PlayableCharacterId = isPlayableCharacterId(currentId) ? currentId : "lahire";
     void this.connect({ characterId: hero });
   }
 
@@ -258,6 +273,24 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           this.scheduleAI();
         }
       }, 580);
+      return;
+    }
+
+    if (st.phase === "trap_setup" && st.currentSeat !== 0) {
+      const seat = st.currentSeat;
+      this.aiTimer = setTimeout(() => {
+        if (this.disposed || !this.state || this.state.phase !== "trap_setup" || this.state.currentSeat !== seat) {
+          return;
+        }
+        const view = projectStateForSeat(this.state, seat);
+        const cardIds = decidePallasTraps(view);
+        const res = engineDispatch(this.state, { type: "confirm_traps", seat, cardIds });
+        if (res.ok) {
+          this.state = res.state;
+          this.emit(res.events);
+          this.scheduleAI();
+        }
+      }, 520);
       return;
     }
 

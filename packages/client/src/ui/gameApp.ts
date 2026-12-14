@@ -5,6 +5,7 @@ import {
   getCharacterDefinition,
   getRelativeSeats,
   hasAnyBeatingMove,
+  isPlayableCharacterId,
   previewCaesarCut,
   type Card,
   type GameEvent,
@@ -83,6 +84,11 @@ export class SkillPokerApp {
   private readonly statusEl = queryRequired<HTMLElement>("#status");
   private readonly toastEl = queryRequired<HTMLElement>("#toast");
   private readonly doubleEl = queryRequired<HTMLElement>("#double-receive");
+  private readonly argineBannerEl = queryRequired<HTMLElement>("#argine-banner");
+  private readonly trapBar = queryRequired<HTMLElement>("#trap-bar");
+  private readonly trapPreviewEl = queryRequired<HTMLElement>("#trap-preview");
+  private readonly trapConfirmBtn = queryRequired<HTMLButtonElement>("#trap-confirm");
+  private readonly trapSkipBtn = queryRequired<HTMLButtonElement>("#trap-skip");
   private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
   private readonly scissorsEl = queryRequired<HTMLElement>(".scissors");
   private readonly caesarBar = queryRequired<HTMLElement>("#caesar-bar");
@@ -113,6 +119,8 @@ export class SkillPokerApp {
 
   private selectedIds = new Set<string>();
   private cutTargetIds = new Set<string>();
+  private trapDraftIds = new Set<string>();
+  private pendingGeneratedIds = new Set<string>();
   private hovered: AnimatedCard | null = null;
   private drag: DragState | null = null;
   private desk!: DeskMetrics;
@@ -165,40 +173,66 @@ export class SkillPokerApp {
   private initCards(): void {
     const handHost = queryRequired<HTMLElement>("#hand");
     for (const card of ALL_PAPER_CARDS) {
-      const animated = Motion.init(card, { ...this.desk.stack, alpha: 0 });
-      this.cards.push(animated);
-      this.cardById.set(card.id, animated);
-      this.zones.discard.push(animated);
-      handHost.append(animated.element);
-
-      animated.element.addEventListener("pointerdown", (e) => this.onCardPointerDown(e, animated));
-      animated.element.addEventListener("pointerenter", (e) => {
-        if (
-          this.drag ||
-          e.pointerType === "touch" ||
-          this.screen !== "table" ||
-          animated.zone !== "hand"
-        ) {
-          return;
-        }
-        this.hovered = animated;
-        PaperSound.play("slide");
-        this.layout();
-      });
-      animated.element.addEventListener("pointerleave", () => {
-        if (this.hovered !== animated) return;
-        this.hovered = null;
-        if (!this.drag) this.layout();
-      });
-      animated.element.addEventListener("click", (e) => {
-        if (animated.zone === "played") {
-          this.onTableCardClick(animated);
-        } else if (animated.zone === "hand" && this.screen === "table" && !e.detail) {
-          this.toggleHandCardSelection(animated.id);
-          this.layout();
-        }
-      });
+      this.registerAnimatedCard(card, handHost);
     }
+  }
+
+  private registerAnimatedCard(card: Card, handHost: HTMLElement): AnimatedCard {
+    const existing = this.cardById.get(card.id);
+    if (existing) return existing;
+
+    const animated = Motion.init(card, { ...this.desk.stack, alpha: 0 });
+    this.cards.push(animated);
+    this.cardById.set(card.id, animated);
+    this.zones.discard.push(animated);
+    handHost.append(animated.element);
+
+    animated.element.addEventListener("pointerdown", (e) => this.onCardPointerDown(e, animated));
+    animated.element.addEventListener("pointerenter", (e) => {
+      if (
+        this.drag ||
+        e.pointerType === "touch" ||
+        this.screen !== "table" ||
+        animated.zone !== "hand"
+      ) {
+        return;
+      }
+      this.hovered = animated;
+      PaperSound.play("slide");
+      this.layout();
+    });
+    animated.element.addEventListener("pointerleave", () => {
+      if (this.hovered !== animated) return;
+      this.hovered = null;
+      if (!this.drag) this.layout();
+    });
+    animated.element.addEventListener("click", (e) => {
+      if (animated.zone === "played") {
+        this.onTableCardClick(animated);
+      } else if (animated.zone === "hand" && this.screen === "table" && !e.detail) {
+        if (this.isMyTrapSetup()) {
+          this.toggleTrapDraft(animated.id);
+        } else {
+          this.toggleHandCardSelection(animated.id);
+        }
+        this.layout();
+      }
+    });
+    return animated;
+  }
+
+  private purgeGeneratedCards(): void {
+    for (let i = this.cards.length - 1; i >= 0; i -= 1) {
+      const item = this.cards[i];
+      if (!item || !item.card.isGenerated) continue;
+      item.element.remove();
+      this.cards.splice(i, 1);
+      this.cardById.delete(item.id);
+    }
+    for (const key of ["left", "right", "hand", "stock", "played", "discard"] as const) {
+      this.zones[key] = this.zones[key].filter((c) => !c.card.isGenerated);
+    }
+    this.pendingGeneratedIds.clear();
   }
 
   private bindEvents(): void {
@@ -225,6 +259,7 @@ export class SkillPokerApp {
         e.code === "Space" &&
         !e.repeat &&
         this.screen === "table" &&
+        !this.isMyTrapSetup() &&
         (this.selectedIds.size > 0 || e.target === document.body)
       ) {
         if (document.activeElement instanceof HTMLInputElement) return;
@@ -242,7 +277,7 @@ export class SkillPokerApp {
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
       button.addEventListener("click", () => {
         const hero = button.dataset.character;
-        if (hero !== "lahire" && hero !== "caesar") return;
+        if (!hero || !isPlayableCharacterId(hero)) return;
         this.selectedHero = hero;
         PaperSound.play("slide");
         this.updateSelectScreenUI();
@@ -309,6 +344,8 @@ export class SkillPokerApp {
       skill: () => this.onSkillButtonClick(),
       "caesar-confirm": () => void this.confirmCaesarCut(),
       "caesar-pass": () => void this.dispatchAction({ type: "reaction_pass" }),
+      "trap-confirm": () => void this.confirmTrapSetup(false),
+      "trap-skip": () => void this.confirmTrapSetup(true),
       rematch: () => void this.dispatchAction({ type: "rematch" }),
       "change-character": () => void this.returnToSelect(),
       // Sandbox-only (?sandbox=1) actions
@@ -410,8 +447,10 @@ export class SkillPokerApp {
     await this.teardownSession();
     this.clearCountdownInterval();
     Motion.interrupt();
+    this.purgeGeneratedCards();
     this.selectedIds.clear();
     this.cutTargetIds.clear();
+    this.trapDraftIds.clear();
     this.snapshot = null;
     this.roomInfo = null;
     this.screen = "select";
@@ -431,6 +470,8 @@ export class SkillPokerApp {
       discard: [...this.cards],
     };
     this.caesarBar.hidden = true;
+    this.trapBar.hidden = true;
+    this.argineBannerEl.hidden = true;
     this.doubleEl.hidden = true;
     this.statusEl.textContent = "";
     this.toastEl.hidden = true;
@@ -479,8 +520,10 @@ export class SkillPokerApp {
     for (const event of events) {
       switch (event.type) {
         case "DEALT":
+          this.purgeGeneratedCards();
           this.selectedIds.clear();
           this.cutTargetIds.clear();
+          this.trapDraftIds.clear();
           this.lastKnownAwakened = false;
           this.dealingAnimationActive = true;
           PaperSound.play("riffle");
@@ -565,6 +608,56 @@ export class SkillPokerApp {
             }
           }
           break;
+        case "ARGINE_MISSION_ASSIGNED":
+          if (this.roomInfo && event.seat === this.roomInfo.mySeat) {
+            this.showToast(`♣Q 密文任务：${event.mission.label}`, 2200);
+          }
+          break;
+        case "ARGINE_AWAKENED":
+          PaperSound.play("bell");
+          this.showToast(
+            `${this.getRelativeLabelForSeat(event.seat)}觉醒 · 密文重铸！接下来 ${event.chargesLeft} 手出牌复制字母牌`,
+            2400,
+          );
+          break;
+        case "ARGINE_LETTER_ADDED":
+          PaperSound.play("slide");
+          if (event.card) {
+            this.pendingGeneratedIds.add(event.card.id);
+            this.showToast(
+              `密文重铸 · 复制 ${event.card.label} 入手（剩余 ${event.chargesLeft} 次）`,
+              2000,
+            );
+          } else {
+            const label = this.getRelativeLabelForSeat(event.seat);
+            this.showSeatBubbleByAbsoluteSeat(event.seat, "密文 +1", 1100);
+            this.showToast(`${label}发动密文重铸 · 复制 1 张字母牌（剩余 ${event.chargesLeft} 次）`, 1800);
+          }
+          break;
+        case "PALLAS_TRAPS_PLACED": {
+          PaperSound.play("slide");
+          const label = this.getRelativeLabelForSeat(event.seat);
+          if (event.placedCount > 0) {
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `伏兵 ×${event.placedCount}`, 1200);
+            this.showToast(`${label}已在手牌暗置 ${event.placedCount} 处伏兵`, 1800);
+          }
+          break;
+        }
+        case "PALLAS_TRAP_TRIGGERED": {
+          PaperSound.play("bell");
+          const ownerLabel = this.getRelativeLabelForSeat(event.ownerSeat);
+          const victimLabel = this.getRelativeLabelForSeat(event.victimSeat);
+          this.showSeatBubbleByAbsoluteSeat(event.ownerSeat, "伏兵反客！", 1600, true);
+          this.showToast(
+            `♠Q 智计伏兵触发！${victimLabel}打出的${formatComboLabel(event.combo)}反归${ownerLabel}所有！`,
+            2600,
+          );
+          break;
+        }
+        case "PALLAS_TRAP_DISARMED":
+          PaperSound.play("cut");
+          this.showToast("✂ 凯撒剪破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
+          break;
         case "ROUND_SETTLED":
           PaperSound.play("bell");
           break;
@@ -592,14 +685,18 @@ export class SkillPokerApp {
       this.visualMode = "result";
     } else {
       this.screen = "table";
-      this.visualMode = this.isMyCaesarWindow() ? "cut" : "ready";
+      this.visualMode = this.isMyCaesarWindow()
+        ? "cut"
+        : this.isMyTrapSetup()
+          ? "trap-setup"
+          : "ready";
     }
 
     this.app.dataset.screen = this.screen;
     this.app.dataset.mode = this.visualMode;
 
     const mySeatView = snapshot.seats[snapshot.viewerSeat];
-    if (mySeatView.characterId === "lahire" || mySeatView.characterId === "caesar") {
+    if (isPlayableCharacterId(mySeatView.characterId)) {
       this.selectedHero = mySeatView.characterId;
     }
     this.app.dataset.hero = this.selectedHero;
@@ -612,6 +709,12 @@ export class SkillPokerApp {
     const myHandIdSet = new Set(snapshot.myHand.map((c) => c.id));
     for (const id of [...this.selectedIds]) {
       if (!myHandIdSet.has(id)) this.selectedIds.delete(id);
+    }
+    for (const id of [...this.trapDraftIds]) {
+      if (!myHandIdSet.has(id)) this.trapDraftIds.delete(id);
+    }
+    if (!this.isMyTrapSetup()) {
+      this.trapDraftIds.clear();
     }
     const tableIdSet = new Set(snapshot.tableCards.map((c) => c.id));
     for (const id of [...this.cutTargetIds]) {
@@ -627,6 +730,13 @@ export class SkillPokerApp {
   }
 
   private reconcileCardZones(snapshot: PlayerViewState): void {
+    const handHost = queryRequired<HTMLElement>("#hand");
+    for (const card of [...snapshot.myHand, ...snapshot.tableCards, ...snapshot.discardCards]) {
+      if (!this.cardById.has(card.id)) {
+        this.registerAnimatedCard(card, handHost);
+      }
+    }
+
     const rel = getRelativeSeats(snapshot.viewerSeat);
     const handIds = snapshot.myHand.map((c) => c.id);
     const playedIds = snapshot.tableCards.map((c) => c.id);
@@ -728,6 +838,20 @@ export class SkillPokerApp {
       });
     }
 
+    if (this.pendingGeneratedIds.size > 0) {
+      const generatedNow = [...this.pendingGeneratedIds];
+      this.pendingGeneratedIds.clear();
+      for (const genId of generatedNow) {
+        const anim = this.cardById.get(genId);
+        if (!anim || !newHand.includes(anim)) continue;
+        motions.set(anim, (item, goal) => {
+          Motion.snap(item, { ...this.desk.middle, flip: 180, alpha: 1 });
+          item.element.style.zIndex = "560";
+          Motion.fly(item, { ...goal, alpha: 1 }, 320, 40, 68, 24);
+        });
+      }
+    }
+
     this.layout(motions);
   }
 
@@ -809,7 +933,7 @@ export class SkillPokerApp {
       const spread = Math.max(size, handEnd - handStart - size);
       const step = Math.min(size * 0.76, spread / Math.max(1, columns - 1));
       const focus = this.hovered === card && !this.drag;
-      const raised = this.selectedIds.has(card.id);
+      const raised = this.selectedIds.has(card.id) || this.trapDraftIds.has(card.id);
       const lift = raised ? size * (mobile ? 0.2 : 0.275) : focus ? size * 0.115 : 0;
       const x = (handStart + handEnd) / 2 + position * step;
       const y = height * (mobile ? (rows ? 0.66 + row * 0.12 : 0.72) : 0.83);
@@ -880,6 +1004,10 @@ export class SkillPokerApp {
   ): void {
     const canCutTable = this.isMyCaesarWindow();
     const canTouchHand = this.screen === "table";
+    const mySkill = this.snapshot?.seats[this.snapshot.viewerSeat]?.skillState;
+    const confirmedTraps = new Set<string>(
+      mySkill?.kind === "pallas" ? mySkill.trappedCardIds : [],
+    );
 
     for (const zone of ["discard", "left", "right", "stock", "played", "hand"] as const) {
       const pile = this.zones[zone];
@@ -887,6 +1015,9 @@ export class SkillPokerApp {
         const goal = this.targetPose(card, zone, index, pile.length);
         const interactive =
           (canTouchHand && zone === "hand") || (canCutTable && zone === "played");
+        const isSelected = this.selectedIds.has(card.id) || this.trapDraftIds.has(card.id);
+        const isTrapped =
+          zone === "hand" && (this.trapDraftIds.has(card.id) || confirmedTraps.has(card.id));
         card.element.dataset.zone = zone;
         card.element.style.zIndex = String(ZONE_DEPTHS[zone] + index);
         card.element.style.pointerEvents = interactive ? "auto" : "none";
@@ -895,8 +1026,9 @@ export class SkillPokerApp {
           "aria-hidden",
           String(zone !== "hand" && !(zone === "played" && this.screen === "table")),
         );
-        card.element.setAttribute("aria-pressed", String(this.selectedIds.has(card.id)));
-        card.element.classList.toggle("selected", this.selectedIds.has(card.id));
+        card.element.setAttribute("aria-pressed", String(isSelected));
+        card.element.classList.toggle("selected", isSelected);
+        card.element.classList.toggle("is-trapped", isTrapped);
         card.element.classList.toggle("cut-target", this.cutTargetIds.has(card.id));
         card.zone = zone;
 
@@ -982,7 +1114,8 @@ export class SkillPokerApp {
       const el = queryRequired<HTMLElement>(`[data-seat="${key}"]`);
       el.classList.toggle("landlord", snapshot.landlordSeat === absSeat);
       const isTurn =
-        (snapshot.phase === "turn_play" && snapshot.currentSeat === absSeat) ||
+        ((snapshot.phase === "turn_play" || snapshot.phase === "trap_setup") &&
+          snapshot.currentSeat === absSeat) ||
         (snapshot.phase === "pending_resolve" && snapshot.pendingResolve?.responderSeat === absSeat);
       el.classList.toggle("is-turn", isTurn);
       this.updateSeatScore(key, snapshot.seats[absSeat].score);
@@ -1022,12 +1155,10 @@ export class SkillPokerApp {
     }
     this.drawButton.disabled = snapshot.phase !== "landlord_reveal";
 
-    // Skill ticket (La Hire / Caesar)
-    const isCaesar = selfSeat.skillState.kind === "caesar";
-    const isLaHire = selfSeat.skillState.kind === "lahire";
-    queryRequired<HTMLElement>("#skill-action-label").textContent = isCaesar ? "CUT" : "DOUBLE";
-
-    if (isLaHire && selfSeat.skillState.kind === "lahire") {
+    // Skill ticket (La Hire / Caesar / Argine / Pallas)
+    const skillLabelEl = queryRequired<HTMLElement>("#skill-action-label");
+    if (selfSeat.skillState.kind === "lahire") {
+      skillLabelEl.textContent = "DOUBLE";
       queryRequired<HTMLElement>("#hire-count").textContent = `${pad2(selfSeat.skillState.progress)}/${selfSeat.skillState.threshold}`;
       const awake = selfSeat.skillState.awakened;
       if (awake && !this.lastKnownAwakened && !this.reducedMotion.matches) {
@@ -1036,10 +1167,46 @@ export class SkillPokerApp {
       this.lastKnownAwakened = awake;
       this.cutButton.classList.toggle("awakened", awake);
       this.cutButton.title = `双接 · 己方已出 ${selfSeat.skillState.progress} / ${selfSeat.skillState.threshold} 张`;
-    } else if (isCaesar && selfSeat.skillState.kind === "caesar") {
+      this.argineBannerEl.hidden = true;
+    } else if (selfSeat.skillState.kind === "caesar") {
+      skillLabelEl.textContent = "CUT";
       queryRequired<HTMLElement>("#caesar-count").textContent = `${pad2(selfSeat.skillState.charges)}/${pad2(selfSeat.skillState.quota)}`;
       this.cutButton.classList.remove("awakened");
       this.cutButton.title = `分而治之 · 剩余 ${selfSeat.skillState.charges} 次 / ${selfSeat.skillState.quota} 张`;
+      this.argineBannerEl.hidden = true;
+    } else if (selfSeat.skillState.kind === "argine") {
+      skillLabelEl.textContent = selfSeat.skillState.awakened ? "ANAGRAM" : "MISSION";
+      const awake = selfSeat.skillState.awakened;
+      if (awake && !this.lastKnownAwakened && !this.reducedMotion.matches) {
+        this.cutButton.animate({ transform: ["rotateX(180deg)", "rotateX(0deg)"] }, 390);
+      }
+      this.lastKnownAwakened = awake;
+      this.cutButton.classList.toggle("awakened", awake);
+      queryRequired<HTMLElement>("#argine-count").textContent = awake
+        ? `${pad2(selfSeat.skillState.chargesLeft)}/${pad2(selfSeat.skillState.maxCharges)}`
+        : selfSeat.skillState.mission?.targetRank
+          ? `单${selfSeat.skillState.mission.targetRank}`
+          : "待觉醒";
+      const missionLabel = selfSeat.skillState.mission?.label ?? "随机牌型";
+      this.cutButton.title = awake
+        ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft} 次复制字母牌`
+        : `密文任务：${missionLabel}`;
+      this.argineBannerEl.hidden = this.screen !== "table";
+      this.argineBannerEl.classList.toggle("is-awakened", awake);
+      this.argineBannerEl.textContent = awake
+        ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft}/${selfSeat.skillState.maxCharges} 次`
+        : `密文任务：${missionLabel}`;
+    } else if (selfSeat.skillState.kind === "pallas") {
+      skillLabelEl.textContent = "TRAP";
+      const remaining = selfSeat.skillState.trappedCardIds.length;
+      queryRequired<HTMLElement>("#pallas-count").textContent = `${pad2(remaining)}/${pad2(selfSeat.skillState.maxTraps)}`;
+      this.cutButton.classList.toggle("awakened", this.isMyTrapSetup() || remaining > 0);
+      this.cutButton.title = !selfSeat.skillState.setupDone
+        ? "智计伏兵 · 开局可暗置标记最多 2 张陷阱牌"
+        : `智计伏兵 · 手中尚余 ${remaining} 张陷阱牌（已触发 ${selfSeat.skillState.triggeredCount} 次）`;
+      this.argineBannerEl.hidden = true;
+    } else {
+      this.argineBannerEl.hidden = true;
     }
 
     // Auction Panel
@@ -1134,6 +1301,20 @@ export class SkillPokerApp {
       tag.hidden = false;
       tag.classList.remove("awakened-tag");
       tag.textContent = `削牌 ${seat.skillState.charges}次/${seat.skillState.quota}张`;
+    } else if (seat.skillState.kind === "argine") {
+      tag.hidden = false;
+      tag.classList.toggle("awakened-tag", seat.skillState.awakened);
+      tag.textContent = seat.skillState.awakened
+        ? `密文 ${seat.skillState.chargesLeft}/${seat.skillState.maxCharges}`
+        : seat.skillState.mission
+          ? seat.skillState.mission.label
+          : "密文任务";
+    } else if (seat.skillState.kind === "pallas") {
+      tag.hidden = false;
+      tag.classList.toggle("awakened-tag", seat.skillState.triggeredCount > 0);
+      tag.textContent = !seat.skillState.setupDone
+        ? "布伏待定"
+        : `伏兵 ${seat.skillState.placedCount} · 触发 ${seat.skillState.triggeredCount}`;
     } else {
       tag.hidden = true;
     }
@@ -1142,9 +1323,25 @@ export class SkillPokerApp {
   private syncInteractionControls(snapshot: PlayerViewState): void {
     const isMyTurn = snapshot.phase === "turn_play" && snapshot.currentSeat === snapshot.viewerSeat;
     const isCaesarWindow = this.isMyCaesarWindow();
+    const isTrapSetup = this.isMyTrapSetup();
 
     this.app.classList.toggle("cut-mode", isCaesarWindow);
-    this.cutButton.setAttribute("aria-pressed", String(isCaesarWindow));
+    this.cutButton.setAttribute("aria-pressed", String(isCaesarWindow || isTrapSetup));
+
+    // Inline Pallas Trap Setup Bar (opening phase only)
+    if (isTrapSetup && this.screen === "table") {
+      this.trapBar.hidden = false;
+      const picked = this.trapDraftIds.size;
+      this.trapPreviewEl.textContent =
+        picked === 0
+          ? "开局布伏 · 点选手牌暗标最多 2 张陷阱牌（他人接牌时反归你所有）"
+          : `已标记 ${picked}/2 张陷阱牌 · 仅自己可见，确认后开打`;
+      this.trapConfirmBtn.textContent = `确认布伏 (${picked}/2)`;
+      this.trapConfirmBtn.disabled = false;
+      this.trapSkipBtn.disabled = false;
+    } else {
+      this.trapBar.hidden = true;
+    }
 
     // Double-receive banner
     if (snapshot.doubleReceive && this.screen === "table") {
@@ -1214,11 +1411,16 @@ export class SkillPokerApp {
         ? "双接第 2 手必须继续压制"
         : "过牌";
 
-    this.cutButton.disabled = this.screen !== "table" || (!isCaesarWindow && !isMyTurn);
+    this.cutButton.disabled = this.screen !== "table" || (!isCaesarWindow && !isMyTurn && !isTrapSetup);
 
     // Table status hint
     if (this.screen === "table") {
-      if (isCaesarWindow) {
+      if (isTrapSetup) {
+        this.statusEl.textContent = "♠Q 智计伏兵 · 点选手牌标记最多 2 张陷阱牌后确认";
+      } else if (snapshot.phase === "trap_setup") {
+        const who = this.getRelativeLabelForSeat(snapshot.currentSeat);
+        this.statusEl.textContent = `${who} 正在暗置开局伏兵…`;
+      } else if (isCaesarWindow) {
         this.statusEl.textContent = "分而治之响应窗口 · 点选桌牌后确认削牌或放过";
       } else if (snapshot.phase === "pending_resolve" && snapshot.pendingResolve) {
         const who = this.getRelativeLabelForSeat(snapshot.pendingResolve.responderSeat);
@@ -1294,6 +1496,35 @@ export class SkillPokerApp {
     );
   }
 
+  private isMyTrapSetup(): boolean {
+    return (
+      this.snapshot?.phase === "trap_setup" &&
+      this.snapshot.currentSeat === this.snapshot.viewerSeat
+    );
+  }
+
+  private toggleTrapDraft(id: string): void {
+    if (!this.isMyTrapSetup()) return;
+    if (this.trapDraftIds.has(id)) {
+      this.trapDraftIds.delete(id);
+      PaperSound.play("slide");
+      return;
+    }
+    if (this.trapDraftIds.size >= 2) {
+      this.showToast("最多只能标记 2 张陷阱牌", 1400);
+      return;
+    }
+    this.trapDraftIds.add(id);
+    PaperSound.play("slide");
+  }
+
+  private async confirmTrapSetup(skip: boolean): Promise<void> {
+    if (!this.isMyTrapSetup()) return;
+    const cardIds = skip ? [] : [...this.trapDraftIds];
+    this.trapDraftIds.clear();
+    await this.dispatchAction({ type: "confirm_traps", cardIds });
+  }
+
   private getSelectedCards(snapshot: PlayerViewState): Card[] {
     return snapshot.myHand.filter((c) => this.selectedIds.has(c.id));
   }
@@ -1363,6 +1594,25 @@ export class SkillPokerApp {
           `分而治之 · 剩余 ${selfSeat.skillState.charges} 次 / ${selfSeat.skillState.quota} 张，在他人出牌后响应发动`,
         );
       }
+      return;
+    }
+    if (selfSeat.skillState.kind === "argine") {
+      const mission = selfSeat.skillState.mission?.label ?? "随机牌型";
+      this.showToast(
+        selfSeat.skillState.awakened
+          ? `密文重铸已觉醒 · 剩余 ${selfSeat.skillState.chargesLeft} 次，每次出牌复制 1 张已有 J/Q/K/A 入手`
+          : `密文任务：${mission} · 完成后觉醒获 6 次字母牌复制`,
+      );
+      return;
+    }
+    if (selfSeat.skillState.kind === "pallas") {
+      if (this.isMyTrapSetup()) {
+        void this.confirmTrapSetup(false);
+      } else {
+        this.showToast(
+          `智计伏兵 · 手中剩余 ${selfSeat.skillState.trappedCardIds.length} 张陷阱牌（已触发 ${selfSeat.skillState.triggeredCount} 次），仅开局可标记`,
+        );
+      }
     }
   }
 
@@ -1381,6 +1631,7 @@ export class SkillPokerApp {
     this.drag = null;
     this.hovered = null;
     this.selectedIds.clear();
+    this.trapDraftIds.clear();
     this.layout();
   }
 
@@ -1394,6 +1645,11 @@ export class SkillPokerApp {
       return;
     }
     event.preventDefault();
+    if (this.isMyTrapSetup()) {
+      this.toggleTrapDraft(card.id);
+      this.layout();
+      return;
+    }
     this.drag = {
       id: event.pointerId,
       start: card,

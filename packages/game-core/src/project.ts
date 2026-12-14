@@ -1,4 +1,4 @@
-import { STANDARD_DECK, sortCardsDesc } from "./cards.js";
+import { STANDARD_DECK, isGeneratedCardId, sortCardsDesc } from "./cards.js";
 import type {
   CharacterSkillState,
   GameEvent,
@@ -9,12 +9,25 @@ import type {
   SeatIndex,
 } from "./types.js";
 
-function cloneSkillState(skill: CharacterSkillState): CharacterSkillState {
+function cloneSkillState(skill: CharacterSkillState, isOwner: boolean): CharacterSkillState {
   if (skill.kind === "lahire") {
     return { ...skill };
   }
   if (skill.kind === "caesar") {
     return { ...skill };
+  }
+  if (skill.kind === "argine") {
+    return {
+      ...skill,
+      mission: skill.mission ? { ...skill.mission } : null,
+    };
+  }
+  if (skill.kind === "pallas") {
+    return {
+      ...skill,
+      // Strict anti-cheat: never expose Pallas's marked trap card IDs to any other seat
+      trappedCardIds: isOwner ? skill.trappedCardIds.slice() : [],
+    };
   }
   return { kind: "none" };
 }
@@ -41,7 +54,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
         : state.landlordSeat === seat.seat
           ? "landlord"
           : "farmer",
-    skillState: cloneSkillState(seat.skillState),
+    skillState: cloneSkillState(seat.skillState, seat.seat === viewerSeat),
   })) as [PublicSeatView, PublicSeatView, PublicSeatView];
 
   const pendingResolve: PublicPendingResolveView | null = state.pendingResolve
@@ -59,6 +72,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
 
   const showBottom =
     state.phase === "landlord_reveal" ||
+    state.phase === "trap_setup" ||
     state.phase === "turn_play" ||
     state.phase === "pending_resolve" ||
     state.phase === "turn_advance" ||
@@ -103,18 +117,25 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
 }
 
 /**
- * All GameEvents emitted by the engine are already public-safe (no hidden hands).
- * Kept as a dedicated projection hook so future private-hand skills can sanitize cleanly per seat.
+ * Sanitizes per-seat private information in GameEvents (e.g., strips generated card IDs for non-owners).
  */
-export function sanitizeEventsForSeat(events: readonly GameEvent[], _viewerSeat: SeatIndex): GameEvent[] {
-  return events.slice();
+export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: SeatIndex): GameEvent[] {
+  return events.map((ev) => {
+    if (ev.type === "ARGINE_LETTER_ADDED" && ev.seat !== viewerSeat) {
+      return {
+        ...ev,
+        card: null,
+      };
+    }
+    return ev;
+  });
 }
 
 const VALID_STANDARD_IDS = new Set<string>(STANDARD_DECK.map((c) => c.id));
 
 /**
- * Verifies the 54-card conservation invariant across all piles:
- * hand[0] + hand[1] + hand[2] + bottom + table + discard === 54 unique standard cards.
+ * Verifies strict card conservation across all piles:
+ * hand[0] + hand[1] + hand[2] + bottom + table + discard === 54 unique standard cards + generatedCardsCount unique generated cards.
  */
 export function verifyDeckConservation(state: GameState): { ok: true } | { ok: false; reason: string } {
   if (state.phase === "character_select") {
@@ -125,7 +146,7 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
       state.bottomCards.length +
       state.tableCards.length +
       state.discardPile.length;
-    if (total === 0 || total === 54) return { ok: true };
+    if (total === 0 || total === 54 + state.generatedCardsCount) return { ok: true };
     return { ok: false, reason: `Unexpected card count in character_select: ${total}` };
   }
 
@@ -138,22 +159,36 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
     ...state.discardPile,
   ];
 
-  if (all.length !== 54) {
+  const expectedTotal = 54 + state.generatedCardsCount;
+  if (all.length !== expectedTotal) {
     return {
       ok: false,
-      reason: `Card count conservation violated: expected 54, got ${all.length} (hands=${state.seats[0].hand.length}+${state.seats[1].hand.length}+${state.seats[2].hand.length}, bottom=${state.bottomCards.length}, table=${state.tableCards.length}, discard=${state.discardPile.length})`,
+      reason: `Card count conservation violated: expected ${expectedTotal}, got ${all.length} (hands=${state.seats[0].hand.length}+${state.seats[1].hand.length}+${state.seats[2].hand.length}, bottom=${state.bottomCards.length}, table=${state.tableCards.length}, discard=${state.discardPile.length}, generated=${state.generatedCardsCount})`,
     };
   }
 
   const seen = new Set<string>();
+  let standardCount = 0;
+  let generatedCount = 0;
   for (const card of all) {
-    if (!VALID_STANDARD_IDS.has(card.id)) {
+    const isStandard = VALID_STANDARD_IDS.has(card.id);
+    const isGenerated = isGeneratedCardId(card.id);
+    if (!isStandard && !isGenerated) {
       return { ok: false, reason: `Unknown card id: ${card.id}` };
     }
     if (seen.has(card.id)) {
       return { ok: false, reason: `Duplicate card id detected: ${card.id}` };
     }
     seen.add(card.id);
+    if (isStandard) standardCount += 1;
+    else generatedCount += 1;
+  }
+
+  if (standardCount !== 54 || generatedCount !== state.generatedCardsCount) {
+    return {
+      ok: false,
+      reason: `Card partition mismatch: standard=${standardCount}/54, generated=${generatedCount}/${state.generatedCardsCount}`,
+    };
   }
 
   return { ok: true };

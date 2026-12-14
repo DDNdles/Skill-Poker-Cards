@@ -3,9 +3,11 @@ import {
   createGameState,
   decideBid,
   decideCaesarReaction,
+  decidePallasTraps,
   decideTurnAction,
   dispatch,
   projectStateForSeat,
+  sanitizeEventsForSeat,
   verifyDeckConservation,
 } from "../src/index.js";
 import type { CharacterId, SeatIndex } from "../src/index.js";
@@ -54,22 +56,82 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     const revealedView = projectStateForSeat(state, 1);
     expect(revealedView.revealedBottomCards).toHaveLength(3);
   });
+
+  it("never leaks Pallas's marked trap card IDs or Argine's newly generated card IDs to opponents", () => {
+    let state = createGameState({
+      seed: 3030,
+      seats: [
+        { characterId: "s_q_pallas", isAI: false },
+        { characterId: "c_q_argine", isAI: true },
+        { characterId: "caesar", isAI: true },
+      ],
+    });
+    state = dispatch(state, { type: "start_round", seed: 3030, startingBidder: 0 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).state;
+    state = dispatch(state, { type: "confirm_landlord" }).state;
+    expect(state.phase).toBe("trap_setup");
+
+    const trapIds = [state.seats[0].hand[0]!.id, state.seats[0].hand[1]!.id];
+    const trapRes = dispatch(state, { type: "confirm_traps", seat: 0, cardIds: trapIds });
+    expect(trapRes.ok).toBe(true);
+    state = trapRes.state;
+
+    // Pallas herself sees her trap IDs
+    const pallasView = projectStateForSeat(state, 0);
+    expect(pallasView.seats[0].skillState.kind).toBe("pallas");
+    if (pallasView.seats[0].skillState.kind === "pallas") {
+      expect(pallasView.seats[0].skillState.trappedCardIds).toEqual(trapIds);
+    }
+
+    // Opponents MUST NOT see Pallas's trap IDs
+    const opponentView = projectStateForSeat(state, 1);
+    expect(opponentView.seats[0].skillState.kind).toBe("pallas");
+    if (opponentView.seats[0].skillState.kind === "pallas") {
+      expect(opponentView.seats[0].skillState.trappedCardIds).toEqual([]);
+    }
+    const serializedOpponent = JSON.stringify(opponentView);
+    expect(serializedOpponent).not.toContain(`"${trapIds[0]}"`);
+    expect(serializedOpponent).not.toContain(`"${trapIds[1]}"`);
+
+    // Sanitized events hide Argine's generated card details from other seats
+    const fakeGenEvent = [
+      {
+        type: "ARGINE_LETTER_ADDED" as const,
+        seat: 1 as const,
+        card: {
+          id: "GEN-1-1-S-K",
+          suit: "S" as const,
+          rank: "K" as const,
+          rankValue: 13,
+          isRed: false,
+          label: "♠K",
+          isGenerated: true,
+        },
+        chargesLeft: 5,
+      },
+    ];
+    expect(sanitizeEventsForSeat(fakeGenEvent, 1)[0]).toMatchObject({ card: { id: "GEN-1-1-S-K" } });
+    expect(sanitizeEventsForSeat(fakeGenEvent, 0)[0]).toMatchObject({ card: null });
+  });
 });
 
 describe("50-match randomized AI-vs-AI stress test", () => {
-  it("completes 50 full games with zero deadlocks, zero errors, strict 54-card conservation, and <100ms AI decisions", () => {
+  it("completes 50 full games with zero deadlocks, zero errors, strict card conservation, and <100ms AI decisions", () => {
     const roster: [CharacterId, CharacterId, CharacterId][] = [
-      ["lahire", "caesar", "h_q_judith"],
-      ["caesar", "lahire", "c_j_lancelot"],
+      ["lahire", "caesar", "c_q_argine"],
+      ["c_q_argine", "s_q_pallas", "caesar"],
       ["s_q_pallas", "lahire", "caesar"],
-      ["caesar", "caesar", "lahire"],
-      ["lahire", "lahire", "caesar"],
+      ["s_q_pallas", "c_q_argine", "lahire"],
+      ["caesar", "c_q_argine", "s_q_pallas"],
     ];
 
     let totalSteps = 0;
     let maxDecisionMs = 0;
     let caesarCutsTriggered = 0;
     let laHireAwakenings = 0;
+    let argineAwakenings = 0;
+    let argineLettersAdded = 0;
+    let pallasTrapsTriggered = 0;
 
     for (let matchIdx = 0; matchIdx < 50; matchIdx += 1) {
       const lineup = roster[matchIdx % roster.length]!;
@@ -108,6 +170,15 @@ describe("50-match randomized AI-vs-AI stress test", () => {
           res = dispatch(state, { type: "confirm_landlord" });
           expect(res.ok, res.error?.message).toBe(true);
           state = res.state;
+        } else if (state.phase === "trap_setup") {
+          const seat = state.currentSeat;
+          const view = projectStateForSeat(state, seat);
+          const t0 = performance.now();
+          const trapIds = decidePallasTraps(view);
+          maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
+          res = dispatch(state, { type: "confirm_traps", seat, cardIds: trapIds });
+          expect(res.ok, res.error?.message).toBe(true);
+          state = res.state;
         } else if (state.phase === "pending_resolve" && state.pendingResolve) {
           const responder = state.pendingResolve.responderSeat;
           const view = projectStateForSeat(state, responder);
@@ -143,6 +214,9 @@ describe("50-match randomized AI-vs-AI stress test", () => {
           expect(res.ok, `Match ${matchIdx} step ${steps}: ${res.error?.message}`).toBe(true);
           for (const ev of res.events) {
             if (ev.type === "LA_HIRE_AWAKENED") laHireAwakenings += 1;
+            if (ev.type === "ARGINE_AWAKENED") argineAwakenings += 1;
+            if (ev.type === "ARGINE_LETTER_ADDED") argineLettersAdded += 1;
+            if (ev.type === "PALLAS_TRAP_TRIGGERED") pallasTrapsTriggered += 1;
           }
           state = res.state;
         } else {
@@ -163,5 +237,8 @@ describe("50-match randomized AI-vs-AI stress test", () => {
     expect(maxDecisionMs).toBeLessThan(100);
     expect(laHireAwakenings).toBeGreaterThan(0);
     expect(caesarCutsTriggered).toBeGreaterThan(0);
+    expect(argineAwakenings).toBeGreaterThan(0);
+    expect(argineLettersAdded).toBeGreaterThan(0);
+    expect(pallasTrapsTriggered).toBeGreaterThan(0);
   });
 });

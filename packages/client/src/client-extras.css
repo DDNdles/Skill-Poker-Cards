@@ -123,9 +123,109 @@
   margin-top: .45vh;
 }
 
-[data-screen="select"] .character-options {
-  top: 24.5%;
-  height: 56%;
+[data-screen="select"] .character-options.four-heroes {
+  top: 21.2%;
+  height: 61.5%;
+  width: min(94%, 166vh);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: min(1.8vw, 22px);
+  align-items: stretch;
+}
+
+.four-heroes .figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  height: 100%;
+  --slant: -2deg;
+  --lean: -1.2deg;
+}
+
+.four-heroes .figure.caesar {
+  --accent: var(--red);
+  --paper-back: var(--blue);
+  --slant: 1.8deg;
+  --lean: 1.2deg;
+}
+
+.four-heroes .figure.argine {
+  --accent: var(--mint);
+  --paper-back: var(--red);
+  --slant: -1.6deg;
+  --lean: -1deg;
+}
+
+.four-heroes .figure.pallas {
+  --accent: var(--blue);
+  --paper-back: var(--ink);
+  --slant: 2deg;
+  --lean: 1deg;
+}
+
+.four-heroes .display,
+.four-heroes .caesar .display {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  height: 58%;
+  flex: 0 0 58%;
+}
+
+.four-heroes .chosen {
+  bottom: -6%;
+  width: 72%;
+  font-size: clamp(11px, min(1.05vw, 1.7vh), 16px);
+}
+
+.four-heroes .note,
+.four-heroes .caesar .note {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  translate: none;
+  width: 96%;
+  margin-top: 1.2vh;
+  font-size: clamp(10px, min(.86vw, 1.44vh), 14px);
+}
+
+.four-heroes .figure:is(:hover, :focus-visible) .note {
+  rotate: calc(var(--slant) * .45);
+  translate: 0 -4px;
+}
+
+.four-heroes .note-leaf {
+  padding: 1.25em 1.05em 1.15em 1.15em;
+}
+
+.four-heroes .rule-icon {
+  width: 1.35em;
+  height: 1.35em;
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  [data-screen="select"] .character-options.four-heroes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 1.2vh 2.4vw;
+    top: 20%;
+    height: 64%;
+  }
+
+  .four-heroes .display,
+  .four-heroes .caesar .display {
+    height: 54%;
+    flex-basis: 54%;
+  }
+
+  .four-heroes .note-leaf {
+    padding: .85em .85em .8em;
+  }
 }
 
 /* Avoid sandbox toolbar overlap with corner reaction toggle */
@@ -469,4 +569,130 @@
 .double-receive {
   bottom: 10.6%;
   z-index: 28;
+}
+
+/* Four-hero skill button icons & counters */
+.argine-icon,
+.pallas-icon {
+  height: 100%;
+  width: 54%;
+  object-fit: contain;
+  rotate: -8deg;
+}
+
+[data-hero="lahire"] .scissors,
+[data-hero="lahire"] #caesar-count,
+[data-hero="lahire"] .argine-icon,
+[data-hero="lahire"] #argine-count,
+[data-hero="lahire"] .pallas-icon,
+[data-hero="lahire"] #pallas-count {
+  display: none;
+}
+
+[data-hero="caesar"] .swords,
+[data-hero="caesar"] #hire-count,
+[data-hero="caesar"] .argine-icon,
+[data-hero="caesar"] #argine-count,
+[data-hero="caesar"] .pallas-icon,
+[data-hero="caesar"] #pallas-count {
+  display: none;
+}
+
+[data-hero="c_q_argine"] .scissors,
+[data-hero="c_q_argine"] #caesar-count,
+[data-hero="c_q_argine"] .swords,
+[data-hero="c_q_argine"] #hire-count,
+[data-hero="c_q_argine"] .pallas-icon,
+[data-hero="c_q_argine"] #pallas-count {
+  display: none;
+}
+
+[data-hero="s_q_pallas"] .scissors,
+[data-hero="s_q_pallas"] #caesar-count,
+[data-hero="s_q_pallas"] .swords,
+[data-hero="s_q_pallas"] #hire-count,
+[data-hero="s_q_pallas"] .argine-icon,
+[data-hero="s_q_pallas"] #argine-count {
+  display: none;
+}
+
+/* Argine per-round mission pill cleanly below multiplier rosette on felt table */
+.argine-banner {
+  position: absolute;
+  z-index: 27;
+  top: 23.5%;
+  left: 50%;
+  translate: -50% 0;
+  padding: .24em .88em;
+  background: var(--card);
+  color: var(--blue);
+  font: 900 clamp(11px, 1.48vh, 15px)/1.18 var(--sans);
+  white-space: nowrap;
+  clip-path: polygon(2% 4%, 99% 0, 98% 96%, 0 100%);
+  filter: url(#die) var(--surface);
+  pointer-events: none;
+}
+
+.argine-banner.is-awakened {
+  background: var(--red);
+  color: var(--card);
+}
+
+/* Pallas opening trap setup bar */
+.trap-bar {
+  border-left: 4px solid var(--blue);
+}
+
+.table:has(.trap-bar:not([hidden])) .table-status,
+.table:has(.trap-bar:not([hidden])) .double-receive {
+  visibility: hidden;
+}
+
+.table:has(.trap-bar:not([hidden])) .toast {
+  top: 12%;
+  bottom: auto;
+}
+
+/* Die-cut paper stamps on cards (Pallas hidden trap seal & Argine generated letter card) */
+.trap-seal,
+.gen-stamp {
+  position: absolute;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  font: 900 12px/1 var(--sans);
+  pointer-events: none;
+  clip-path: polygon(10% 0, 94% 4%, 100% 90%, 6% 100%);
+}
+
+.trap-seal {
+  display: none;
+  top: 42%;
+  left: 4px;
+  background: var(--red);
+  color: var(--card);
+  box-shadow: 0 2px 3px #10182944;
+}
+
+.card.is-trapped .trap-seal {
+  display: inline-flex;
+}
+
+.card.is-trapped .face {
+  box-shadow: inset 0 0 0 3.5px var(--red), inset -1px -3px #9c2b1f;
+}
+
+.gen-stamp {
+  bottom: 6px;
+  left: 6px;
+  background: var(--mint);
+  color: var(--ink);
+  box-shadow: 0 1px 2px #10182938;
+}
+
+.card.generated-card .face {
+  box-shadow: inset 0 0 0 2.5px var(--mint);
 }

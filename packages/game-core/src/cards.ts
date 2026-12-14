@@ -110,12 +110,57 @@ export const STANDARD_DECK: readonly Card[] = (() => {
 
 const CARD_BY_ID = new Map<CardId, Card>(STANDARD_DECK.map((card) => [card.id, card]));
 
+export const LETTER_RANKS: ReadonlySet<CardRank> = new Set<CardRank>(["J", "Q", "K", "A"]);
+
+export const GENERATED_CARD_ID_REGEX = /^GEN-([0-9]+)-([0-9]+)-(S|H|D|C)-(J|Q|K|A)$/;
+
+export function isLetterCard(card: Card): boolean {
+  return LETTER_RANKS.has(card.rank);
+}
+
+export function isGeneratedCardId(id: CardId): boolean {
+  return GENERATED_CARD_ID_REGEX.test(id);
+}
+
+export function isValidCardId(id: CardId): boolean {
+  return CARD_BY_ID.has(id) || isGeneratedCardId(id);
+}
+
+export function createGeneratedLetterCard(source: Card, roundNumber: number, seq: number): Card {
+  const suit = source.suit === "JOKER" ? "S" : source.suit;
+  const rank = isLetterCard(source) ? source.rank : "A";
+  const isRed = suit === "H" || suit === "D";
+  return Object.freeze({
+    id: `GEN-${roundNumber}-${seq}-${suit}-${rank}`,
+    suit,
+    rank,
+    rankValue: RANK_VALUE_MAP[rank],
+    isRed,
+    label: `${SUIT_SYMBOL[suit]}${rank}`,
+    isGenerated: true,
+  });
+}
+
 export function createStandardDeck(): Card[] {
   return [...STANDARD_DECK];
 }
 
 export function getCardById(id: CardId): Card | undefined {
-  return CARD_BY_ID.get(id);
+  const standard = CARD_BY_ID.get(id);
+  if (standard) return standard;
+  const match = GENERATED_CARD_ID_REGEX.exec(id);
+  if (!match) return undefined;
+  const suit = match[3] as Exclude<Suit, "JOKER">;
+  const rank = match[4] as "J" | "Q" | "K" | "A";
+  return Object.freeze({
+    id,
+    suit,
+    rank,
+    rankValue: RANK_VALUE_MAP[rank],
+    isRed: suit === "H" || suit === "D",
+    label: `${SUIT_SYMBOL[suit]}${rank}`,
+    isGenerated: true,
+  });
 }
 
 /** Sort cards descending by rankValue (Big Joker -> 3), then by suit order S/H/D/C. */

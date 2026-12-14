@@ -41,6 +41,10 @@ function setupControlledPlayState(opts: {
   expect(r.ok).toBe(true);
   r = dispatch(r.state, { type: "confirm_landlord" });
   expect(r.ok).toBe(true);
+  while (r.state.phase === "trap_setup") {
+    r = dispatch(r.state, { type: "confirm_traps", seat: r.state.currentSeat, cardIds: [] });
+    expect(r.ok).toBe(true);
+  }
 
   const state = r.state;
   const used = new Set<string>([...opts.hands[0], ...opts.hands[1], ...opts.hands[2]]);
@@ -410,5 +414,188 @@ describe("Multiplier & Spring settlement formula", () => {
       multiplier: 24,
       deltas: [48, -24, -24],
     });
+  });
+});
+
+describe("Argine (♣Q) Anagram Letter Recast skill rules", () => {
+  it("assigns a random mission on deal, awakens on matching combo, duplicates existing J/Q/K/A up to 6 times, and skips without spending when no letter cards remain", () => {
+    const state = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["c_q_argine", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        // Argine: 333+4 (triple_one) + 5 + 6 + 7 + K (letter card) + 8 + 9 + 10
+        ["S-3", "H-3", "D-3", "S-4", "S-5", "S-6", "S-7", "S-8", "S-9", "S-10", "S-K"],
+        ["H-A", "H-2"],
+        ["C-A", "C-2"],
+      ],
+    });
+
+    expect(state.seats[0].skillState.kind).toBe("argine");
+    if (state.seats[0].skillState.kind !== "argine") throw new Error("expected argine");
+    expect(state.seats[0].skillState.mission).not.toBeNull();
+
+    // Force mission to triple_group for deterministic awakening verification
+    state.seats[0].skillState.mission = { kind: "triple_group", label: "打出三张 / 三带" };
+
+    // Play non-matching single S-5 -> does NOT awaken
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-5"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.seats[0].skillState).toMatchObject({ kind: "argine", awakened: false, chargesLeft: 0 });
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+
+    // Play matching triple_one (333+4) -> awakens with 6 charges (does NOT consume a charge on awakening play)
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-3", "H-3", "D-3", "S-4"] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "ARGINE_AWAKENED" && e.chargesLeft === 6)).toBe(true);
+    expect(r.state.seats[0].skillState).toMatchObject({
+      kind: "argine",
+      awakened: true,
+      chargesLeft: 6,
+      generatedCount: 0,
+    });
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+
+    // Next play S-6 while holding letter card S-K -> duplicates K into hand, chargesLeft = 5, total cards = 55!
+    const handBefore = r.state.seats[0].hand.length;
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-6"] });
+    expect(r.ok).toBe(true);
+    const addedEvent = r.events.find((e) => e.type === "ARGINE_LETTER_ADDED");
+    expect(addedEvent).toBeDefined();
+    expect(addedEvent?.type === "ARGINE_LETTER_ADDED" && addedEvent.card?.rank).toBe("K");
+    expect(addedEvent?.type === "ARGINE_LETTER_ADDED" && addedEvent.card?.isGenerated).toBe(true);
+    expect(r.state.seats[0].hand.length).toBe(handBefore); // -1 played + 1 duplicated
+    expect(r.state.seats[0].skillState).toMatchObject({ chargesLeft: 5, generatedCount: 1 });
+    expect(r.state.generatedCardsCount).toBe(1);
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    // Generated card itself is legally playable!
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    const genCard = r.state.seats[0].hand.find((c) => c.isGenerated);
+    expect(genCard).toBeDefined();
+    // Play BOTH Ks (S-K + generated K) as a legal pair! No letter cards left in hand -> does NOT generate & does NOT spend charge!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-K", genCard!.id] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "ARGINE_LETTER_ADDED")).toBe(false);
+    expect(r.state.seats[0].skillState).toMatchObject({ chargesLeft: 5, generatedCount: 1 });
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+  });
+});
+
+describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {
+  it("allows opening-only hidden marking of up to 2 cards, hijacks counter-play ownership (including teammate), respects endgame win, and can be disarmed by Caesar", () => {
+    const base = createGameState({
+      seed: 77,
+      seats: [
+        { characterId: "s_q_pallas", isAI: false },
+        { characterId: "caesar", isAI: true },
+        { characterId: "h_q_judith", isAI: true },
+      ],
+    });
+    let r = dispatch(base, { type: "start_round", seed: 77, startingBidder: 0 });
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 3 });
+    r = dispatch(r.state, { type: "confirm_landlord" });
+    expect(r.ok).toBe(true);
+    // Must enter opening trap_setup phase for Pallas
+    expect(r.state.phase).toBe("trap_setup");
+    expect(r.state.currentSeat).toBe(0);
+
+    // Reject marking > 2 cards
+    const tooMany = dispatch(r.state, {
+      type: "confirm_traps",
+      seat: 0,
+      cardIds: [r.state.seats[0].hand[0]!.id, r.state.seats[0].hand[1]!.id, r.state.seats[0].hand[2]!.id],
+    });
+    expect(tooMany.ok).toBe(false);
+
+    // Set controlled hands right before trap confirmation while conserving all 54 cards
+    const state = r.state;
+    const desiredHands: [string[], string[], string[]] = [
+      ["S-7", "S-8", "H-8", "S-3", "S-4"],
+      ["H-K", "H-A", "H-2"],
+      ["C-9", "C-A", "C-2"],
+    ];
+    const used = new Set<string>([...desiredHands[0], ...desiredHands[1], ...desiredHands[2]]);
+    const allCards = [...state.seats[0].hand, ...state.seats[1].hand, ...state.seats[2].hand];
+    state.seats[0].hand = cards(...desiredHands[0]);
+    state.seats[1].hand = cards(...desiredHands[1]);
+    state.seats[2].hand = cards(...desiredHands[2]);
+    state.discardPile = allCards.filter((c) => !used.has(c.id));
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+
+    // Confirm 2 traps: S-7 and S-8
+    r = dispatch(state, { type: "confirm_traps", seat: 0, cardIds: ["S-7", "S-8"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("turn_play");
+    expect(r.state.currentSeat).toBe(0);
+    expect(r.state.seats[0].skillState).toMatchObject({
+      kind: "pallas",
+      setupDone: true,
+      placedCount: 2,
+      trappedCardIds: ["S-7", "S-8"],
+    });
+
+    // Cannot call confirm_traps again once match started
+    const lateTrap = dispatch(r.state, { type: "confirm_traps", seat: 0, cardIds: ["S-3"] });
+    expect(lateTrap.ok).toBe(false);
+
+    // Pallas plays trapped S-7 -> seat 1 (Caesar) beats with H-K -> TRAP TRIGGERS!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-7"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.activeTableTrap).toEqual({ ownerSeat: 0, trapCardIds: ["S-7"] });
+
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["H-K"] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "PALLAS_TRAP_TRIGGERED" && e.ownerSeat === 0 && e.victimSeat === 1)).toBe(
+      true,
+    );
+    // H-K now legally counts as Pallas (seat 0)'s play! Next seat is nextSeat(0) = seat 1!
+    expect(r.state.lastPlaySeat).toBe(0);
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.seats[0].skillState).toMatchObject({ triggeredCount: 1 });
+
+    // Both seat 1 and seat 2 pass -> trick clears and Pallas (seat 0) gets free lead!
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.state.tableCombo).toBeNull();
+    expect(r.state.currentSeat).toBe(0);
+
+    // Caesar disarm interaction: Pallas plays pair [S-8 (trapped), H-8]; Caesar cuts S-8 -> trap disarmed!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-8", "H-8"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("pending_resolve");
+    expect(r.state.activeTableTrap).toEqual({ ownerSeat: 0, trapCardIds: ["S-8"] });
+
+    r = dispatch(r.state, { type: "caesar_cut", seat: 1, removeCardIds: ["S-8"] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "PALLAS_TRAP_DISARMED" && e.ownerSeat === 0)).toBe(true);
+    expect(r.state.activeTableTrap).toBeNull();
+
+    // Endgame rule: if counter-player empties hand on a trapped play, they still win normally
+    const endState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["s_q_pallas", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        ["S-7", "S-3"],
+        ["H-A"],
+        ["C-2", "D-2"],
+      ],
+    });
+    if (endState.seats[0].skillState.kind === "pallas") {
+      endState.seats[0].skillState.trappedCardIds = ["S-7"];
+      endState.seats[0].skillState.placedCount = 1;
+    }
+    let er = dispatch(endState, { type: "play_cards", seat: 0, cardIds: ["S-7"] });
+    er = dispatch(er.state, { type: "play_cards", seat: 1, cardIds: ["H-A"] });
+    expect(er.ok).toBe(true);
+    expect(er.state.phase).toBe("round_end");
+    expect(er.state.settlement?.winnerSeat).toBe(1);
+    expect(er.events.some((e) => e.type === "PALLAS_TRAP_TRIGGERED")).toBe(false);
   });
 });

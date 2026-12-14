@@ -3,10 +3,11 @@ import { createStandardDeck, getCardById, nextSeat, shuffleCards, sortCardsDesc 
 import { analyzeCombo, canBeat, hasAnyBeatingMove } from "./combos.js";
 import { createInitialSkillState, getCharacterDefinition } from "./characters.js";
 import { GameCommandSchema } from "./schemas.js";
-import { triggerSkillHook } from "./skills.js";
+import { assignArgineMission, triggerSkillHook } from "./skills.js";
 import type {
   Card,
   CharacterId,
+  CharacterSkillState,
   DispatchError,
   DispatchResult,
   GameCommand,
@@ -99,12 +100,24 @@ export function createGameState(options?: CreateGameOptions): GameState {
     discardPile: [],
     doubleReceive: null,
     pendingResolve: null,
+    activeTableTrap: null,
+    generatedCardsCount: 0,
     bombCount: 0,
     rocketCount: 0,
     multiplier: 1,
     settlement: null,
     rngState: (options?.seed ?? 0x13579bdf) >>> 0,
   };
+}
+
+function cloneSkillStateDeep(skill: CharacterSkillState): CharacterSkillState {
+  if (skill.kind === "argine") {
+    return { ...skill, mission: skill.mission ? { ...skill.mission } : null };
+  }
+  if (skill.kind === "pallas") {
+    return { ...skill, trappedCardIds: skill.trappedCardIds.slice() };
+  }
+  return { ...skill };
 }
 
 function cloneState(state: GameState): GameState {
@@ -122,7 +135,7 @@ function cloneState(state: GameState): GameState {
     seats: state.seats.map((seat) => ({
       ...seat,
       hand: seat.hand.slice(),
-      skillState: { ...seat.skillState },
+      skillState: cloneSkillStateDeep(seat.skillState),
     })) as [SeatState, SeatState, SeatState],
     bottomCards: state.bottomCards.slice(),
     revealedBottomCards: state.revealedBottomCards.slice(),
@@ -135,6 +148,13 @@ function cloneState(state: GameState): GameState {
     pendingResolve: state.pendingResolve
       ? { ...state.pendingResolve, queue: state.pendingResolve.queue.slice() }
       : null,
+    activeTableTrap: state.activeTableTrap
+      ? {
+          ownerSeat: state.activeTableTrap.ownerSeat,
+          trapCardIds: state.activeTableTrap.trapCardIds.slice(),
+        }
+      : null,
+    generatedCardsCount: state.generatedCardsCount,
     bombCount: state.bombCount,
     rocketCount: state.rocketCount,
     multiplier: state.multiplier,
@@ -206,6 +226,8 @@ function dealRoundInternal(
   state.discardPile = [];
   state.doubleReceive = null;
   state.pendingResolve = null;
+  state.activeTableTrap = null;
+  state.generatedCardsCount = 0;
   state.landlordSeat = null;
   state.highestBid = 0;
   state.highestBidder = null;
@@ -229,8 +251,26 @@ function dealRoundInternal(
     firstBidder: state.startingBidder,
   });
 
+  // Assign random per-round awakening mission for any Argine seat right after dealing
+  for (const seat of state.seats) {
+    if (seat.skillState.kind === "argine") {
+      assignArgineMission(state, seat.seat, events);
+    }
+  }
+
   state.phase = "bidding";
   state.currentSeat = state.startingBidder;
+}
+
+function findNextPendingPallasSeat(state: GameState, startSeat: SeatIndex): SeatIndex | null {
+  const order: SeatIndex[] = [startSeat, nextSeat(startSeat), nextSeat(nextSeat(startSeat))];
+  for (const s of order) {
+    const skill = state.seats[s].skillState;
+    if (skill.kind === "pallas" && !skill.setupDone) {
+      return s;
+    }
+  }
+  return null;
 }
 
 function finalizeLandlord(
@@ -317,6 +357,7 @@ function settleRound(state: GameState, winnerSeat: SeatIndex, events: GameEvent[
   state.settlement = settlement;
   state.pendingResolve = null;
   state.doubleReceive = null;
+  state.activeTableTrap = null;
   state.phase = "round_end";
 
   events.push({
@@ -557,6 +598,72 @@ export function dispatch(
         landlord.hand = sortCardsDesc([...landlord.hand, ...state.bottomCards]);
         state.bottomCards = [];
       }
+      state.lastPlaySeat = null;
+      state.passCount = 0;
+
+      const pendingPallas = findNextPendingPallasSeat(state, state.landlordSeat);
+      if (pendingPallas !== null) {
+        state.phase = "trap_setup";
+        state.currentSeat = pendingPallas;
+        return { ok: true, state, events };
+      }
+
+      state.phase = "turn_play";
+      state.currentSeat = state.landlordSeat;
+      triggerSkillHook(state, "onTurn", state.landlordSeat, events);
+      return { ok: true, state, events };
+    }
+
+    case "confirm_traps": {
+      if (state.phase !== "trap_setup" || state.landlordSeat === null) {
+        return fail(currentState, "INVALID_PHASE", "仅可在开局布设陷阱阶段标记陷阱牌");
+      }
+      if (command.seat !== state.currentSeat) {
+        return fail(currentState, "NOT_YOUR_TURN", "当前不由该席位布设陷阱");
+      }
+      const seatState = state.seats[command.seat];
+      if (seatState.skillState.kind !== "pallas") {
+        return fail(currentState, "NOT_PALLAS", "仅帕拉斯可布设陷阱牌");
+      }
+      if (seatState.skillState.setupDone) {
+        return fail(currentState, "TRAP_ALREADY_SET", "陷阱仅可在开局布设一次");
+      }
+      if (command.cardIds.length > seatState.skillState.maxTraps) {
+        return fail(
+          currentState,
+          "TOO_MANY_TRAPS",
+          `最多只能标记 ${seatState.skillState.maxTraps} 张陷阱牌`,
+        );
+      }
+
+      const ownedSet = new Set<string>(seatState.hand.map((c) => c.id));
+      const uniqueIds = new Set<string>();
+      for (const id of command.cardIds) {
+        if (uniqueIds.has(id)) {
+          return fail(currentState, "DUPLICATE_TRAP_CARD", "不能重复标记同一张牌");
+        }
+        if (!ownedSet.has(id)) {
+          return fail(currentState, "CARD_NOT_IN_HAND", "只能标记自己手牌中的牌作为陷阱");
+        }
+        uniqueIds.add(id);
+      }
+
+      seatState.skillState.trappedCardIds = [...uniqueIds];
+      seatState.skillState.placedCount = uniqueIds.size;
+      seatState.skillState.setupDone = true;
+
+      events.push({
+        type: "PALLAS_TRAPS_PLACED",
+        seat: command.seat,
+        placedCount: uniqueIds.size,
+      });
+
+      const nextPallas = findNextPendingPallasSeat(state, nextSeat(command.seat));
+      if (nextPallas !== null) {
+        state.currentSeat = nextPallas;
+        return { ok: true, state, events };
+      }
+
       state.phase = "turn_play";
       state.currentSeat = state.landlordSeat;
       state.lastPlaySeat = null;
@@ -627,20 +734,58 @@ export function dispatch(
         }
       }
 
-      // Move old table cards to discard pile to preserve 54-card conservation
+      // Move old table cards to discard pile to preserve strict card conservation
       if (state.tableCards.length > 0) {
         state.discardPile.push(...state.tableCards);
       }
 
       const prevLastPlaySeat = state.lastPlaySeat;
+      const incomingTrap = !isLead ? state.activeTableTrap : null;
+      const trapTriggered =
+        incomingTrap !== null &&
+        incomingTrap.ownerSeat !== command.seat &&
+        remainingHand.length > 0;
+      const effectivePlaySeat: SeatIndex = trapTriggered ? incomingTrap.ownerSeat : command.seat;
+
       seatState.hand = remainingHand;
       seatState.playedHandsCount += 1;
 
       const sortedPlayed = sortCardsDesc(playedCards);
       state.tableCards = sortedPlayed;
       state.tableCombo = combo;
-      state.lastPlaySeat = command.seat;
+      state.lastPlaySeat = effectivePlaySeat;
       state.passCount = 0;
+
+      // Update Pallas trap state (either hijack triggered, or arm a newly played trap)
+      if (trapTriggered && incomingTrap) {
+        state.activeTableTrap = null;
+        // If the victim also played any of their own marked trap cards, consume those marks cleanly
+        if (seatState.skillState.kind === "pallas" && seatState.skillState.trappedCardIds.length > 0) {
+          seatState.skillState.trappedCardIds = seatState.skillState.trappedCardIds.filter(
+            (id) => !playedIdSet.has(id),
+          );
+        }
+        const trapOwner = state.seats[incomingTrap.ownerSeat];
+        if (trapOwner.skillState.kind === "pallas") {
+          trapOwner.skillState.triggeredCount += 1;
+        }
+      } else {
+        state.activeTableTrap = null;
+        if (seatState.skillState.kind === "pallas" && seatState.skillState.trappedCardIds.length > 0) {
+          const playedTraps = seatState.skillState.trappedCardIds.filter((id) => playedIdSet.has(id));
+          if (playedTraps.length > 0) {
+            seatState.skillState.trappedCardIds = seatState.skillState.trappedCardIds.filter(
+              (id) => !playedIdSet.has(id),
+            );
+            if (remainingHand.length > 0) {
+              state.activeTableTrap = {
+                ownerSeat: command.seat,
+                trapCardIds: playedTraps,
+              };
+            }
+          }
+        }
+      }
 
       events.push({
         type: "CARDS_PLAYED",
@@ -649,6 +794,16 @@ export function dispatch(
         combo,
         remainingCount: remainingHand.length,
       });
+
+      if (trapTriggered && incomingTrap) {
+        events.push({
+          type: "PALLAS_TRAP_TRIGGERED",
+          ownerSeat: incomingTrap.ownerSeat,
+          victimSeat: command.seat,
+          cards: sortedPlayed,
+          combo,
+        });
+      }
 
       if (combo.kind === "bomb" || combo.kind === "rocket") {
         if (combo.kind === "bomb") state.bombCount += 1;
@@ -662,7 +817,7 @@ export function dispatch(
         ).multiplier;
         events.push({
           type: "BOMB_TRIGGERED",
-          seat: command.seat,
+          seat: effectivePlaySeat,
           kind: combo.kind,
           multiplier: state.multiplier,
           bombCount: state.bombCount,
@@ -671,10 +826,10 @@ export function dispatch(
       }
 
       if (isLead) {
-        triggerSkillHook(state, "onLead", command.seat, events, { cards: sortedPlayed, combo });
+        triggerSkillHook(state, "onLead", effectivePlaySeat, events, { cards: sortedPlayed, combo });
       } else {
-        triggerSkillHook(state, "onBeat", command.seat, events, { cards: sortedPlayed, combo });
-        if (prevLastPlaySeat !== null && prevLastPlaySeat !== command.seat) {
+        triggerSkillHook(state, "onBeat", effectivePlaySeat, events, { cards: sortedPlayed, combo });
+        if (!trapTriggered && prevLastPlaySeat !== null && prevLastPlaySeat !== command.seat) {
           triggerSkillHook(state, "onBeaten", prevLastPlaySeat, events, {
             cards: sortedPlayed,
             combo,
@@ -683,7 +838,18 @@ export function dispatch(
       }
 
       // Resolve active doubleReceive state before onAnyPlay potentially triggers a fresh one
-      if (isDoubleReceiveFirst && state.doubleReceive) {
+      if (trapTriggered && state.doubleReceive) {
+        const dr = state.doubleReceive;
+        state.doubleReceive = null;
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "cleared_by_trap",
+          sourceSeat: dr.sourceSeat,
+          targetSeat: dr.targetSeat,
+          completed: dr.completed,
+          required: 2,
+        });
+      } else if (isDoubleReceiveFirst && state.doubleReceive) {
         const dr = state.doubleReceive;
         if (remainingHand.length === 0) {
           state.doubleReceive = null;
@@ -729,8 +895,8 @@ export function dispatch(
         });
       }
 
-      // Run global onAnyPlay hooks (La Hire progress, awakening, and fresh doubleReceive activation)
-      triggerSkillHook(state, "onAnyPlay", command.seat, events, { cards: sortedPlayed, combo });
+      // Run global onAnyPlay hooks (La Hire progress/doubleReceive & Argine mission/letter duplication)
+      triggerSkillHook(state, "onAnyPlay", effectivePlaySeat, events, { cards: sortedPlayed, combo });
 
       // Endgame check (zero-deadlock & anti-resurrection protection)
       if (remainingHand.length === 0) {
@@ -739,14 +905,14 @@ export function dispatch(
       }
 
       // Check silent-gated response window (`pending_resolve`)
-      const responders = findEligibleCaesarResponders(state, command.seat);
+      const responders = findEligibleCaesarResponders(state, effectivePlaySeat);
       if (responders.length > 0) {
         const firstResponder = responders[0]!;
         if (
           openPendingResolveForSeat(
             state,
             firstResponder,
-            command.seat,
+            effectivePlaySeat,
             responders.slice(1),
             nowMs,
             events,
@@ -807,6 +973,7 @@ export function dispatch(
         state.tableCards = [];
         state.tableCombo = null;
         state.passCount = 0;
+        state.activeTableTrap = null;
         for (const s of state.seats) {
           s.turnResponseCount = 0;
         }
@@ -858,10 +1025,28 @@ export function dispatch(
       const removeSet = new Set<string>(command.removeCardIds);
       const removedCards = state.tableCards.filter((card) => removeSet.has(card.id));
 
-      // Move removed cards to discard pile -> strict 54-card conservation
+      // Move removed cards to discard pile -> strict card conservation
       state.discardPile.push(...removedCards);
       state.tableCards = preview.remainingCards.slice();
       state.tableCombo = preview.remainingCombo;
+
+      // If Caesar snipped away every trapped card on the table, disarm Pallas's trap
+      if (state.activeTableTrap !== null) {
+        const remainingTraps = state.activeTableTrap.trapCardIds.filter((id) => !removeSet.has(id));
+        if (remainingTraps.length === 0) {
+          events.push({
+            type: "PALLAS_TRAP_DISARMED",
+            ownerSeat: state.activeTableTrap.ownerSeat,
+            disarmedBySeat: command.seat,
+          });
+          state.activeTableTrap = null;
+        } else {
+          state.activeTableTrap = {
+            ownerSeat: state.activeTableTrap.ownerSeat,
+            trapCardIds: remainingTraps,
+          };
+        }
+      }
 
       responder.skillState.charges -= 1;
       responder.skillState.quota -= removedCards.length;

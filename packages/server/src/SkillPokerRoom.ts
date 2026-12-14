@@ -2,12 +2,15 @@ import { Room, type Client } from "@colyseus/core";
 import {
   CHARACTER_REGISTRY,
   ClientMessageSchemas,
+  PLAYABLE_CHARACTER_IDS,
   createGameState,
   decideBid,
   decideCaesarReaction,
+  decidePallasTraps,
   decideTurnAction,
   dispatch,
   getCharacterDefinition,
+  isPlayableCharacterId,
   projectStateForSeat,
   sanitizeEventsForSeat,
   setSeatMatchResponseMuted,
@@ -24,6 +27,7 @@ export interface SkillPokerRoomConfig {
   readonly turnTimeoutMs: number;
   readonly bidTimeoutMs: number;
   readonly landlordRevealMs: number;
+  readonly trapSetupTimeoutMs: number;
   readonly responseScheduleMs: readonly [number, number, number];
   readonly animationBufferMs: number;
   readonly turnResponseBudgetMs: number;
@@ -37,6 +41,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   turnTimeoutMs: 20_000,
   bidTimeoutMs: 20_000,
   landlordRevealMs: 3_000,
+  trapSetupTimeoutMs: 15_000,
   responseScheduleMs: [6_000, 4_000, 3_000],
   animationBufferMs: 350,
   turnResponseBudgetMs: 20_000,
@@ -63,7 +68,7 @@ interface SeatRuntime {
 }
 
 export interface ActiveTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "pending_resolve";
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
@@ -202,6 +207,10 @@ export class SkillPokerRoom extends Room {
       this.applyGameCommand(client, { type: "confirm_landlord", seat });
     });
 
+    bind("confirm_traps", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "confirm_traps", seat, cardIds: payload.cardIds });
+    });
+
     bind("play_cards", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "play_cards", seat, cardIds: payload.cardIds });
     });
@@ -275,7 +284,7 @@ export class SkillPokerRoom extends Room {
     seatState.ready = false;
     seatState.name = options?.playerName?.trim() || `玩家 ${seat + 1}`;
 
-    if (options?.characterId === "lahire" || options?.characterId === "caesar") {
+    if (options?.characterId && isPlayableCharacterId(options.characterId)) {
       const selectRes = dispatch(this.gameState, {
         type: "select_character",
         seat,
@@ -381,10 +390,11 @@ export class SkillPokerRoom extends Room {
       }
     }
 
-    // Ensure the counterpart playable hero (Caesar or La Hire) joins as an AI seat for rich demo matchups
+    // Ensure counterpart playable heroes join as AI seats for rich skill matchups
     const preferredAI: CharacterId[] = [];
-    if (!usedChars.has("caesar")) preferredAI.push("caesar");
-    if (!usedChars.has("lahire")) preferredAI.push("lahire");
+    for (const id of PLAYABLE_CHARACTER_IDS) {
+      if (!usedChars.has(id)) preferredAI.push(id);
+    }
     for (const id of AI_FALLBACK_CHARACTERS) {
       if (!usedChars.has(id)) preferredAI.push(id);
     }
@@ -514,6 +524,30 @@ export class SkillPokerRoom extends Room {
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "landlord_reveal") return;
         this.applyGameCommand(null, { type: "confirm_landlord" });
+      }, durationMs);
+      return;
+    }
+
+    if (phase === "trap_setup") {
+      const seat = this.gameState.currentSeat;
+      const automated = this.isSeatAutomated(seat);
+      const conservative = this.seatMeta[seat].autoPlay;
+      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.trapSetupTimeoutMs;
+      this.activeTimerInfo = {
+        kind: "trap_setup",
+        seat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "trap_setup" || this.gameState.currentSeat !== seat) return;
+        const cardIds =
+          automated && !conservative
+            ? decidePallasTraps(projectStateForSeat(this.gameState, seat))
+            : [];
+        this.applyGameCommand(null, { type: "confirm_traps", seat, cardIds });
       }, durationMs);
       return;
     }

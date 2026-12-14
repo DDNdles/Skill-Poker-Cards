@@ -103,6 +103,13 @@ function fallbackCourtSvg(card: Card): string {
     <path d="M24 37H35L28 40Z"/>${hat[hatKey] ?? ""}${pip(suitSymbolId, 33, 94, 21)}</svg>`;
 }
 
+function getCanonicalArtKey(card: Card): string {
+  if (card.suit === "JOKER") {
+    return card.isRed ? "JOKER-RED" : "JOKER-BLACK";
+  }
+  return `${card.suit}-${card.rank}`;
+}
+
 export function createCardElement(card: Card, preview: true): HTMLSpanElement;
 export function createCardElement(card: Card, preview?: false): HTMLButtonElement;
 export function createCardElement(card: Card, preview = false): HTMLButtonElement | HTMLSpanElement {
@@ -111,12 +118,13 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
   element.className = preview ? "sample" : "card";
   element.classList.toggle("red-card", card.isRed);
   element.classList.toggle("clubs", card.suit === "C");
+  element.classList.toggle("generated-card", Boolean(card.isGenerated));
   if (!preview && element instanceof HTMLButtonElement) {
     element.type = "button";
     element.dataset.id = card.id;
   }
 
-  const imagePath = COURT_ART_MANIFEST[card.id];
+  const imagePath = COURT_ART_MANIFEST[getCanonicalArtKey(card)];
   const isJoker = card.suit === "JOKER";
   const displayName = isJoker
     ? card.isRed
@@ -128,10 +136,12 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
     ? `<text x="15" y="12" font-size="12">${[..."JOKER"].map((l) => `<tspan x="15" dy="12">${l}</tspan>`).join("")}</text>${pip("star", 15, 83, 15)}`
     : `<text x="15" y="28" font-size="${card.rank === "10" ? 21 : 29}">${card.rank}</text>${pip(suitId, 15, 43, 21)}`;
 
-  element.setAttribute("aria-label", displayName);
+  element.setAttribute("aria-label", card.isGenerated ? `${displayName}（密文复制）` : displayName);
   element.innerHTML = `<span class="face"><svg viewBox="0 0 120 172">${corner}
     <g transform="rotate(180 60 86)">${corner}</g>${imagePath ? "" : spots(card)}</svg>
-    ${imagePath ? `<span class="art">${fallbackCourtSvg(card)}</span>` : ""}</span>`;
+    ${imagePath ? `<span class="art">${fallbackCourtSvg(card)}</span>` : ""}${
+      card.isGenerated ? `<span class="gen-stamp" aria-hidden="true">密</span>` : ""
+    }${!preview ? `<span class="trap-seal" aria-hidden="true">伏</span>` : ""}</span>`;
 
   if (!preview) {
     element.insertAdjacentHTML(

@@ -320,7 +320,7 @@ function pickKDistinctSingles(
       const hasRJ = (rankUsage.get(17) ?? 0) > 0;
       if (hasBJ && hasRJ) return;
       for (const c of rankUsage.values()) {
-        if (c === 4) return;
+        if (c >= 4) return;
       }
       const sig = chosen.map((c) => c.rankValue).join(",");
       if (!seenSig.has(sig)) {
@@ -415,7 +415,7 @@ export function hasAnyBeatingMove(hand: readonly Card[], target: Combo): boolean
   // Bombs beat any non-bomb or lower bomb
   const minBombRank = target.bombTier === 1 ? target.mainRank + 1 : 3;
   for (const [rank, list] of groups) {
-    if (list.length === 4 && rank >= minBombRank) return true;
+    if (list.length >= 4 && rank >= minBombRank) return true;
   }
 
   if (target.bombTier === 1) return false;

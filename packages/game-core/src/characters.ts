@@ -16,7 +16,12 @@ export interface CharacterDefinition {
   readonly courtCardId: string;
 }
 
-export const PLAYABLE_CHARACTER_IDS: readonly PlayableCharacterId[] = ["lahire", "caesar"] as const;
+export const PLAYABLE_CHARACTER_IDS: readonly PlayableCharacterId[] = [
+  "lahire",
+  "caesar",
+  "c_q_argine",
+  "s_q_pallas",
+] as const;
 
 export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze([
   {
@@ -89,10 +94,10 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     cardCode: "♠Q",
     nameZh: "帕拉斯",
     nameEn: "PALLAS",
-    skillNameZh: "智慧侧影",
-    skillType: "upcoming",
-    summary: "巴黎正典唯一侧脸王后，执花伴贝壳盾（敬请期待）。",
-    playable: false,
+    skillNameZh: "智计伏兵",
+    skillType: "active",
+    summary: "开局暗置标记最多 2 张陷阱牌；他人接住含陷阱的牌时，其所出牌权直接归帕拉斯所有。",
+    playable: true,
     svgPath: "assets/characters/s-q-pallas.svg",
     fallbackSvgPath: "assets/characters/s-q-pallas.svg",
     courtCardId: "S-Q",
@@ -128,10 +133,10 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     cardCode: "♣Q",
     nameZh: "阿金尼",
     nameEn: "ARGINE",
-    skillNameZh: "剪纸折扇",
-    skillType: "upcoming",
-    summary: "巴黎正典唯一不持花而持折扇的王后（敬请期待）。",
-    playable: false,
+    skillNameZh: "密文重铸",
+    skillType: "passive",
+    summary: "每局随机指定牌型任务，打出后觉醒获 6 次重铸：每次出牌复制 1 张已有字母牌（J/Q/K/A）入手。",
+    playable: true,
     svgPath: "assets/characters/c-q-argine.svg",
     fallbackSvgPath: "assets/characters/c-q-argine.svg",
     courtCardId: "C-Q",
@@ -214,7 +219,7 @@ export function getCharacterDefinition(id: CharacterId): CharacterDefinition {
 }
 
 export function isPlayableCharacterId(id: string): id is PlayableCharacterId {
-  return id === "lahire" || id === "caesar";
+  return id === "lahire" || id === "caesar" || id === "c_q_argine" || id === "s_q_pallas";
 }
 
 export function createInitialSkillState(characterId: CharacterId): CharacterSkillState {
@@ -233,6 +238,26 @@ export function createInitialSkillState(characterId: CharacterId): CharacterSkil
       maxCharges: 2,
       quota: 4,
       maxQuota: 4,
+    };
+  }
+  if (characterId === "c_q_argine") {
+    return {
+      kind: "argine",
+      mission: null,
+      awakened: false,
+      chargesLeft: 0,
+      maxCharges: 6,
+      generatedCount: 0,
+    };
+  }
+  if (characterId === "s_q_pallas") {
+    return {
+      kind: "pallas",
+      setupDone: false,
+      maxTraps: 2,
+      trappedCardIds: [],
+      placedCount: 0,
+      triggeredCount: 0,
     };
   }
   return { kind: "none" };

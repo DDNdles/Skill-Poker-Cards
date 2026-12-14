@@ -27,21 +27,20 @@ export interface Card {
   readonly rankValue: number;
   readonly isRed: boolean;
   readonly label: string;
+  readonly isGenerated?: boolean;
 }
 
 export type SeatIndex = 0 | 1 | 2;
 
-export type PlayableCharacterId = "lahire" | "caesar";
+export type PlayableCharacterId = "lahire" | "caesar" | "c_q_argine" | "s_q_pallas";
 
 export type CharacterId =
   | PlayableCharacterId
   | "s_k_david"
   | "h_k_charles"
   | "c_k_alexandre"
-  | "s_q_pallas"
   | "h_q_judith"
   | "d_q_rachel"
-  | "c_q_argine"
   | "s_j_ogier"
   | "d_j_hector"
   | "c_j_lancelot"
@@ -77,6 +76,7 @@ export type GamePhase =
   | "dealing"
   | "bidding"
   | "landlord_reveal"
+  | "trap_setup"
   | "turn_play"
   | "pending_resolve"
   | "turn_advance"
@@ -101,6 +101,42 @@ export interface CaesarSkillState {
   readonly maxQuota: number;
 }
 
+export type ArgineMissionKind =
+  | "specific_single"
+  | "straight"
+  | "triple_group"
+  | "double_straight";
+
+export interface ArgineMission {
+  readonly kind: ArgineMissionKind;
+  readonly targetRank?: CardRank;
+  readonly label: string;
+}
+
+export interface ArgineSkillState {
+  readonly kind: "argine";
+  mission: ArgineMission | null;
+  awakened: boolean;
+  chargesLeft: number;
+  readonly maxCharges: number;
+  generatedCount: number;
+}
+
+export interface PallasSkillState {
+  readonly kind: "pallas";
+  setupDone: boolean;
+  readonly maxTraps: number;
+  /** Private to Pallas owner; sanitized to [] for other viewers in projectStateForSeat */
+  trappedCardIds: CardId[];
+  placedCount: number;
+  triggeredCount: number;
+}
+
+export interface ActiveTableTrapState {
+  readonly ownerSeat: SeatIndex;
+  readonly trapCardIds: readonly CardId[];
+}
+
 export interface PassivePlaceholderSkillState {
   readonly kind: "none";
 }
@@ -108,6 +144,8 @@ export interface PassivePlaceholderSkillState {
 export type CharacterSkillState =
   | LaHireSkillState
   | CaesarSkillState
+  | ArgineSkillState
+  | PallasSkillState
   | PassivePlaceholderSkillState;
 
 export interface DoubleReceiveState {
@@ -191,6 +229,8 @@ export interface GameState {
   discardPile: Card[];
   doubleReceive: DoubleReceiveState | null;
   pendingResolve: PendingResolveState | null;
+  activeTableTrap: ActiveTableTrapState | null;
+  generatedCardsCount: number;
   bombCount: number;
   rocketCount: number;
   multiplier: number;
@@ -249,11 +289,53 @@ export type GameEvent =
     }
   | {
       readonly type: "DOUBLE_RECEIVE_UPDATED";
-      readonly status: "activated" | "progressed" | "completed" | "broken_by_bomb" | "cleared_by_pass" | "cleared_by_end";
+      readonly status:
+        | "activated"
+        | "progressed"
+        | "completed"
+        | "broken_by_bomb"
+        | "cleared_by_pass"
+        | "cleared_by_end"
+        | "cleared_by_trap";
       readonly sourceSeat: SeatIndex;
       readonly targetSeat: SeatIndex;
       readonly completed: number;
       readonly required: 2;
+    }
+  | {
+      readonly type: "ARGINE_MISSION_ASSIGNED";
+      readonly seat: SeatIndex;
+      readonly mission: ArgineMission;
+    }
+  | {
+      readonly type: "ARGINE_AWAKENED";
+      readonly seat: SeatIndex;
+      readonly mission: ArgineMission;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "ARGINE_LETTER_ADDED";
+      readonly seat: SeatIndex;
+      /** Exact generated card for Argine owner; sanitized to null for other seats */
+      readonly card: Card | null;
+      readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "PALLAS_TRAPS_PLACED";
+      readonly seat: SeatIndex;
+      readonly placedCount: number;
+    }
+  | {
+      readonly type: "PALLAS_TRAP_TRIGGERED";
+      readonly ownerSeat: SeatIndex;
+      readonly victimSeat: SeatIndex;
+      readonly cards: readonly Card[];
+      readonly combo: Combo;
+    }
+  | {
+      readonly type: "PALLAS_TRAP_DISARMED";
+      readonly ownerSeat: SeatIndex;
+      readonly disarmedBySeat: SeatIndex;
     }
   | {
       readonly type: "PASSED";
@@ -278,6 +360,7 @@ export type GameCommand =
   | { readonly type: "start_round"; readonly seed?: number; readonly startingBidder?: SeatIndex }
   | { readonly type: "place_bid"; readonly seat: SeatIndex; readonly bid: 0 | 1 | 2 | 3 }
   | { readonly type: "confirm_landlord"; readonly seat?: SeatIndex }
+  | { readonly type: "confirm_traps"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
   | { readonly type: "play_cards"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
   | { readonly type: "pass"; readonly seat: SeatIndex }
   | { readonly type: "caesar_cut"; readonly seat: SeatIndex; readonly removeCardIds: readonly CardId[] }

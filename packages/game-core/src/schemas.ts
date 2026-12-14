@@ -1,12 +1,10 @@
 import { z } from "zod";
-import { STANDARD_DECK } from "./cards.js";
+import { isValidCardId } from "./cards.js";
 import type { CharacterId, PlayableCharacterId, ReactionMode, SeatIndex } from "./types.js";
-
-const VALID_CARD_IDS = new Set<string>(STANDARD_DECK.map((card) => card.id));
 
 export const SeatIndexSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 
-export const PlayableCharacterIdSchema = z.enum(["lahire", "caesar"]);
+export const PlayableCharacterIdSchema = z.enum(["lahire", "caesar", "c_q_argine", "s_q_pallas"]);
 
 export const CharacterIdSchema = z.enum([
   "lahire",
@@ -29,7 +27,7 @@ export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
 
 export const BidValueSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
-export const CardIdSchema = z.string().refine((value) => VALID_CARD_IDS.has(value), {
+export const CardIdSchema = z.string().refine((value) => isValidCardId(value), {
   message: "Invalid card ID",
 });
 
@@ -54,9 +52,14 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     seat: SeatIndexSchema.optional(),
   }),
   z.object({
+    type: z.literal("confirm_traps"),
+    seat: SeatIndexSchema,
+    cardIds: z.array(CardIdSchema).max(2),
+  }),
+  z.object({
     type: z.literal("play_cards"),
     seat: SeatIndexSchema,
-    cardIds: z.array(CardIdSchema).min(1).max(20),
+    cardIds: z.array(CardIdSchema).min(1).max(26),
   }),
   z.object({
     type: z.literal("pass"),
@@ -100,8 +103,11 @@ export const ClientMessageSchemas = {
     bid: BidValueSchema,
   }),
   confirm_landlord: z.object({}).optional().default({}),
+  confirm_traps: z.object({
+    cardIds: z.array(CardIdSchema).max(2),
+  }),
   play_cards: z.object({
-    cardIds: z.array(CardIdSchema).min(1).max(20),
+    cardIds: z.array(CardIdSchema).min(1).max(26),
   }),
   pass: z.object({}).optional().default({}),
   caesar_cut: z.object({
@@ -124,7 +130,8 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fill_ai_and_start") }),
   z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
   z.object({ type: z.literal("confirm_landlord") }),
-  z.object({ type: z.literal("play_cards"), cardIds: z.array(CardIdSchema).min(1).max(20) }),
+  z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
+  z.object({ type: z.literal("play_cards"), cardIds: z.array(CardIdSchema).min(1).max(26) }),
   z.object({ type: z.literal("pass") }),
   z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
   z.object({ type: z.literal("reaction_pass") }),

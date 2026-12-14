@@ -1,6 +1,7 @@
 import { findLegalCaesarCuts } from "../caesar.js";
 import { nextSeat, sortCardsAsc } from "../cards.js";
 import { analyzeCombo, canBeat, generateLegalMoves, hasAnyBeatingMove } from "../combos.js";
+import { matchesArgineMission } from "../skills.js";
 import type { Card, CardId, Combo, PlayerViewState, SeatIndex } from "../types.js";
 
 export type TurnDecision =
@@ -46,10 +47,12 @@ function estimateHandTurns(cards: readonly Card[]): number {
     turns += 1;
   }
 
-  // Count bombs
+  // Count bombs (support 5+ of a rank from Argine duplication cleanly)
   for (const [r, c] of [...counts.entries()]) {
-    if (c === 4) {
-      counts.delete(r);
+    if (c >= 4) {
+      const rem = c - 4;
+      if (rem <= 0) counts.delete(r);
+      else counts.set(r, rem);
       turns += 1;
     }
   }
@@ -216,6 +219,30 @@ function scoreMove(
     const gap = mySeat.skillState.threshold - mySeat.skillState.progress;
     if (move.length >= gap) {
       value += 12;
+    }
+  }
+
+  // Argine bonus: prioritize completing the per-round awakening mission
+  if (
+    mySeat.skillState.kind === "argine" &&
+    !mySeat.skillState.awakened &&
+    mySeat.skillState.mission &&
+    matchesArgineMission(mySeat.skillState.mission, move, combo)
+  ) {
+    value += 26;
+  }
+
+  // Pallas bonus: deploy trapped cards mid-round when opponents are likely to beat them
+  if (
+    mySeat.skillState.kind === "pallas" &&
+    mySeat.skillState.trappedCardIds.length > 0 &&
+    remaining.length >= 3 &&
+    combo.bombTier === 0 &&
+    combo.mainRank <= 13
+  ) {
+    const trapSet = new Set(mySeat.skillState.trappedCardIds);
+    if (move.some((c) => trapSet.has(c.id))) {
+      value += 10;
     }
   }
 
@@ -468,4 +495,53 @@ export function decideCaesarReaction(
     hesitated: notablePlay,
     delayMs,
   };
+}
+
+/**
+ * Non-cheating Pallas opening trap selector.
+ * Prefers mid-rank non-bomb cards (6..Q) that opponents are very likely to beat mid-game.
+ */
+export function decidePallasTraps(view: PlayerViewState): CardId[] {
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind !== "pallas" || mySeat.skillState.setupDone) {
+    return [];
+  }
+  const maxTraps = mySeat.skillState.maxTraps;
+  if (maxTraps <= 0 || view.myHand.length === 0) return [];
+
+  const rankCounts = new Map<number, number>();
+  for (const c of view.myHand) {
+    rankCounts.set(c.rankValue, (rankCounts.get(c.rankValue) ?? 0) + 1);
+  }
+
+  const scored = view.myHand.map((card) => {
+    const count = rankCounts.get(card.rankValue) ?? 1;
+    let score = 0;
+    // Ideal trap bait: 7..Q singles/pairs (easy to lead and very likely to be beaten)
+    if (card.rankValue >= 7 && card.rankValue <= 12) score += 20;
+    else if (card.rankValue >= 5 && card.rankValue <= 13) score += 12;
+    else if (card.rankValue >= 15) score -= 25; // Don't waste traps on 2s / Jokers
+    if (count === 1) score += 10;
+    else if (count === 2) score += 6;
+    else if (count >= 4) score -= 30; // Keep bombs clean
+    return { card, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.card.rankValue - b.card.rankValue);
+
+  const picked: CardId[] = [];
+  const usedRanks = new Set<number>();
+  for (const item of scored) {
+    if (picked.length >= maxTraps) break;
+    // Spread traps across distinct ranks so Pallas gets two separate ambush opportunities
+    if (usedRanks.has(item.card.rankValue)) continue;
+    picked.push(item.card.id);
+    usedRanks.add(item.card.rankValue);
+  }
+  // Fallback if hand somehow had fewer distinct ranks than maxTraps
+  for (const item of scored) {
+    if (picked.length >= maxTraps) break;
+    if (!picked.includes(item.card.id)) picked.push(item.card.id);
+  }
+  return picked;
 }

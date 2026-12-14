@@ -7,7 +7,7 @@ import type {
 } from "@skill-poker/game-core";
 
 export interface SessionTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "pending_resolve";
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
