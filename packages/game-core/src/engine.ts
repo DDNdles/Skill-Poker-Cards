@@ -28,11 +28,13 @@ import { createInitialSkillState, getCharacterDefinition, getCharlesDecreeInfo }
 import { GameCommandSchema } from "./schemas.js";
 import { assignArgineMission, checkAlexandreSacredCut, triggerSkillHook } from "./skills.js";
 import type {
+  BidValue,
   Card,
   CharacterId,
   CharacterSkillState,
   DispatchError,
   DispatchResult,
+  DoubleFactor,
   GameCommand,
   GameEvent,
   GameState,
@@ -68,11 +70,10 @@ export interface CreateGameOptions {
   readonly startingBidder?: SeatIndex;
 }
 
-function createEmptyTableRuleState(): TableRuleState {
+function createEmptyTableRuleState(revolutionActive = false): TableRuleState {
   return {
-    revolutionActive: false,
-    lockedColor: null,
-    kingBlocksTwoActive: false,
+    revolutionActive,
+    lockedColorPattern: null,
     lockedOutSeats: [],
   };
 }
@@ -126,6 +127,7 @@ export function createGameState(options?: CreateGameOptions): GameState {
     highestBid: 0,
     highestBidder: null,
     bids: [null, null, null],
+    doubleChoices: [null, null, null],
     seats: [seat0, seat1, seat2],
     bottomCards: [],
     revealedBottomCards: [],
@@ -183,6 +185,7 @@ function cloneState(state: GameState): GameState {
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
     bids: [state.bids[0], state.bids[1], state.bids[2]],
+    doubleChoices: [state.doubleChoices[0], state.doubleChoices[1], state.doubleChoices[2]],
     seats: state.seats.map((seat) => ({
       ...seat,
       hand: seat.hand.slice(),
@@ -208,8 +211,7 @@ function cloneState(state: GameState): GameState {
     activeDecrees: state.activeDecrees.slice(),
     tableRuleState: {
       revolutionActive: state.tableRuleState.revolutionActive,
-      lockedColor: state.tableRuleState.lockedColor,
-      kingBlocksTwoActive: state.tableRuleState.kingBlocksTwoActive,
+      lockedColorPattern: state.tableRuleState.lockedColorPattern,
       lockedOutSeats: state.tableRuleState.lockedOutSeats.slice(),
     },
     tableBluff: state.tableBluff
@@ -229,6 +231,9 @@ function cloneState(state: GameState): GameState {
     settlement: state.settlement
       ? {
           ...state.settlement,
+          doubleFactors: [...state.settlement.doubleFactors] as [DoubleFactor, DoubleFactor, DoubleFactor],
+          remainingCards: [...state.settlement.remainingCards] as [number, number, number],
+          seatMultipliers: [...state.settlement.seatMultipliers] as [number, number, number],
           deltas: [...state.settlement.deltas] as [number, number, number],
           newScores: [...state.settlement.newScores] as [number, number, number],
         }
@@ -244,15 +249,13 @@ export function buildComboRuleContext(
   overrides?: { readonly revolutionActive?: boolean },
 ): ComboRuleContext {
   const seat = state.seats[seatIndex];
-  const stepStraightOnly = seat.skillState.kind === "david";
   return {
-    stepStraightOnly,
-    allowWild5Straight: !stepStraightOnly && state.activeDecrees.includes("wild_five_bridge"),
+    allowStep2Chains: seat.skillState.kind === "david",
+    allowShortStraight: state.activeDecrees.includes("short_straight"),
+    allowTwoPairChain: state.activeDecrees.includes("two_pair_chain"),
     revolutionActive: overrides?.revolutionActive ?? state.tableRuleState.revolutionActive,
-    lockedColor: state.tableRuleState.lockedColor,
-    kingBlocksTwoActive: state.tableRuleState.kingBlocksTwoActive,
+    lockedColorPattern: state.tableRuleState.lockedColorPattern,
     forbidSingleLead: isLead && seat.skillState.kind === "alexandre" && seat.skillState.noSingleNextLead,
-    forbiddenLeadKind: isLead && state.activeDecrees.includes("lead_variety") ? seat.lastLeadKind : null,
     mandatoryCardIds:
       isLead && seat.skillState.kind === "rachel" && seat.skillState.mandatoryCardIds.length > 0
         ? seat.skillState.mandatoryCardIds
@@ -263,15 +266,13 @@ export function buildComboRuleContext(
 export function buildComboRuleContextFromView(view: PlayerViewState): ComboRuleContext {
   const seat = view.seats[view.viewerSeat];
   const isLead = view.tableCombo === null;
-  const stepStraightOnly = seat.skillState.kind === "david";
   return {
-    stepStraightOnly,
-    allowWild5Straight: !stepStraightOnly && view.activeDecrees.includes("wild_five_bridge"),
+    allowStep2Chains: seat.skillState.kind === "david",
+    allowShortStraight: view.activeDecrees.includes("short_straight"),
+    allowTwoPairChain: view.activeDecrees.includes("two_pair_chain"),
     revolutionActive: view.tableRuleState.revolutionActive,
-    lockedColor: view.tableRuleState.lockedColor,
-    kingBlocksTwoActive: view.tableRuleState.kingBlocksTwoActive,
+    lockedColorPattern: view.tableRuleState.lockedColorPattern,
     forbidSingleLead: isLead && seat.skillState.kind === "alexandre" && seat.skillState.noSingleNextLead,
-    forbiddenLeadKind: isLead && view.activeDecrees.includes("lead_variety") ? view.myLastLeadKind : null,
     mandatoryCardIds:
       isLead && seat.skillState.kind === "rachel" && seat.skillState.mandatoryCardIds.length > 0
         ? seat.skillState.mandatoryCardIds
@@ -335,7 +336,9 @@ function clearTrickState(state: GameState): void {
   state.activeTableTrap = null;
   state.tableBluff = null;
   state.lastBeatenCards = [];
-  state.tableRuleState = createEmptyTableRuleState();
+  state.doubleReceive = null;
+  // Ogier global revolution persists across tricks for the entire round!
+  state.tableRuleState = createEmptyTableRuleState(state.tableRuleState.revolutionActive);
   for (const s of state.seats) {
     s.turnResponseCount = 0;
   }
@@ -384,6 +387,7 @@ function dealRoundInternal(
   state.highestBid = 0;
   state.highestBidder = null;
   state.bids = [null, null, null];
+  state.doubleChoices = [null, null, null];
   state.bombCount = 0;
   state.rocketCount = 0;
   state.longComboSurgeCount = 0;
@@ -461,7 +465,7 @@ function enterNextOpeningSetupOrPlay(state: GameState, startSeat: SeatIndex, eve
 function finalizeLandlord(
   state: GameState,
   landlordSeat: SeatIndex,
-  bid: 1 | 2 | 3,
+  bid: Exclude<BidValue, 0>,
   forced: boolean,
   events: GameEvent[],
 ): void {
@@ -484,7 +488,16 @@ function finalizeLandlord(
   });
 }
 
-function settleRound(state: GameState, winnerSeat: SeatIndex, events: GameEvent[]): void {
+function capMultiplier(raw: number, maxMultiplier: number | null): number {
+  return maxMultiplier !== null && raw > maxMultiplier ? maxMultiplier : raw;
+}
+
+function settleRound(
+  state: GameState,
+  winnerSeat: SeatIndex,
+  events: GameEvent[],
+  surrenderedBy: SeatIndex | null = null,
+): void {
   const landlordSeat = state.landlordSeat ?? 0;
   const winnerSide: TeamSide = winnerSeat === landlordSeat ? "landlord" : "farmers";
 
@@ -493,11 +506,14 @@ function settleRound(state: GameState, winnerSeat: SeatIndex, events: GameEvent[
   const f2 = farmers[1]!;
 
   const spring =
+    surrenderedBy === null &&
     winnerSide === "landlord" &&
     state.seats[f1].playedHandsCount === 0 &&
     state.seats[f2].playedHandsCount === 0;
   const antiSpring =
-    winnerSide === "farmers" && state.seats[landlordSeat].playedHandsCount <= 1;
+    surrenderedBy === null &&
+    winnerSide === "farmers" &&
+    state.seats[landlordSeat].playedHandsCount <= 1;
   const springFactor: 1 | 2 = spring || antiSpring ? 2 : 1;
 
   const bid = Math.max(1, state.highestBid);
@@ -511,20 +527,56 @@ function settleRound(state: GameState, winnerSeat: SeatIndex, events: GameEvent[
   );
   state.multiplier = mult.multiplier;
 
-  const unitScore = state.config.baseScore * mult.multiplier;
-  const deltas: [number, number, number] = [0, 0, 0];
+  const doubleFactors: [DoubleFactor, DoubleFactor, DoubleFactor] = [
+    state.doubleChoices[0] ?? 1,
+    state.doubleChoices[1] ?? 1,
+    state.doubleChoices[2] ?? 1,
+  ];
+  const remainingCards: [number, number, number] = [
+    state.seats[0].hand.length,
+    state.seats[1].hand.length,
+    state.seats[2].hand.length,
+  ];
+
+  const landlordDouble = doubleFactors[landlordSeat];
+  const seatMultipliers: [number, number, number] = [0, 0, 0];
   for (const s of [0, 1, 2] as const) {
     if (s === landlordSeat) {
-      deltas[s] = winnerSide === "landlord" ? unitScore * 2 : -unitScore * 2;
+      seatMultipliers[s] = capMultiplier(mult.rawMultiplier * landlordDouble, state.config.maxMultiplier);
     } else {
-      deltas[s] = winnerSide === "landlord" ? -unitScore : unitScore;
+      seatMultipliers[s] = capMultiplier(
+        mult.rawMultiplier * landlordDouble * doubleFactors[s],
+        state.config.maxMultiplier,
+      );
     }
+  }
+
+  // Per-remaining-card zero-sum settlement:
+  // Each remaining card of the losing side counts as (baseScore * seatMultiplier) points.
+  const deltas: [number, number, number] = [0, 0, 0];
+  if (winnerSide === "landlord") {
+    const loss1 = Math.max(1, remainingCards[f1]) * state.config.baseScore * seatMultipliers[f1];
+    const loss2 = Math.max(1, remainingCards[f2]) * state.config.baseScore * seatMultipliers[f2];
+    deltas[f1] = -loss1;
+    deltas[f2] = -loss2;
+    deltas[landlordSeat] = loss1 + loss2;
+  } else {
+    const landlordCards = Math.max(1, remainingCards[landlordSeat]);
+    const gain1 = landlordCards * state.config.baseScore * seatMultipliers[f1];
+    const gain2 = landlordCards * state.config.baseScore * seatMultipliers[f2];
+    deltas[f1] = gain1;
+    deltas[f2] = gain2;
+    deltas[landlordSeat] = -(gain1 + gain2);
+  }
+
+  for (const s of [0, 1, 2] as const) {
     state.seats[s].score += deltas[s];
   }
 
   const settlement: RoundSettlement = {
     winnerSide,
     winnerSeat,
+    surrenderedBy,
     baseScore: state.config.baseScore,
     bid,
     bombCount: state.bombCount,
@@ -533,6 +585,9 @@ function settleRound(state: GameState, winnerSeat: SeatIndex, events: GameEvent[
     spring,
     antiSpring,
     springFactor,
+    doubleFactors,
+    remainingCards,
+    seatMultipliers,
     rawMultiplier: mult.rawMultiplier,
     multiplier: mult.multiplier,
     maxMultiplier: state.config.maxMultiplier,
@@ -871,15 +926,21 @@ export function dispatch(
         highestBid: state.highestBid,
       });
 
-      if (command.bid === 3) {
-        finalizeLandlord(state, command.seat, 3, false, events);
+      if (command.bid === 6) {
+        finalizeLandlord(state, command.seat, 6, false, events);
         return { ok: true, state, events };
       }
 
       const allBid = state.bids[0] !== null && state.bids[1] !== null && state.bids[2] !== null;
       if (allBid) {
         if (state.highestBidder !== null && state.highestBid > 0) {
-          finalizeLandlord(state, state.highestBidder, state.highestBid as 1 | 2 | 3, false, events);
+          finalizeLandlord(
+            state,
+            state.highestBidder,
+            state.highestBid as Exclude<BidValue, 0>,
+            false,
+            events,
+          );
         } else if (state.redealCount < 2) {
           state.redealCount += 1;
           dealRoundInternal(state, events, { isRedeal: true });
@@ -905,7 +966,61 @@ export function dispatch(
       state.lastPlaySeat = null;
       state.passCount = 0;
 
-      enterNextOpeningSetupOrPlay(state, state.landlordSeat, events);
+      // Enter doubling phase: Farmer 1 -> Farmer 2 -> Landlord
+      state.phase = "doubling";
+      state.doubleChoices = [null, null, null];
+      state.currentSeat = nextSeat(state.landlordSeat);
+      return { ok: true, state, events };
+    }
+
+    case "choose_double": {
+      if (state.phase !== "doubling" || state.landlordSeat === null) {
+        return fail(currentState, "INVALID_PHASE", "当前不在加倍阶段");
+      }
+      if (command.seat !== state.currentSeat) {
+        return fail(currentState, "NOT_YOUR_TURN", "当前不由该席位决定是否加倍");
+      }
+      state.doubleChoices[command.seat] = command.factor;
+      events.push({
+        type: "DOUBLE_CHOSEN",
+        seat: command.seat,
+        factor: command.factor,
+      });
+
+      const allChosen =
+        state.doubleChoices[0] !== null &&
+        state.doubleChoices[1] !== null &&
+        state.doubleChoices[2] !== null;
+      if (allChosen) {
+        enterNextOpeningSetupOrPlay(state, state.landlordSeat, events);
+      } else {
+        state.currentSeat = nextSeat(state.currentSeat);
+      }
+      return { ok: true, state, events };
+    }
+
+    case "surrender": {
+      if (
+        state.landlordSeat === null ||
+        state.phase === "character_select" ||
+        state.phase === "dealing" ||
+        state.phase === "bidding" ||
+        state.phase === "round_end"
+      ) {
+        return fail(currentState, "INVALID_PHASE", "当前阶段不可投降");
+      }
+      if (state.bottomCards.length > 0) {
+        const landlord = state.seats[state.landlordSeat];
+        landlord.hand = sortCardsDesc([...landlord.hand, ...state.bottomCards]);
+        state.bottomCards = [];
+      }
+      events.push({
+        type: "PLAYER_SURRENDERED",
+        seat: command.seat,
+      });
+      const winnerSeat: SeatIndex =
+        command.seat === state.landlordSeat ? nextSeat(state.landlordSeat) : state.landlordSeat;
+      settleRound(state, winnerSeat, events, command.seat);
       return { ok: true, state, events };
     }
 
@@ -1257,16 +1372,6 @@ export function dispatch(
         }
       }
 
-      const wantsLockColor = Boolean(opts?.lancelotLockSuit);
-      if (wantsLockColor) {
-        if (seatState.skillState.kind !== "lancelot" || seatState.skillState.charges <= 0) {
-          return fail(currentState, "CANNOT_LANCELOT_LOCK", "兰斯洛特纹章锁色次数不足或角色不符");
-        }
-        if (!isLead) {
-          return fail(currentState, "LANCELOT_LEAD_ONLY", "兰斯洛特纹章锁色仅可在先手领出时发动");
-        }
-      }
-
       const burnIds = opts?.hectorBurnCardIds ?? [];
       const burnedCards: Card[] = [];
       const burnIdSet = new Set<string>();
@@ -1287,7 +1392,9 @@ export function dispatch(
         }
       }
 
-      const effectiveRev = state.tableRuleState.revolutionActive || wantsRevolution;
+      const effectiveRev = wantsRevolution
+        ? !state.tableRuleState.revolutionActive
+        : state.tableRuleState.revolutionActive;
       const ruleCtx = buildComboRuleContext(state, command.seat, isLead, {
         revolutionActive: effectiveRev,
       });
@@ -1297,18 +1404,29 @@ export function dispatch(
         return fail(currentState, "INVALID_COMBO", "不是合法牌型");
       }
 
-      if (wantsLockColor && baseCombo.kind !== "single" && baseCombo.kind !== "pair") {
-        return fail(currentState, "LANCELOT_SINGLE_OR_PAIR", "纹章锁色仅支持先手领出单张或对子");
-      }
-
       // Apply Hector burn rank boost (+2 per burned card, capped at rank 15 ("2"), does not alter Jokers)
-      const combo =
+      let combo =
         burnedCards.length > 0 && baseCombo.mainRank < 16
           ? {
               ...baseCombo,
               mainRank: Math.min(15, baseCombo.mainRank + burnedCards.length * 2),
             }
           : baseCombo;
+
+      // Charles decree `heavy_combo_double` owner bonus: Charles leading straight / double_straight / airplane gets +1 rank
+      if (
+        isLead &&
+        seatState.characterId === "h_k_charles" &&
+        state.activeDecrees.includes("heavy_combo_double") &&
+        (combo.kind === "straight" ||
+          combo.kind === "double_straight" ||
+          combo.kind === "airplane" ||
+          combo.kind === "airplane_single" ||
+          combo.kind === "airplane_pair") &&
+        combo.mainRank < 15
+      ) {
+        combo = { ...combo, mainRank: Math.min(15, combo.mainRank + 1) };
+      }
 
       if (!isLead) {
         if (!canBeat(combo, state.tableCombo, ruleCtx)) {
@@ -1326,7 +1444,7 @@ export function dispatch(
           combo.kind === "single"
         ) {
           const allLeads = generateLegalMoves(seatState.hand, null, {
-            ruleCtx: { ...ruleCtx, forbidSingleLead: false, forbiddenLeadKind: null },
+            ruleCtx: { ...ruleCtx, forbidSingleLead: false },
             maxMoves: 60,
           });
           if (allLeads.some((m) => m.length > 1)) {
@@ -1334,23 +1452,6 @@ export function dispatch(
               currentState,
               "ALEXANDRE_NO_SINGLE_LEAD",
               "亚历山大圣数斩墩后的紧接先手禁止出单张",
-            );
-          }
-        }
-        if (state.activeDecrees.includes("lead_variety") && seatState.lastLeadKind === combo.kind) {
-          const allLeads = generateLegalMoves(seatState.hand, null, {
-            ruleCtx: { ...ruleCtx, forbiddenLeadKind: null },
-            maxMoves: 60,
-          });
-          const hasAltKind = allLeads.some((m) => {
-            const c = analyzeCombo(m, ruleCtx);
-            return c !== null && c.kind !== seatState.lastLeadKind;
-          });
-          if (hasAltKind) {
-            return fail(
-              currentState,
-              "DECREE_LEAD_VARIETY",
-              "查理敕令【百花齐放】：连续两次自由领出不可使用相同牌型",
             );
           }
         }
@@ -1415,26 +1516,16 @@ export function dispatch(
       // Consume active skill charges & apply active table modifiers
       if (wantsRevolution && seatState.skillState.kind === "ogier") {
         seatState.skillState.charges -= 1;
-        state.tableRuleState.revolutionActive = true;
+        state.tableRuleState.revolutionActive = !state.tableRuleState.revolutionActive;
         events.push({
           type: "OGIER_REVOLUTION_TRIGGERED",
           seat: command.seat,
+          active: state.tableRuleState.revolutionActive,
           chargesLeft: seatState.skillState.charges,
         });
       }
 
       const sortedPlayed = sortCardsDesc(playedCards);
-      if (wantsLockColor && seatState.skillState.kind === "lancelot") {
-        seatState.skillState.charges -= 1;
-        const lockedColor: "red" | "black" = sortedPlayed[0]?.isRed ? "red" : "black";
-        state.tableRuleState.lockedColor = lockedColor;
-        events.push({
-          type: "LANCELOT_COLOR_LOCKED",
-          seat: command.seat,
-          color: lockedColor,
-          chargesLeft: seatState.skillState.charges,
-        });
-      }
 
       if (burnedCards.length > 0 && seatState.skillState.kind === "hector") {
         seatState.skillState.charges -= 1;
@@ -1448,13 +1539,22 @@ export function dispatch(
         });
       }
 
-      // Charles decree: king_blocks_two
+      // Charles decree: king_decree_skip — playing any non-rocket combo containing K locks out immediate next seat for this trick
       if (
-        state.activeDecrees.includes("king_blocks_two") &&
-        combo.bombTier === 0 &&
+        state.activeDecrees.includes("king_decree_skip") &&
+        combo.bombTier < 2 &&
+        remainingHand.length > 0 &&
         sortedPlayed.some((c) => c.rank === "K")
       ) {
-        state.tableRuleState.kingBlocksTwoActive = true;
+        const skippedSeat = stepSeat(effectivePlaySeat, state.turnDirection);
+        if (!state.tableRuleState.lockedOutSeats.includes(skippedSeat)) {
+          state.tableRuleState.lockedOutSeats.push(skippedSeat);
+          events.push({
+            type: "CHARLES_KING_SKIPPED",
+            seat: effectivePlaySeat,
+            skippedSeat,
+          });
+        }
       }
 
       state.tableCards = sortedPlayed;
@@ -1529,7 +1629,7 @@ export function dispatch(
           bombCount: state.bombCount,
           rocketCount: state.rocketCount,
         });
-      } else if (state.activeDecrees.includes("long_combo_surge") && sortedPlayed.length >= 5) {
+      } else if (state.activeDecrees.includes("heavy_combo_double") && sortedPlayed.length >= 5) {
         state.longComboSurgeCount += 1;
         state.multiplier = computeMultiplier(
           Math.max(1, state.highestBid),
@@ -1653,7 +1753,7 @@ export function dispatch(
         }
       }
 
-      // Judith 【带刺蔷薇】 passive response window when her table play is crushed by bomb or >=4 rank jump
+      // Judith / Red Joker 【带刺蔷薇】 passive response window when table play is crushed by bomb or >=4 rank jump
       if (
         !isLead &&
         !trapTriggered &&
@@ -1662,7 +1762,11 @@ export function dispatch(
         prevTableCombo !== null
       ) {
         const prevOwner = state.seats[prevLastPlaySeat];
-        if (prevOwner.skillState.kind === "judith" && prevOwner.hand.length > 0) {
+        const canThorn =
+          prevOwner.hand.length > 0 &&
+          (prevOwner.skillState.kind === "judith" ||
+            (prevOwner.skillState.kind === "joker_red" && prevOwner.skillState.chargesLeft > 0));
+        if (canThorn) {
           const rankJump =
             effectiveCompareRank(combo.mainRank, effectiveRev) -
             effectiveCompareRank(prevTableCombo.mainRank, effectiveRev);
@@ -1690,31 +1794,6 @@ export function dispatch(
       }
 
       const seatState = state.seats[command.seat];
-      if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
-        if (state.doubleReceive.completed === 1) {
-          const ctx = buildComboRuleContext(state, command.seat, false);
-          if (hasAnyBeatingMove(seatState.hand, state.tableCombo, ctx)) {
-            return fail(
-              currentState,
-              "DOUBLE_RECEIVE_MUST_CONTINUE",
-              "双接第 2 手必须继续压制当前桌面牌型",
-            );
-          }
-        }
-        const dr = state.doubleReceive;
-        state.doubleReceive = null;
-        events.push({
-          type: "DOUBLE_RECEIVE_UPDATED",
-          status: "cleared_by_pass",
-          sourceSeat: dr.sourceSeat,
-          targetSeat: dr.targetSeat,
-          completed: dr.completed,
-          required: 2,
-        });
-      }
-
-      state.passCount += 1;
-      triggerSkillHook(state, "onPass", command.seat, events);
 
       let upcomingSeat = stepSeat(command.seat, state.turnDirection);
       let guard = 0;
@@ -1727,6 +1806,55 @@ export function dispatch(
         upcomingSeat = stepSeat(upcomingSeat, state.turnDirection);
         guard += 1;
       }
+
+      if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
+        if (state.doubleReceive.completed === 1) {
+          const ctx = buildComboRuleContext(state, command.seat, false);
+          if (hasAnyBeatingMove(seatState.hand, state.tableCombo, ctx)) {
+            return fail(
+              currentState,
+              "DOUBLE_RECEIVE_MUST_CONTINUE",
+              "双接第 2 手必须继续压制当前桌面牌型",
+            );
+          }
+        }
+        const dr = state.doubleReceive;
+        if (
+          dr.completed === 0 &&
+          upcomingSeat !== dr.sourceSeat &&
+          upcomingSeat !== state.lastPlaySeat
+        ) {
+          // Next seat passed La Hire's awakened play -> transfer double-receive requirement to the seat after!
+          state.doubleReceive = {
+            sourceSeat: dr.sourceSeat,
+            targetSeat: upcomingSeat,
+            required: 2,
+            completed: 0,
+            disruptedByCaesar: false,
+          };
+          events.push({
+            type: "DOUBLE_RECEIVE_UPDATED",
+            status: "transferred",
+            sourceSeat: dr.sourceSeat,
+            targetSeat: upcomingSeat,
+            completed: 0,
+            required: 2,
+          });
+        } else {
+          state.doubleReceive = null;
+          events.push({
+            type: "DOUBLE_RECEIVE_UPDATED",
+            status: "cleared_by_pass",
+            sourceSeat: dr.sourceSeat,
+            targetSeat: dr.targetSeat,
+            completed: dr.completed,
+            required: 2,
+          });
+        }
+      }
+
+      state.passCount += 1;
+      triggerSkillHook(state, "onPass", command.seat, events);
 
       const trickCleared = state.lastPlaySeat !== null && upcomingSeat === state.lastPlaySeat;
       if (trickCleared) {
@@ -1834,7 +1962,7 @@ export function dispatch(
         state.activeTableTrap = null;
         state.tableBluff = null;
         state.lastBeatenCards = [];
-        state.tableRuleState = createEmptyTableRuleState();
+        state.tableRuleState = createEmptyTableRuleState(state.tableRuleState.revolutionActive);
         state.pendingResolve = null;
         state.lastPlaySeat = command.seat;
         state.currentSeat = command.seat;
@@ -1923,7 +2051,12 @@ export function dispatch(
         const copied = createGeneratedCardFromSource(pending.beaterMinCard, state.roundNumber, seq);
         judith.hand = sortCardsDesc([...judith.hand, copied]);
         state.generatedCardsCount += 1;
-        if (judith.skillState.kind === "judith") judith.skillState.triggersCount += 1;
+        if (judith.skillState.kind === "judith") {
+          judith.skillState.triggersCount += 1;
+        } else if (judith.skillState.kind === "joker_red") {
+          judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
+          judith.skillState.triggersCount += 1;
+        }
         affectedCard = copied;
       } else if (command.choice === "give_prev") {
         const targetCard = pending.judithPrevCard;
@@ -1933,7 +2066,12 @@ export function dispatch(
             const [moved] = state.discardPile.splice(idx, 1);
             if (moved) {
               beater.hand = sortCardsDesc([...beater.hand, moved]);
-              if (judith.skillState.kind === "judith") judith.skillState.triggersCount += 1;
+              if (judith.skillState.kind === "judith") {
+                judith.skillState.triggersCount += 1;
+              } else if (judith.skillState.kind === "joker_red") {
+                judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
+                judith.skillState.triggersCount += 1;
+              }
               affectedCard = moved;
             }
           } else {

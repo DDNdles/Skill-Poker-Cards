@@ -1,23 +1,32 @@
 import { VALUE_TO_RANK_LABEL, sortCardsAsc } from "./cards.js";
-import type { BluffClaimInput, Card, Combo, ComboKind } from "./types.js";
+import type { BluffClaimInput, Card, ColorPattern, Combo, ComboKind } from "./types.js";
 
 export interface ComboRuleContext {
-  /** David passive: step-2 harp straights (3-5-7-9-J / 4-6-8-10-Q) replace standard consecutive straights */
-  readonly stepStraightOnly?: boolean;
-  /** Charles decree: 5 can bridge 1 missing gap inside a 5..12 straight (not active for David's step-only) */
-  readonly allowWild5Straight?: boolean;
+  /** David passive: allow step-2 chains (3-5-7-9-J, 33-55-77, 333-555) in addition to standard legal combos */
+  readonly allowStep2Chains?: boolean;
+  /** Charles decree short_straight: allow 4+ card straights and allow 2 at top (e.g. J-Q-K-A-2) */
+  readonly allowShortStraight?: boolean;
+  /** Charles decree two_pair_chain: allow 2+ pair double straights (e.g. 33-44) */
+  readonly allowTwoPairChain?: boolean;
   /** Ogier revolution: invert normal ranks 3..2 while keeping BJ/RJ at the top */
   readonly revolutionActive?: boolean;
-  /** Lancelot lock: non-bomb follow plays must contain at least 1 card matching lockedColor */
-  readonly lockedColor?: "red" | "black" | null;
-  /** Charles decree: non-bomb follow plays cannot contain any rank-2 card when active */
-  readonly kingBlocksTwoActive?: boolean;
+  /** Lancelot passive color-pattern lock: non-bomb follow plays must match exact color pattern */
+  readonly lockedColorPattern?: ColorPattern | null;
   /** Alexandre double-edged penalty: forbid leading single if any non-single exists */
   readonly forbidSingleLead?: boolean;
-  /** Charles decree lead_variety: forbid repeating previous lead ComboKind if another kind exists */
-  readonly forbiddenLeadKind?: ComboKind | null;
   /** Rachel mandatory play cards: every listed card ID must appear in the played hand */
   readonly mandatoryCardIds?: readonly string[];
+}
+
+export function classifyColorPattern(cards: readonly Card[]): ColorPattern {
+  let hasRed = false;
+  let hasBlack = false;
+  for (const c of cards) {
+    if (c.isRed) hasRed = true;
+    else hasBlack = true;
+    if (hasRed && hasBlack) return "mixed";
+  }
+  return hasRed ? "all_red" : "all_black";
 }
 
 export function effectiveCompareRank(rankValue: number, revolutionActive?: boolean): number {
@@ -40,10 +49,10 @@ function hasDoubleJoker(counts: ReadonlyMap<number, number>): boolean {
   return (counts.get(16) ?? 0) > 0 && (counts.get(17) ?? 0) > 0;
 }
 
-function isConsecutiveChainNo2OrJoker(sortedRanks: readonly number[]): boolean {
+function isConsecutiveChain(sortedRanks: readonly number[], maxRank = 14): boolean {
   if (sortedRanks.length === 0) return false;
   const last = sortedRanks[sortedRanks.length - 1];
-  if (last === undefined || last > 14) return false;
+  if (last === undefined || last > maxRank) return false;
   for (let i = 1; i < sortedRanks.length; i += 1) {
     const prev = sortedRanks[i - 1];
     const curr = sortedRanks[i];
@@ -54,10 +63,10 @@ function isConsecutiveChainNo2OrJoker(sortedRanks: readonly number[]): boolean {
   return true;
 }
 
-function isStep2ChainNo2OrJoker(sortedRanks: readonly number[]): boolean {
-  if (sortedRanks.length < 5 || sortedRanks.length > 6) return false;
+function isStep2Chain(sortedRanks: readonly number[], minLen: number, maxRank = 14): boolean {
+  if (sortedRanks.length < minLen) return false;
   const last = sortedRanks[sortedRanks.length - 1];
-  if (last === undefined || last > 14) return false;
+  if (last === undefined || last > maxRank) return false;
   for (let i = 1; i < sortedRanks.length; i += 1) {
     const prev = sortedRanks[i - 1];
     const curr = sortedRanks[i];
@@ -68,57 +77,51 @@ function isStep2ChainNo2OrJoker(sortedRanks: readonly number[]): boolean {
   return true;
 }
 
-/**
- * Charles decree `wild_five_bridge`: checks if a 5..12 card set (all <= A) forms a straight
- * when ONE card of rank 5 acts as a bridge for any missing rank in 3..14.
- */
-function matchWild5BridgeStraight(counts: ReadonlyMap<number, number>, n: number): number | null {
-  if (n < 5 || n > 12) return null;
-  const fives = counts.get(5) ?? 0;
-  if (fives < 1) return null;
-
-  // All cards must be <= A (14), and after removing one 5, every remaining rank must have count 1.
-  const remainingRanks: number[] = [];
-  for (const [r, c] of counts) {
-    if (r > 14) return null;
-    const adjusted = r === 5 ? c - 1 : c;
-    if (adjusted < 0 || adjusted > 1) return null;
-    if (adjusted === 1) remainingRanks.push(r);
-  }
-  if (remainingRanks.length !== n - 1) return null;
-  remainingRanks.sort((a, b) => a - b);
-
-  // Pick the highest valid target rank `sub` (3..14) not in remainingRanks
-  const remSet = new Set(remainingRanks);
-  for (let sub = 14; sub >= 3; sub -= 1) {
-    if (remSet.has(sub)) continue;
-    const candidate = [...remainingRanks, sub].sort((a, b) => a - b);
-    if (isConsecutiveChainNo2OrJoker(candidate)) {
-      return candidate[candidate.length - 1] ?? null;
-    }
-  }
-  return null;
-}
-
-function findConsecutiveTripleChains(
+function findTripleChains(
   counts: ReadonlyMap<number, number>,
   chainLength: number,
   exactThree: boolean,
+  allowStep2: boolean,
 ): number[][] {
-  const eligible: number[] = [];
+  const eligibleSet = new Set<number>();
   for (let r = 3; r <= 14; r += 1) {
     const c = counts.get(r) ?? 0;
     if (exactThree ? c === 3 : c >= 3) {
-      eligible.push(r);
+      eligibleSet.add(r);
     }
   }
   const chains: number[][] = [];
-  for (let start = 0; start + chainLength <= eligible.length; start += 1) {
-    const slice = eligible.slice(start, start + chainLength);
-    if (isConsecutiveChainNo2OrJoker(slice)) {
-      chains.push(slice);
+  // Step-1 consecutive triple chains
+  for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
+    const slice: number[] = [];
+    let ok = true;
+    for (let i = 0; i < chainLength; i += 1) {
+      const r = start + i;
+      if (!eligibleSet.has(r)) {
+        ok = false;
+        break;
+      }
+      slice.push(r);
+    }
+    if (ok) chains.push(slice);
+  }
+  // Step-2 jump triple chains (David)
+  if (allowStep2) {
+    for (let start = 3; start + (chainLength - 1) * 2 <= 14; start += 1) {
+      const slice: number[] = [];
+      let ok = true;
+      for (let i = 0; i < chainLength; i += 1) {
+        const r = start + i * 2;
+        if (!eligibleSet.has(r)) {
+          ok = false;
+          break;
+        }
+        slice.push(r);
+      }
+      if (ok) chains.push(slice);
     }
   }
+  chains.sort((a, b) => (a[a.length - 1] ?? 0) - (b[b.length - 1] ?? 0));
   return chains;
 }
 
@@ -167,11 +170,33 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
     }
     if (unique === 2) {
       let tripleRank: number | null = null;
+      let allPairs = true;
       for (const [r, c] of counts) {
         if (c === 3) tripleRank = r;
+        if (c !== 2) allPairs = false;
       }
       if (tripleRank !== null) {
         return { kind: "triple_one", mainRank: tripleRank, length: 4, chainLength: 1, bombTier: 0 };
+      }
+      // Charles decree `two_pair_chain`: 2-pair double straight (e.g. 33-44, or 33-55 for David)
+      if (
+        ctx?.allowTwoPairChain &&
+        allPairs &&
+        (isConsecutiveChain(ranks, 14) || (ctx.allowStep2Chains && isStep2Chain(ranks, 2, 14)))
+      ) {
+        const top = ranks[1];
+        if (top !== undefined) {
+          return { kind: "double_straight", mainRank: top, length: 4, chainLength: 2, bombTier: 0 };
+        }
+      }
+    }
+    // Charles decree `short_straight`: 4-card straight (including up to rank 2)
+    if (ctx?.allowShortStraight && unique === 4) {
+      if (isConsecutiveChain(ranks, 15) || (ctx.allowStep2Chains && isStep2Chain(ranks, 4, 15))) {
+        const top = ranks[3];
+        if (top !== undefined) {
+          return { kind: "straight", mainRank: top, length: 4, chainLength: 4, bombTier: 0 };
+        }
       }
     }
     return null;
@@ -190,34 +215,24 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
     return null;
   }
 
-  // Straight (5..12 cards, no 2 or jokers)
-  if (n >= 5 && n <= 12) {
-    if (ctx?.stepStraightOnly) {
-      // David passive: ONLY step-2 harp straights (5..6 cards) are legal straights
-      if (unique === n && isStep2ChainNo2OrJoker(ranks)) {
-        const top = ranks[n - 1];
-        if (top !== undefined) {
-          return { kind: "straight", mainRank: top, length: n, chainLength: n, bombTier: 0 };
-        }
-      }
-    } else {
-      if (unique === n && isConsecutiveChainNo2OrJoker(ranks)) {
-        const top = ranks[n - 1];
-        if (top !== undefined) {
-          return { kind: "straight", mainRank: top, length: n, chainLength: n, bombTier: 0 };
-        }
-      }
-      if (ctx?.allowWild5Straight) {
-        const top = matchWild5BridgeStraight(counts, n);
-        if (top !== null) {
-          return { kind: "straight", mainRank: top, length: n, chainLength: n, bombTier: 0 };
-        }
+  // Straight (5..12 cards normally; 4..13 and up to rank 2 under Charles short_straight; step-2 also allowed for David)
+  const straightMaxRank = ctx?.allowShortStraight ? 15 : 14;
+  const straightMaxLen = ctx?.allowShortStraight ? 13 : 12;
+  if (n >= 5 && n <= straightMaxLen && unique === n) {
+    if (
+      isConsecutiveChain(ranks, straightMaxRank) ||
+      (ctx?.allowStep2Chains && isStep2Chain(ranks, 5, straightMaxRank))
+    ) {
+      const top = ranks[n - 1];
+      if (top !== undefined) {
+        return { kind: "straight", mainRank: top, length: n, chainLength: n, bombTier: 0 };
       }
     }
   }
 
-  // Double straight (>=3 consecutive pairs, no 2 or jokers)
-  if (n >= 6 && n % 2 === 0 && unique === n / 2) {
+  // Double straight (>=3 pairs normally; >=2 pairs with Charles; step-2 also allowed for David)
+  const minPairs = ctx?.allowTwoPairChain ? 2 : 3;
+  if (n >= minPairs * 2 && n % 2 === 0 && unique === n / 2) {
     let allPairs = true;
     for (const c of counts.values()) {
       if (c !== 2) {
@@ -225,14 +240,17 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
         break;
       }
     }
-    if (allPairs && isConsecutiveChainNo2OrJoker(ranks)) {
+    if (
+      allPairs &&
+      (isConsecutiveChain(ranks, 14) || (ctx?.allowStep2Chains && isStep2Chain(ranks, minPairs, 14)))
+    ) {
       const top = ranks[unique - 1];
       if (top === undefined) return null;
       return { kind: "double_straight", mainRank: top, length: n, chainLength: unique, bombTier: 0 };
     }
   }
 
-  // Pure airplane (>=2 consecutive triples, no 2 or jokers)
+  // Pure airplane (>=2 triples; step-2 also allowed for David)
   if (n >= 6 && n % 3 === 0 && unique === n / 3) {
     let allTriples = true;
     for (const c of counts.values()) {
@@ -241,7 +259,10 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
         break;
       }
     }
-    if (allTriples && isConsecutiveChainNo2OrJoker(ranks)) {
+    if (
+      allTriples &&
+      (isConsecutiveChain(ranks, 14) || (ctx?.allowStep2Chains && isStep2Chain(ranks, 2, 14)))
+    ) {
       const top = ranks[unique - 1];
       if (top === undefined) return null;
       return { kind: "airplane", mainRank: top, length: n, chainLength: unique, bombTier: 0 };
@@ -287,7 +308,7 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
   if (n >= 8 && n % 4 === 0) {
     const k = n / 4;
     if (k >= 2) {
-      const chains = findConsecutiveTripleChains(counts, k, false);
+      const chains = findTripleChains(counts, k, false, ctx?.allowStep2Chains ?? false);
       for (let idx = chains.length - 1; idx >= 0; idx -= 1) {
         const chain = chains[idx];
         if (!chain) continue;
@@ -323,7 +344,7 @@ export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Co
   if (n >= 10 && n % 5 === 0) {
     const k = n / 5;
     if (k >= 2) {
-      const chains = findConsecutiveTripleChains(counts, k, true);
+      const chains = findTripleChains(counts, k, true, ctx?.allowStep2Chains ?? false);
       for (let idx = chains.length - 1; idx >= 0; idx -= 1) {
         const chain = chains[idx];
         if (!chain) continue;
@@ -376,26 +397,19 @@ export function checkTableRuleConstraints(
   ctx?: ComboRuleContext,
 ): { readonly ok: true } | { readonly ok: false; readonly code: string; readonly message: string } {
   if (!ctx) return { ok: true };
-  if (!isLead && combo.bombTier === 0) {
-    if (ctx.lockedColor === "red" && !cards.some((c) => c.isRed)) {
+  if (!isLead && combo.bombTier === 0 && ctx.lockedColorPattern) {
+    const actual = classifyColorPattern(cards);
+    if (actual !== ctx.lockedColorPattern) {
+      const label =
+        ctx.lockedColorPattern === "all_red"
+          ? "全红牌（♥/♦/大王）"
+          : ctx.lockedColorPattern === "all_black"
+            ? "全黑牌（♠/♣/小王）"
+            : "红黑混色牌（须同时含红牌与黑牌）";
       return {
         ok: false,
         code: "LOCKED_COLOR_VIOLATION",
-        message: "兰斯洛特纹章锁色生效：本墩非炸弹接牌必须包含红牌（♥/♦/大王）",
-      };
-    }
-    if (ctx.lockedColor === "black" && !cards.some((c) => !c.isRed)) {
-      return {
-        ok: false,
-        code: "LOCKED_COLOR_VIOLATION",
-        message: "兰斯洛特纹章锁色生效：本墩非炸弹接牌必须包含黑牌（♠/♣/小王）",
-      };
-    }
-    if (ctx.kingBlocksTwoActive && cards.some((c) => c.rank === "2")) {
-      return {
-        ok: false,
-        code: "KING_BLOCKS_TWO",
-        message: "查理敕令【王权禁二】：本墩不可用含 2 的非炸弹牌压制",
+        message: `兰斯洛特纹章同色生效：本墩非炸弹接牌必须为${label}`,
       };
     }
   }
@@ -437,21 +451,38 @@ export function buildComboFromBluffClaim(claim: BluffClaimInput, actualCardCount
   }
 }
 
-function groupByRank(cards: readonly Card[], preferredColor?: "red" | "black" | null): Map<number, Card[]> {
+function groupByRank(cards: readonly Card[]): Map<number, Card[]> {
   const groups = new Map<number, Card[]>();
   for (const card of sortCardsAsc(cards)) {
     const list = groups.get(card.rankValue);
     if (list) list.push(card);
     else groups.set(card.rankValue, [card]);
   }
-  // When Lancelot color lock is active, put matching-color cards first inside each rank bucket
-  if (preferredColor) {
-    const wantRed = preferredColor === "red";
-    for (const list of groups.values()) {
-      list.sort((a, b) => Number(b.isRed === wantRed) - Number(a.isRed === wantRed));
+  return groups;
+}
+
+/**
+ * If Lancelot locked `mixed` color pattern and a candidate move ended up all-red or all-black,
+ * swap one card with an unused opposite-color card of the same rank in `groups` if available.
+ */
+function ensureMixedColor(cards: Card[], groups: ReadonlyMap<number, Card[]>): Card[] {
+  if (cards.length < 2) return cards;
+  const pat = classifyColorPattern(cards);
+  if (pat === "mixed") return cards;
+  const wantRed = pat === "all_black";
+  const usedIds = new Set(cards.map((c) => c.id));
+  for (let i = 0; i < cards.length; i += 1) {
+    const cur = cards[i]!;
+    const bucket = groups.get(cur.rankValue);
+    if (!bucket) continue;
+    const replacement = bucket.find((c) => c.isRed === wantRed && !usedIds.has(c.id));
+    if (replacement) {
+      const next = cards.slice();
+      next[i] = replacement;
+      return next;
     }
   }
-  return groups;
+  return cards;
 }
 
 function takeCards(groups: ReadonlyMap<number, Card[]>, rank: number, count: number): Card[] | null {
@@ -574,7 +605,11 @@ function generateSameKindMoves(
   const ranks = [...groups.keys()].sort((a, b) => a - b);
   const isLead = target === null;
 
-  const pushVerified = (cards: Card[]): boolean => {
+  const pushVerified = (rawCards: Card[]): boolean => {
+    const cards =
+      !isLead && ctx?.lockedColorPattern === "mixed"
+        ? ensureMixedColor(rawCards, groups)
+        : rawCards;
     const combo = analyzeCombo(cards, ctx);
     if (!combo || combo.kind !== kind || combo.chainLength !== chainLength) {
       return false;
@@ -637,27 +672,9 @@ function generateSameKindMoves(
       return results;
     }
     case "straight": {
-      if (ctx?.stepStraightOnly) {
-        if (chainLength === 5 || chainLength === 6) {
-          for (let start = 3; start + (chainLength - 1) * 2 <= 14; start += 1) {
-            const seq: Card[] = [];
-            let ok = true;
-            for (let i = 0; i < chainLength; i += 1) {
-              const card = takeCards(groups, start + i * 2, 1);
-              if (!card) {
-                ok = false;
-                break;
-              }
-              seq.push(...card);
-            }
-            if (ok && pushVerified(seq)) return results;
-          }
-        }
-        return results;
-      }
-
+      const maxRank = ctx?.allowShortStraight ? 15 : 14;
       // Standard consecutive straights
-      for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
+      for (let start = 3; start + chainLength - 1 <= maxRank; start += 1) {
         const seq: Card[] = [];
         let ok = true;
         for (let r = start; r < start + chainLength; r += 1) {
@@ -671,33 +688,26 @@ function generateSameKindMoves(
         if (ok && pushVerified(seq)) return results;
       }
 
-      // Charles decree: wild-5 bridge straights (when holding at least one 5)
-      if (ctx?.allowWild5Straight && (groups.get(5)?.length ?? 0) >= 1) {
-        const fiveList = groups.get(5)!;
-        for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
-          const missing: number[] = [];
+      // David step-2 straights
+      if (ctx?.allowStep2Chains) {
+        for (let start = 3; start + (chainLength - 1) * 2 <= maxRank; start += 1) {
           const seq: Card[] = [];
-          let usesNaturalFive = false;
-          for (let r = start; r < start + chainLength; r += 1) {
-            const card = takeCards(groups, r, 1);
+          let ok = true;
+          for (let i = 0; i < chainLength; i += 1) {
+            const card = takeCards(groups, start + i * 2, 1);
             if (!card) {
-              missing.push(r);
-            } else {
-              if (r === 5) usesNaturalFive = true;
-              seq.push(...card);
+              ok = false;
+              break;
             }
+            seq.push(...card);
           }
-          if (missing.length === 1) {
-            const bridgeFive = usesNaturalFive ? fiveList[1] : fiveList[0];
-            if (bridgeFive) {
-              if (pushVerified([...seq, bridgeFive])) return results;
-            }
-          }
+          if (ok && pushVerified(seq)) return results;
         }
       }
       return results;
     }
     case "double_straight": {
+      // Standard consecutive pairs
       for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
         const seq: Card[] = [];
         let ok = true;
@@ -711,9 +721,26 @@ function generateSameKindMoves(
         }
         if (ok && pushVerified(seq)) return results;
       }
+      // David step-2 pairs (e.g. 33-55-77)
+      if (ctx?.allowStep2Chains) {
+        for (let start = 3; start + (chainLength - 1) * 2 <= 14; start += 1) {
+          const seq: Card[] = [];
+          let ok = true;
+          for (let i = 0; i < chainLength; i += 1) {
+            const pair = takeCards(groups, start + i * 2, 2);
+            if (!pair) {
+              ok = false;
+              break;
+            }
+            seq.push(...pair);
+          }
+          if (ok && pushVerified(seq)) return results;
+        }
+      }
       return results;
     }
     case "airplane": {
+      // Standard consecutive triples
       for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
         const seq: Card[] = [];
         let ok = true;
@@ -727,51 +754,74 @@ function generateSameKindMoves(
         }
         if (ok && pushVerified(seq)) return results;
       }
+      // David step-2 triples (e.g. 333-555)
+      if (ctx?.allowStep2Chains) {
+        for (let start = 3; start + (chainLength - 1) * 2 <= 14; start += 1) {
+          const seq: Card[] = [];
+          let ok = true;
+          for (let i = 0; i < chainLength; i += 1) {
+            const triple = takeCards(groups, start + i * 2, 3);
+            if (!triple) {
+              ok = false;
+              break;
+            }
+            seq.push(...triple);
+          }
+          if (ok && pushVerified(seq)) return results;
+        }
+      }
       return results;
     }
     case "airplane_single": {
-      for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
-        const core: Card[] = [];
-        const coreIds = new Set<string>();
-        let ok = true;
-        for (let r = start; r < start + chainLength; r += 1) {
-          const triple = takeCards(groups, r, 3);
-          if (!triple) {
-            ok = false;
-            break;
+      const steps = ctx?.allowStep2Chains ? [1, 2] : [1];
+      for (const step of steps) {
+        for (let start = 3; start + (chainLength - 1) * step <= 14; start += 1) {
+          const core: Card[] = [];
+          const coreIds = new Set<string>();
+          let ok = true;
+          for (let i = 0; i < chainLength; i += 1) {
+            const triple = takeCards(groups, start + i * step, 3);
+            if (!triple) {
+              ok = false;
+              break;
+            }
+            for (const c of triple) {
+              core.push(c);
+              coreIds.add(c.id);
+            }
           }
-          for (const c of triple) {
-            core.push(c);
-            coreIds.add(c.id);
+          if (!ok) continue;
+          const remaining = hand.filter((c) => !coreIds.has(c.id));
+          const wingsList = pickKDistinctSingles(remaining, chainLength, Math.min(8, limit));
+          for (const wings of wingsList) {
+            if (pushVerified([...core, ...wings])) return results;
           }
-        }
-        if (!ok) continue;
-        const remaining = hand.filter((c) => !coreIds.has(c.id));
-        const wingsList = pickKDistinctSingles(remaining, chainLength, Math.min(8, limit));
-        for (const wings of wingsList) {
-          if (pushVerified([...core, ...wings])) return results;
         }
       }
       return results;
     }
     case "airplane_pair": {
-      for (let start = 3; start + chainLength - 1 <= 14; start += 1) {
-        const core: Card[] = [];
-        const excluded = new Set<number>();
-        let ok = true;
-        for (let r = start; r < start + chainLength; r += 1) {
-          const triple = takeCards(groups, r, 3);
-          if (!triple) {
-            ok = false;
-            break;
+      const steps = ctx?.allowStep2Chains ? [1, 2] : [1];
+      for (const step of steps) {
+        for (let start = 3; start + (chainLength - 1) * step <= 14; start += 1) {
+          const core: Card[] = [];
+          const excluded = new Set<number>();
+          let ok = true;
+          for (let i = 0; i < chainLength; i += 1) {
+            const r = start + i * step;
+            const triple = takeCards(groups, r, 3);
+            if (!triple) {
+              ok = false;
+              break;
+            }
+            core.push(...triple);
+            excluded.add(r);
           }
-          core.push(...triple);
-          excluded.add(r);
-        }
-        if (!ok) continue;
-        const wingsList = pickKDistinctPairs(groups, excluded, chainLength, Math.min(8, limit));
-        for (const wings of wingsList) {
-          if (pushVerified([...core, ...wings])) return results;
+          if (!ok) continue;
+          const wingsList = pickKDistinctPairs(groups, excluded, chainLength, Math.min(8, limit));
+          for (const wings of wingsList) {
+            if (pushVerified([...core, ...wings])) return results;
+          }
         }
       }
       return results;
@@ -826,7 +876,7 @@ export function hasAnyBeatingMove(
   if (hand.length === 0) return false;
   if (target.bombTier === 2) return false;
 
-  const groups = groupByRank(hand, ctx?.lockedColor);
+  const groups = groupByRank(hand);
   if (groups.has(16) && groups.has(17)) return true;
 
   for (const [rank, list] of groups) {
@@ -838,7 +888,22 @@ export function hasAnyBeatingMove(
 
   if (target.bombTier === 1) return false;
 
-  const moves = generateSameKindMoves(hand, groups, target.kind, target.chainLength, target, 1, ctx);
+  const nonBombHand =
+    ctx?.lockedColorPattern === "all_red"
+      ? hand.filter((c) => c.isRed)
+      : ctx?.lockedColorPattern === "all_black"
+        ? hand.filter((c) => !c.isRed)
+        : hand;
+  const nonBombGroups = nonBombHand === hand ? groups : groupByRank(nonBombHand);
+  const moves = generateSameKindMoves(
+    nonBombHand,
+    nonBombGroups,
+    target.kind,
+    target.chainLength,
+    target,
+    1,
+    ctx,
+  );
   return moves.length > 0;
 }
 
@@ -855,7 +920,7 @@ export function generateLegalMoves(
   if (hand.length === 0) return [];
   const maxMoves = options?.maxMoves ?? 120;
   const ctx = options?.ruleCtx;
-  const groups = groupByRank(hand, target ? ctx?.lockedColor : null);
+  const groups = groupByRank(hand);
   const results: Card[][] = [];
 
   const append = (moves: Card[][]): boolean => {
@@ -869,7 +934,26 @@ export function generateLegalMoves(
   if (target !== null) {
     if (target.bombTier === 2) return [];
     if (target.bombTier === 0) {
-      if (append(generateSameKindMoves(hand, groups, target.kind, target.chainLength, target, maxMoves, ctx))) {
+      const nonBombHand =
+        ctx?.lockedColorPattern === "all_red"
+          ? hand.filter((c) => c.isRed)
+          : ctx?.lockedColorPattern === "all_black"
+            ? hand.filter((c) => !c.isRed)
+            : hand;
+      const nonBombGroups = nonBombHand === hand ? groups : groupByRank(nonBombHand);
+      if (
+        append(
+          generateSameKindMoves(
+            nonBombHand,
+            nonBombGroups,
+            target.kind,
+            target.chainLength,
+            target,
+            maxMoves,
+            ctx,
+          ),
+        )
+      ) {
         return results;
       }
     }
@@ -897,11 +981,13 @@ export function generateLegalMoves(
   addKind("triple_one", 1, 16);
   addKind("triple_pair", 1, 16);
 
-  const maxStraightLen = ctx?.stepStraightOnly ? Math.min(6, hand.length) : Math.min(12, hand.length);
-  for (let len = 5; len <= maxStraightLen; len += 1) {
+  const minStraightLen = ctx?.allowShortStraight ? 4 : 5;
+  const maxStraightLen = Math.min(ctx?.allowShortStraight ? 13 : 12, hand.length);
+  for (let len = minStraightLen; len <= maxStraightLen; len += 1) {
     addKind("straight", len, 10);
   }
-  for (let pairs = 3; pairs * 2 <= hand.length; pairs += 1) {
+  const minPairs = ctx?.allowTwoPairChain ? 2 : 3;
+  for (let pairs = minPairs; pairs * 2 <= hand.length; pairs += 1) {
     addKind("double_straight", pairs, 8);
   }
   for (let triples = 2; triples * 3 <= hand.length; triples += 1) {
@@ -951,11 +1037,6 @@ export function generateLegalMoves(
   if (ctx?.forbidSingleLead) {
     const nonSingles = deduped.filter((m) => m.length > 1);
     if (nonSingles.length > 0) deduped = nonSingles;
-  }
-  if (ctx?.forbiddenLeadKind) {
-    const forbidden = ctx.forbiddenLeadKind;
-    const alt = deduped.filter((m) => analyzeCombo(m, ctx)?.kind !== forbidden);
-    if (alt.length > 0) deduped = alt;
   }
 
   return deduped;

@@ -7,6 +7,7 @@ import {
   decideBluffChallenge,
   decideCaesarReaction,
   decideCharlesDecree,
+  decideDouble,
   decideJudithThorn,
   decidePallasTraps,
   decideRachelPick,
@@ -30,6 +31,7 @@ export interface SkillPokerRoomConfig {
   readonly turnTimeoutMs: number;
   readonly bidTimeoutMs: number;
   readonly landlordRevealMs: number;
+  readonly doubleTimeoutMs: number;
   readonly decreeSetupTimeoutMs: number;
   readonly trapSetupTimeoutMs: number;
   readonly responseScheduleMs: readonly [number, number, number];
@@ -45,6 +47,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   turnTimeoutMs: 20_000,
   bidTimeoutMs: 20_000,
   landlordRevealMs: 3_000,
+  doubleTimeoutMs: 12_000,
   decreeSetupTimeoutMs: 15_000,
   trapSetupTimeoutMs: 15_000,
   responseScheduleMs: [6_000, 4_000, 3_000],
@@ -52,7 +55,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   turnResponseBudgetMs: 20_000,
   matchResponseBudgetMs: 60_000,
   reconnectionSeconds: 30,
-  aiThinkDelayMs: 680,
+  aiThinkDelayMs: 1350,
   registry: defaultRoomRegistry,
 };
 
@@ -73,7 +76,7 @@ interface SeatRuntime {
 }
 
 export interface ActiveTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "decree_setup" | "trap_setup" | "pending_resolve";
+  readonly kind: "bid" | "turn" | "landlord_reveal" | "doubling" | "decree_setup" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
@@ -207,6 +210,10 @@ export class SkillPokerRoom extends Room {
       this.applyGameCommand(client, { type: "confirm_landlord", seat });
     });
 
+    bind("choose_double", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "choose_double", seat, factor: payload.factor });
+    });
+
     bind("choose_decree", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "choose_decree", seat, decreeId: payload.decreeId });
     });
@@ -234,6 +241,10 @@ export class SkillPokerRoom extends Room {
 
     bind("pass", (client, seat) => {
       this.applyGameCommand(client, { type: "pass", seat });
+    });
+
+    bind("surrender", (client, seat) => {
+      this.applyGameCommand(client, { type: "surrender", seat });
     });
 
     bind("caesar_cut", (client, seat, payload) => {
@@ -559,6 +570,27 @@ export class SkillPokerRoom extends Room {
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "landlord_reveal") return;
         this.applyGameCommand(null, { type: "confirm_landlord" });
+      }, durationMs);
+      return;
+    }
+
+    if (phase === "doubling") {
+      const seat = this.gameState.currentSeat;
+      const automated = this.isSeatAutomated(seat);
+      const isAutoPlay = this.seatMeta[seat].autoPlay;
+      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.doubleTimeoutMs;
+      this.activeTimerInfo = {
+        kind: "doubling",
+        seat,
+        startedAt: Date.now(),
+        durationMs,
+        bufferMs: 0,
+      };
+      this.broadcastState([]);
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "doubling" || this.gameState.currentSeat !== seat) return;
+        const factor = automated && !isAutoPlay ? decideDouble(projectStateForSeat(this.gameState, seat)) : 1;
+        this.applyGameCommand(null, { type: "choose_double", seat, factor });
       }, durationMs);
       return;
     }

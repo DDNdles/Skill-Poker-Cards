@@ -35,6 +35,20 @@
   filter: var(--raised);
 }
 
+.paper-pill.surrender-pill {
+  background: var(--paper);
+  color: var(--red);
+  border: 1.5px solid var(--red);
+}
+
+.paper-pill.surrender-pill:hover,
+.paper-pill.surrender-pill.is-confirming {
+  background: var(--red);
+  color: var(--card);
+  translate: 0 -2px;
+  filter: var(--raised);
+}
+
 .paper-pill.room-code-pill {
   background: var(--blue);
   color: var(--card);
@@ -556,7 +570,22 @@
   align-items: center;
   gap: 3px;
   z-index: 25;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.seat-inspect-trigger {
+  cursor: pointer;
+  transition: transform .18s var(--spring), filter .18s ease;
+}
+
+.bust.seat-inspect-trigger:hover {
+  transform: translateY(-4px) scale(1.03);
+  filter: var(--raised);
+}
+
+.seat-meta.seat-inspect-trigger:hover .seat-label {
+  background: var(--blue);
+  color: var(--card);
 }
 
 .seat-label {
@@ -733,40 +762,332 @@
   gap: .42em;
 }
 
+/* Enlarged Charles Decree Tablet Selector */
+.decree-bar {
+  bottom: auto;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(92%, 860px);
+  max-width: 94%;
+  padding: 1.05em 1.25em;
+  flex-direction: column;
+  gap: .85em;
+  z-index: 42;
+}
+
+.decree-heading {
+  font: 900 clamp(16px, 2.2vh, 22px)/1.25 var(--sans);
+  color: var(--red);
+  letter-spacing: .04em;
+}
+
 .decree-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .45em;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .8em;
+  width: 100%;
 }
 
 .decree-slip {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: .38em .72em;
+  gap: 6px;
+  padding: .85em 1em;
   background: var(--paper);
-  border: 2px solid var(--blue);
+  border: 2.5px solid var(--blue);
   color: var(--ink);
-  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
-  transition: translate .16s var(--spring), background .16s ease, color .16s ease;
+  clip-path: polygon(2% 0, 99% 2%, 98% 100%, 0 98%);
+  transition: translate .16s var(--spring), background .16s ease, color .16s ease, border-color .16s ease;
   text-align: left;
-  max-width: 210px;
+  min-height: 112px;
 }
 
 .decree-slip:hover {
-  translate: 0 -3px;
+  translate: 0 -4px;
   background: var(--blue);
+  border-color: var(--red);
   color: var(--card);
 }
 
 .decree-slip strong {
-  font: 900 12px/1.15 var(--sans);
+  font: 900 clamp(16px, 2.15vh, 21px)/1.2 var(--sans);
+  color: var(--red);
+}
+
+.decree-slip:hover strong {
+  color: var(--mint);
 }
 
 .decree-slip small {
-  font: 600 10px/1.25 var(--sans);
-  opacity: .88;
+  font: 700 clamp(13px, 1.72vh, 16px)/1.45 var(--sans);
+  opacity: .95;
+}
+
+@media (max-width: 780px) {
+  .decree-choices {
+    grid-template-columns: 1fr;
+  }
+  .decree-slip {
+    min-height: auto;
+  }
+}
+
+/* Enlarged & One-Click Caesar Cut Bar */
+.caesar-cut-bar {
+  bottom: 4%;
+  padding: .75em 1.2em;
+  gap: .65em .85em;
+  max-width: 94%;
+  flex-direction: column;
+}
+
+.caesar-cut-bar .caesar-preview {
+  font: 900 clamp(14px, 1.95vh, 19px)/1.25 var(--sans);
+}
+
+.caesar-presets {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .55em;
+}
+
+.caesar-preset-btn {
+  padding: .56em 1.08em;
+  background: var(--blue);
+  color: var(--card);
+  font: 900 clamp(13px, 1.8vh, 17px)/1.15 var(--sans);
+  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
+  filter: var(--surface);
+  transition: translate .16s var(--spring), background .16s ease, filter .16s ease;
+}
+
+.caesar-preset-btn:hover {
+  translate: 0 -3px;
+  background: var(--red);
+  filter: var(--raised);
+}
+
+.caesar-bar-actions-lg {
+  gap: .7em;
+}
+
+.paper-btn.btn-lg {
+  padding: .62em 1.38em;
+  font: 900 clamp(14px, 1.95vh, 18px)/1.15 var(--sans);
+  min-width: 6.4em;
+}
+
+.countdown-ring-lg {
+  width: 2.4em;
+  height: 2.4em;
+  font: 900 clamp(14px, 1.9vh, 18px)/1 var(--mono);
+}
+
+/* 0~6x Wide Bidding Chips & Doubling Panel */
+[data-screen="doubling"] .doubling-panel {
+  display: block;
+}
+
+.bid-actions-wide {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .4em .52em;
+}
+
+.bid-actions-wide .prop {
+  width: clamp(46px, 6.2vh, 66px);
+  height: clamp(46px, 6.2vh, 66px);
+}
+
+.bid-actions-wide .prop span {
+  font-size: clamp(12px, 1.65vh, 16px);
+}
+
+.double-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .7em;
+  margin: .9em 0 .6em;
+}
+
+/* Action Rail Hint Button */
+.action-rail {
+  gap: 1.05vh;
+}
+
+.action-hint {
+  width: 83%;
+  aspect-ratio: 210/66;
+  rotate: -2deg;
+  color: var(--card);
+  font: 950 min(1.48vw, 2.35vh)/1 var(--display);
+  letter-spacing: .02em;
+}
+
+.action-hint svg {
+  position: absolute;
+  inset: 0;
+}
+
+.action-hint span {
+  padding-left: 16%;
+  z-index: 1;
+}
+
+.action-hint small {
+  font: 900 .82em/1 var(--mono);
+  color: var(--mint);
+}
+
+.action-hint:disabled {
+  filter: grayscale(1) var(--pressed);
+  opacity: .55;
+}
+
+/* Clickable Hero Skill Inspector Popover */
+.hero-inspector {
+  position: absolute;
+  z-index: 75;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(90vw, 450px);
+  background: var(--blue);
+  padding: 6px;
+  clip-path: polygon(1% 2%, 99% 0, 100% 98%, 0 100%);
+  filter: var(--raised);
+  animation: bubble-pop .22s var(--spring);
+}
+
+.hero-inspector-leaf {
+  position: relative;
+  background: var(--card);
+  padding: 18px 20px 16px;
+  clip-path: polygon(0 1%, 99% 0, 100% 99%, 1% 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspector-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  background: var(--paper);
+  color: var(--blue);
+  border: 2px solid var(--blue);
+  font: 900 20px/1 var(--sans);
+  display: grid;
+  place-items: center;
+  clip-path: polygon(6% 0, 100% 6%, 94% 100%, 0 94%);
+}
+
+.inspector-close:hover {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--card);
+}
+
+.inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 30px;
+}
+
+.inspector-bust {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  flex: 0 0 auto;
+  filter: url(#die);
+}
+
+.inspector-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.inspector-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspector-code {
+  padding: 2px 7px;
+  background: var(--blue);
+  color: var(--card);
+  font: 900 13px/1.1 var(--mono);
+  clip-path: polygon(4% 0, 100% 4%, 96% 100%, 0 96%);
+}
+
+.inspector-top-row strong {
+  font: 900 20px/1.1 var(--sans);
+  color: var(--ink);
+}
+
+.inspector-role-pill {
+  padding: 2px 8px;
+  background: var(--mint);
+  color: var(--ink);
+  font: 800 12px/1.1 var(--sans);
+  clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
+}
+
+.inspector-role-pill.is-landlord {
+  background: var(--red);
+  color: var(--card);
+}
+
+.inspector-skill-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspector-skill-name {
+  font: 900 16px/1.2 var(--sans);
+  color: var(--red);
+}
+
+.inspector-type {
+  padding: 2px 7px;
+  border: 1.5px solid var(--blue);
+  color: var(--blue);
+  font: 800 11px/1 var(--sans);
+}
+
+.inspector-summary {
+  margin: 0;
+  font: 700 15px/1.5 var(--sans);
+  color: var(--ink);
+}
+
+.inspector-edge {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1.5px dashed #294e8f44;
+  font: 700 13px/1.45 var(--sans);
+  color: var(--blue);
+}
+
+.inspector-live {
+  padding: 7px 10px;
+  background: var(--paper);
+  border-left: 4px solid var(--red);
+  font: 800 13px/1.35 var(--mono);
+  color: var(--ink);
 }
 
 .rachel-cards {

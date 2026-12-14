@@ -5,6 +5,7 @@ import {
   decideBluffChallenge,
   decideCaesarReaction,
   decideCharlesDecree,
+  decideDouble,
   decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
@@ -262,6 +263,8 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
         reconnectedRoom.send("place_bid", { bid: decideBid(snap) });
       } else if (snap.phase === "landlord_reveal") {
         reconnectedRoom.send("confirm_landlord", {});
+      } else if (snap.phase === "doubling" && snap.currentSeat === 0) {
+        reconnectedRoom.send("choose_double", { factor: decideDouble(snap) });
       } else if (snap.phase === "decree_setup" && snap.currentSeat === 0) {
         reconnectedRoom.send("choose_decree", { decreeId: decideCharlesDecree(snap) });
       } else if (snap.phase === "trap_setup" && snap.currentSeat === 0) {
@@ -335,10 +338,16 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
 
     charlesRoom.send("fill_ai_and_start", {});
     await charles.waitFor((p) => p.snapshot.phase === "bidding");
-    // Seat 0 passes, Seat 1 (Rachel) bids 3 -> becomes landlord -> enters decree_setup for Charles!
+    // Seat 0 passes, Seat 1 (Rachel) bids 6 -> becomes landlord -> doubling -> decree_setup for Charles!
     charlesRoom.send("place_bid", { bid: 0 });
     await rachel.waitFor((p) => p.snapshot.phase === "bidding" && p.snapshot.currentSeat === 1);
-    rachelRoom.send("place_bid", { bid: 3 });
+    rachelRoom.send("place_bid", { bid: 6 });
+
+    // Complete doubling phase (Seat 2 AI auto-doubles, Seat 0 Charles, Seat 1 Rachel)
+    await charles.waitFor((p) => p.snapshot.phase === "doubling" && p.snapshot.currentSeat === 0);
+    charlesRoom.send("choose_double", { factor: 1 });
+    await rachel.waitFor((p) => p.snapshot.phase === "doubling" && p.snapshot.currentSeat === 1);
+    rachelRoom.send("choose_double", { factor: 2 });
 
     const decreeSnap = await charles.waitFor((p) => p.snapshot.phase === "decree_setup");
     expect(decreeSnap.snapshot.currentSeat).toBe(0);

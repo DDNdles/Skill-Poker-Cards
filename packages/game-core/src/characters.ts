@@ -27,28 +27,28 @@ export interface CharacterDefinition {
 
 export const CHARLES_DECREES: readonly CharlesDecreeInfo[] = Object.freeze([
   {
-    id: "wild_five_bridge",
-    label: "五阶通途",
-    shortLabel: "5 桥顺",
-    description: "全场组顺子时，允许用 5 填补任意 1 处断档（总长 5–12 张、不含 2/王）。",
+    id: "short_straight",
+    label: "四连御道",
+    shortLabel: "4张成顺·含2",
+    description: "全场顺子门槛降至 4 张即可成顺（如 5-6-7-8），且允许 2 接在 A 后（如 J-Q-K-A-2）。",
   },
   {
-    id: "king_blocks_two",
-    label: "王权禁二",
-    shortLabel: "K 禁 2",
-    description: "任意玩家打出含 K 的非炸弹牌型后，本墩禁用含 2 的非炸弹牌压制（王/炸弹可破）。",
+    id: "two_pair_chain",
+    label: "双骑连对",
+    shortLabel: "2连对可出",
+    description: "全场连对门槛降至 2 连对即可出（如 66-77、QQ-KK），不再需要 3 连对。",
   },
   {
-    id: "lead_variety",
-    label: "百花齐放",
-    shortLabel: "先手不重",
-    description: "连续两次自由领出不得使用相同牌型（若手中仅剩该牌型则豁免）。",
+    id: "king_decree_skip",
+    label: "王权敕封",
+    shortLabel: "出K封下家",
+    description: "任意玩家打出含 K 的非王炸牌型时，立即封锁下家本墩出牌权（跳过下家由下下家接牌）。",
   },
   {
-    id: "long_combo_surge",
-    label: "长阵加冕",
-    shortLabel: "长牌 ×2",
-    description: "全场任意玩家打出 ≥5 张非炸弹长牌型时，本局倍率额外 ×2（计入封顶）。",
+    id: "heavy_combo_double",
+    label: "帝国重赏",
+    shortLabel: "长牌×2·查理+1",
+    description: "全场打出 ≥5 张非炸弹长牌型时本局倍率 ×2；查理先手领出顺子/连对/飞机时主点额外 +1 阶。",
   },
 ]);
 
@@ -85,8 +85,8 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "LA HIRE",
     skillNameZh: "狂热冲锋 · 双接",
     skillType: "passive",
-    summary: "农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，下家须连续接两手。",
-    doubleEdgeNote: "无差别压制下家，顺位在前的队友同样会被迫双接。",
+    summary: "农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，接牌者须连出两手（下家过则顺延下下家），炸弹/王炸可无视双接。",
+    doubleEdgeNote: "无差别压制后续接牌者，顺位在前的队友同样会被迫双接。",
     playable: true,
     accent: "blue",
     suit: "H",
@@ -149,8 +149,8 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "DAVID",
     skillNameZh: "竖琴跳音",
     skillType: "passive",
-    summary: "顺子改写为公差为 2 的跳格顺（如 3-5-7-9-J、4-6-8-10-Q），与常规顺子按顶张比大小。",
-    doubleEdgeNote: "本局彻底禁止打出普通连续顺子（如 3-4-5-6-7）。",
+    summary: "所有连续链牌型（顺子、连对、飞机）均支持「隔一个」公差为 2 的跳格打法（如 33-55-77、3-5-7-9-J、333-555），同时保留全部常规合法牌型。",
+    doubleEdgeNote: "跳格链按顶张与常规链比大小，手牌组合繁多易分散拆牌节奏。",
     playable: true,
     accent: "blue",
     suit: "S",
@@ -165,7 +165,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "CHARLES",
     skillNameZh: "律法雕刻",
     skillType: "active",
-    summary: "开局底牌定后，从 3 条随机帝国剪纸敕令中钦定 1 条刻桌，全场 3 人本局共守。",
+    summary: "开局底牌定后，从 3 条强力帝国敕令（4张成顺/2连对/出K封下家/长牌×2）中钦定 1 条刻桌，全场共守。",
     doubleEdgeNote: "敕令对全场公平生效，若对手手牌更契合则会反成资敌。",
     playable: true,
     accent: "red",
@@ -181,7 +181,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "ALEXANDRE",
     skillNameZh: "圣数斩墩",
     skillType: "passive",
-    summary: "每局至多 3 次：打出面值和为 21（A=1）或含 8 的非单张合法牌型时，立刻清桌并继续自由领出。",
+    summary: "每局至多 3 次：打出面值和为 3 的倍数（A=1，不含王）或包含 8 的合法牌型时，立刻清桌并继续自由领出。",
     doubleEdgeNote: "斩墩后的紧接领出禁止出单张（仅剩单张可出时豁免）。",
     playable: true,
     accent: "ink",
@@ -229,8 +229,8 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "OGIER",
     skillNameZh: "逆转革命",
     skillType: "active",
-    summary: "每局 2 次：出牌时宣言革命，本墩清桌前普通牌大小倒转（3 最大、2 最小，双王不变）。",
-    doubleEdgeNote: "全场同步倒转，自己与队友的大牌本墩内也会沦为垫底。",
+    summary: "每局 2 次：出牌时宣言革命，本局全局普通牌大小倒转（3 最大、2 最小，双王不变）；再次发动可切回正常秩序。",
+    doubleEdgeNote: "全局同步倒转，自己与队友的大牌同样会沦为垫底，需把握反转时机。",
     playable: true,
     accent: "ink",
     suit: "S",
@@ -259,10 +259,10 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     cardCode: "♣J",
     nameZh: "兰斯洛特",
     nameEn: "LANCELOT",
-    skillNameZh: "纹章锁色",
-    skillType: "active",
-    summary: "每局 3 次：先手领出单张或对子时锁定红/黑色，本墩后续非炸弹压牌须含同色牌。",
-    doubleEdgeNote: "同墩内对自己和队友同样生效，可能反手卡住己方回接。",
+    skillNameZh: "纹章同色",
+    skillType: "passive",
+    summary: "无限次被动：依次打出过「全黑」「全红」「红黑混色」3 种色型后觉醒。觉醒后每次出牌，他人接牌（非炸弹）必须匹配相同色型。",
+    doubleEdgeNote: "开局未觉醒无效果；觉醒后同色锁对队友与自己同样生效。",
     playable: true,
     accent: "mint",
     suit: "C",
@@ -275,10 +275,10 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     cardCode: "大王",
     nameZh: "红王",
     nameEn: "RED JOKER",
-    skillNameZh: "弄臣逆流",
+    skillNameZh: "带刺蔷薇",
     skillType: "passive",
-    summary: "每次打出除单张与对子以外的合法牌型时，牌桌出牌顺序立即在顺/逆时针间反转。",
-    doubleEdgeNote: "强制触发无开关，可能瞬间把队友或自己翻进不利顺位。",
+    summary: "被动 3 次：打出的牌被对手用高出 ≥4 个点阶的大牌或炸弹强行压死时，二选一：①拿走对手该手最小 1 张入手；②将自己刚打出的 1 张反塞进对手手牌。",
+    doubleEdgeNote: "拿牌会拖慢清手，塞牌有风险帮对手凑对或补顺。",
     playable: true,
     accent: "red",
     suit: "JOKER",
@@ -347,17 +347,17 @@ export function createInitialSkillState(characterId: CharacterId): CharacterSkil
     case "s_j_ogier":
       return { kind: "ogier", charges: 2, maxCharges: 2 };
     case "c_j_lancelot":
-      return { kind: "lancelot", charges: 3, maxCharges: 3 };
+      return { kind: "lancelot", seenRed: false, seenBlack: false, seenMixed: false, awakened: false };
     case "c_k_alexandre":
       return { kind: "alexandre", triggersLeft: 3, maxTriggers: 3, noSingleNextLead: false };
     case "d_q_rachel":
       return { kind: "rachel", charges: 2, maxCharges: 2, draftPool: [], mandatoryCardIds: [] };
     case "s_k_david":
-      return { kind: "david", stepStraightOnly: true };
+      return { kind: "david", allowStep2Chains: true };
     case "d_j_hector":
       return { kind: "hector", charges: 2, maxCharges: 2 };
     case "joker_red":
-      return { kind: "joker_red", flipCount: 0 };
+      return { kind: "joker_red", chargesLeft: 3, maxCharges: 3, triggersCount: 0 };
     case "joker_black":
       return { kind: "joker_black", charges: 2, maxCharges: 2 };
     case "h_q_judith":

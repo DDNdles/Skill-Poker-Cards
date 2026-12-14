@@ -25,13 +25,23 @@ export const PlayableCharacterIdSchema = CharacterIdSchema;
 
 export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
 
-export const BidValueSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+export const BidValueSchema = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+]);
+
+export const DoubleFactorSchema = z.union([z.literal(1), z.literal(2), z.literal(4)]);
 
 export const CharlesDecreeIdSchema = z.enum([
-  "wild_five_bridge",
-  "king_blocks_two",
-  "lead_variety",
-  "long_combo_surge",
+  "short_straight",
+  "two_pair_chain",
+  "king_decree_skip",
+  "heavy_combo_double",
 ]);
 
 export const ComboKindSchema = z.enum([
@@ -94,6 +104,11 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     seat: SeatIndexSchema.optional(),
   }),
   z.object({
+    type: z.literal("choose_double"),
+    seat: SeatIndexSchema,
+    factor: DoubleFactorSchema,
+  }),
+  z.object({
     type: z.literal("choose_decree"),
     seat: SeatIndexSchema,
     decreeId: CharlesDecreeIdSchema,
@@ -120,6 +135,10 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("pass"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
+    type: z.literal("surrender"),
     seat: SeatIndexSchema,
   }),
   z.object({
@@ -172,6 +191,9 @@ export const ClientMessageSchemas = {
     bid: BidValueSchema,
   }),
   confirm_landlord: z.object({}).optional().default({}),
+  choose_double: z.object({
+    factor: DoubleFactorSchema,
+  }),
   choose_decree: z.object({
     decreeId: CharlesDecreeIdSchema,
   }),
@@ -187,6 +209,7 @@ export const ClientMessageSchemas = {
     options: PlayCardsOptionsSchema,
   }),
   pass: z.object({}).optional().default({}),
+  surrender: z.object({}).optional().default({}),
   caesar_cut: z.object({
     removeCardIds: z.array(CardIdSchema).min(1).max(3),
   }),
@@ -213,6 +236,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("fill_ai_and_start") }),
   z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
   z.object({ type: z.literal("confirm_landlord") }),
+  z.object({ type: z.literal("choose_double"), factor: DoubleFactorSchema }),
   z.object({ type: z.literal("choose_decree"), decreeId: CharlesDecreeIdSchema }),
   z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
   z.object({ type: z.literal("rachel_draw") }),
@@ -223,6 +247,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
     options: PlayCardsOptionsSchema,
   }),
   z.object({ type: z.literal("pass") }),
+  z.object({ type: z.literal("surrender") }),
   z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
   z.object({ type: z.literal("challenge_bluff"), challenge: z.boolean() }),
   z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema }),

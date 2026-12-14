@@ -37,10 +37,14 @@ function setupControlledPlayState(opts: {
   });
   let r = dispatch(base, { type: "start_round", seed: 42, startingBidder: opts.landlordSeat });
   expect(r.ok).toBe(true);
-  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 3 });
+  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 6 });
   expect(r.ok).toBe(true);
   r = dispatch(r.state, { type: "confirm_landlord" });
   expect(r.ok).toBe(true);
+  while (r.state.phase === "doubling") {
+    r = dispatch(r.state, { type: "choose_double", seat: r.state.currentSeat, factor: 1 });
+    expect(r.ok).toBe(true);
+  }
   while (r.state.phase === "trap_setup") {
     r = dispatch(r.state, { type: "confirm_traps", seat: r.state.currentSeat, cardIds: [] });
     expect(r.ok).toBe(true);
@@ -136,14 +140,48 @@ describe("La Hire (♥J) double-receive skill rules", () => {
     expect(r.events.some((e) => e.type === "LA_HIRE_AWAKENED")).toBe(true);
     expect(r.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
 
-    // Seat 1 passes -> clears doubleReceive
+    // Seat 1 passes -> transfers doubleReceive to Seat 2 (下下家)!
     r = dispatch(r.state, { type: "pass", seat: 1 });
     expect(r.ok).toBe(true);
-    expect(r.state.doubleReceive).toBeNull();
-    // Seat 2 passes -> trick clears, back to seat 0
+    expect(r.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 2, completed: 0 });
+    expect(r.events.some((e) => e.type === "DOUBLE_RECEIVE_UPDATED" && e.status === "transferred")).toBe(true);
+    // Seat 2 passes -> trick clears, doubleReceive clears, back to seat 0
     r = dispatch(r.state, { type: "pass", seat: 2 });
     expect(r.ok).toBe(true);
+    expect(r.state.doubleReceive).toBeNull();
     expect(r.state.currentSeat).toBe(0);
+
+    // Verify Seat 2 MUST also double-receive if Seat 1 passes and Seat 2 beats La Hire!
+    const transferState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["lahire", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        ["H-5", "H-A"],
+        ["D-3", "D-4"],
+        ["C-7", "C-9", "C-2"],
+      ],
+    });
+    if (transferState.seats[0].skillState.kind === "lahire") {
+      transferState.seats[0].skillState.progress = 10;
+      transferState.seats[0].skillState.awakened = true;
+    }
+    let tr = dispatch(transferState, { type: "play_cards", seat: 0, cardIds: ["H-5"] });
+    expect(tr.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
+    tr = dispatch(tr.state, { type: "pass", seat: 1 });
+    expect(tr.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 2, completed: 0 });
+    // Seat 2 cannot play C-2 as 1st hand because no follow-up beats 2!
+    const badSeat2 = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-2"] });
+    expect(badSeat2.ok).toBe(false);
+    expect(badSeat2.error?.code).toBe("DOUBLE_RECEIVE_NO_FOLLOWUP");
+    // Seat 2 plays C-7 (1st) -> stays on Seat 2 -> plays C-9 (2nd) -> completes!
+    tr = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-7"] });
+    expect(tr.ok).toBe(true);
+    expect(tr.state.currentSeat).toBe(2);
+    expect(tr.state.doubleReceive).toMatchObject({ targetSeat: 2, completed: 1 });
+    tr = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-9"] });
+    expect(tr.ok).toBe(true);
+    expect(tr.state.doubleReceive).toBeNull();
+    expect(tr.state.currentSeat).toBe(0);
 
     // Awakened La Hire leads single H-5 -> seat 1 gets doubleReceive!
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-5"] });
@@ -382,8 +420,8 @@ describe("Caesar (♦K) Divide & Conquer response window rules", () => {
   });
 });
 
-describe("Multiplier & Spring settlement formula", () => {
-  it("computes bid * 2^(bomb+rocket) * springFactor accurately with optional cap", () => {
+describe("Multiplier, Doubling, Surrender & Per-Card settlement formula", () => {
+  it("computes per-remaining-card zero-sum scores with 0-6x bids, doubling, bombs, and spring", () => {
     const state = setupControlledPlayState({
       landlordSeat: 0,
       bid: 3,
@@ -391,8 +429,8 @@ describe("Multiplier & Spring settlement formula", () => {
       hands: [
         // Landlord plays bomb then rocket without farmers ever playing -> Spring!
         ["S-8", "H-8", "D-8", "C-8", "JOKER-BLACK", "JOKER-RED"],
-        ["S-3", "H-3"],
-        ["S-4", "H-4"],
+        ["S-3", "H-3"], // 2 remaining cards
+        ["S-4", "H-4", "D-4"], // 3 remaining cards
       ],
     });
     let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-8", "H-8", "D-8", "C-8"] });
@@ -402,7 +440,8 @@ describe("Multiplier & Spring settlement formula", () => {
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["JOKER-BLACK", "JOKER-RED"] });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("round_end");
-    // bid(3) * 2^(1 bomb + 1 rocket) * spring(2) = 3 * 4 * 2 = 24
+    // bid(3) * 2^(1 bomb + 1 rocket) * spring(2) = 24 per card!
+    // Seat 1 has 2 cards -> -48, Seat 2 has 3 cards -> -72, Landlord gets +120!
     expect(r.state.settlement).toMatchObject({
       winnerSide: "landlord",
       bid: 3,
@@ -412,7 +451,54 @@ describe("Multiplier & Spring settlement formula", () => {
       antiSpring: false,
       springFactor: 2,
       multiplier: 24,
-      deltas: [48, -24, -24],
+      remainingCards: [0, 2, 3],
+      deltas: [120, -48, -72],
+    });
+  });
+
+  it("supports 0-6x bids, doubling phase, and surrender settlement", () => {
+    const base = createGameState({
+      seed: 123,
+      seats: [
+        { characterId: "lahire", isAI: false },
+        { characterId: "caesar", isAI: true },
+        { characterId: "h_q_judith", isAI: true },
+      ],
+    });
+    let r = dispatch(base, { type: "start_round", seed: 123, startingBidder: 0 });
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 4 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("bidding");
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("landlord_reveal");
+    expect(r.state.landlordSeat).toBe(1);
+    expect(r.state.highestBid).toBe(6);
+
+    r = dispatch(r.state, { type: "confirm_landlord" });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("doubling");
+    expect(r.state.currentSeat).toBe(2);
+
+    // Seat 2 doubles (x2), Seat 0 does not (x1), Landlord Seat 1 doubles (x2)
+    r = dispatch(r.state, { type: "choose_double", seat: 2, factor: 2 });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "choose_double", seat: 0, factor: 1 });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "choose_double", seat: 1, factor: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("turn_play");
+
+    // Landlord surrenders with 20 cards left -> farmers win!
+    // Seat 0 mult = 6 * 2 * 1 = 12 -> +240; Seat 2 mult = 6 * 2 * 2 = 24 -> +480; Landlord -> -720
+    r = dispatch(r.state, { type: "surrender", seat: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("round_end");
+    expect(r.state.settlement).toMatchObject({
+      winnerSide: "farmers",
+      surrenderedBy: 1,
+      remainingCards: [17, 20, 17],
+      deltas: [240, -720, 480],
     });
   });
 });
@@ -497,9 +583,13 @@ describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {
       ],
     });
     let r = dispatch(base, { type: "start_round", seed: 77, startingBidder: 0 });
-    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 3 });
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     r = dispatch(r.state, { type: "confirm_landlord" });
     expect(r.ok).toBe(true);
+    while (r.state.phase === "doubling") {
+      r = dispatch(r.state, { type: "choose_double", seat: r.state.currentSeat, factor: 1 });
+      expect(r.ok).toBe(true);
+    }
     // Must enter opening trap_setup phase for Pallas
     expect(r.state.phase).toBe("trap_setup");
     expect(r.state.currentSeat).toBe(0);

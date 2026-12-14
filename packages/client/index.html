@@ -172,6 +172,7 @@
         <h1 class="wordmark" aria-label="Skill Poker"><svg class="paper" aria-hidden="true"><use href="#fan"/></svg><span>SKILL<b>POKER</b></span></h1>
         <div class="room-hud" id="room-hud" hidden>
           <span class="paper-pill room-code-pill" id="room-code-pill" hidden></span>
+          <button class="paper-pill surrender-pill" id="btn-surrender" data-action="surrender" type="button" title="本局投降认输" hidden>投降</button>
           <button class="paper-pill exit-pill" id="back-to-select" data-action="back-to-select" type="button" title="返回选角大厅">返回大厅</button>
         </div>
       </header>
@@ -332,7 +333,7 @@
 
         <!-- Inline Skill Bars on Felt Table (only one active at a time) -->
         <div id="decree-bar" class="caesar-bar decree-bar" hidden>
-          <span class="caesar-preview">♥K 律法雕刻 · 钦定 1 条全场敕令</span>
+          <span class="caesar-preview decree-heading">♥K 查理 · 律法雕刻：钦定 1 条全场帝国敕令</span>
           <div class="decree-choices" id="decree-choices"></div>
         </div>
 
@@ -391,12 +392,13 @@
           </div>
         </div>
 
-        <div id="caesar-bar" class="caesar-bar" hidden>
-          <span class="caesar-preview" id="caesar-preview">点选桌牌 · 剪去 1–3 张</span>
-          <div class="caesar-bar-actions">
-            <button type="button" class="paper-btn primary" id="caesar-confirm" data-action="caesar-confirm" disabled>确认削牌</button>
-            <button type="button" class="paper-btn" id="caesar-pass" data-action="caesar-pass">放过</button>
-            <span class="countdown-ring" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
+        <div id="caesar-bar" class="caesar-bar caesar-cut-bar" hidden>
+          <span class="caesar-preview" id="caesar-preview">♦K 分而治之 · 点选快捷剪牌或直接点击桌牌</span>
+          <div class="caesar-presets" id="caesar-presets"></div>
+          <div class="caesar-bar-actions caesar-bar-actions-lg">
+            <button type="button" class="paper-btn primary btn-lg" id="caesar-confirm" data-action="caesar-confirm" disabled>✂ 确认削牌</button>
+            <button type="button" class="paper-btn btn-lg" id="caesar-pass" data-action="caesar-pass">放过</button>
+            <span class="countdown-ring countdown-ring-lg" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
           </div>
         </div>
 
@@ -405,9 +407,9 @@
       </section>
 
       <section class="seat opponent opponent-left" data-seat="left" aria-label="左家">
-        <div class="seat-meta"><span class="seat-label" id="left-name">左家</span><span class="seat-skill" id="left-skill" hidden></span></div>
+        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家技能"><span class="seat-label" id="left-name">左家</span><span class="seat-skill" id="left-skill" hidden></span></div>
         <div class="seat-bubble" id="left-bubble" hidden></div>
-        <div class="bust">
+        <div class="bust seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家角色技能">
           <span class="paper"><img id="left-art" src="/assets/characters/h-q-judith.svg#bust" alt="左家" /></span>
           <span class="landlord-crown">地主</span>
         </div>
@@ -416,9 +418,9 @@
       </section>
 
       <section class="seat opponent opponent-right" data-seat="right" aria-label="右家">
-        <div class="seat-meta"><span class="seat-label" id="right-name">右家</span><span class="seat-skill" id="right-skill" hidden></span></div>
+        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家技能"><span class="seat-label" id="right-name">右家</span><span class="seat-skill" id="right-skill" hidden></span></div>
         <div class="seat-bubble" id="right-bubble" hidden></div>
-        <div class="bust">
+        <div class="bust seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家角色技能">
           <span class="paper"><img id="right-art" src="/assets/characters/c-j-lancelot.svg#bust" alt="右家" /></span>
           <span class="landlord-crown">地主</span>
         </div>
@@ -428,12 +430,35 @@
 
       <section class="seat player" data-seat="player" aria-label="我方">
         <div class="seat-bubble player-bubble" id="player-bubble" hidden></div>
-        <div class="bust">
+        <div class="bust seat-inspect-trigger" data-inspect-seat="player" role="button" tabindex="0" title="点击查看我方角色技能详情">
           <span class="paper"><img id="player-art" src="/assets/characters/la-hire.svg#bust" alt="拉海尔" /></span>
           <span class="landlord-crown">地主</span>
         </div>
         <div class="purse" aria-label="我的积分"><svg class="paper"><use href="#chips"/></svg><strong id="score-player">1,000</strong><span></span></div>
       </section>
+
+      <aside class="hero-inspector" id="hero-inspector" hidden role="dialog" aria-label="角色技能详情">
+        <div class="hero-inspector-leaf">
+          <button type="button" class="inspector-close" id="inspector-close" data-action="close-inspector" aria-label="关闭技能说明">×</button>
+          <div class="inspector-head">
+            <img class="inspector-bust" id="inspector-bust" src="/assets/characters/la-hire.svg#bust" alt="" />
+            <div class="inspector-titles">
+              <div class="inspector-top-row">
+                <span class="inspector-code" id="inspector-code">♥J</span>
+                <strong id="inspector-name">拉海尔</strong>
+                <span class="inspector-role-pill" id="inspector-role">农民</span>
+              </div>
+              <div class="inspector-skill-row">
+                <span class="inspector-skill-name" id="inspector-skill-name">狂热冲锋 · 双接</span>
+                <span class="inspector-type" id="inspector-type">被动技能</span>
+              </div>
+            </div>
+          </div>
+          <p class="inspector-summary" id="inspector-summary"></p>
+          <p class="inspector-edge" id="inspector-edge"></p>
+          <div class="inspector-live" id="inspector-live"></div>
+        </div>
+      </aside>
 
       <section class="hand-zone" aria-label="手牌">
         <div class="hand" id="hand"></div>
@@ -449,6 +474,14 @@
             <path fill="none" stroke="var(--card)" stroke-width="3" d="M181 26 202 37 181 49"/>
           </svg>
           <span>出牌 <small>PLAY</small></span>
+        </button>
+        <button class="prop action-hint" id="btn-hint" type="button" data-action="hint" title="自动抬起一组可出合法牌（不出牌）" aria-label="提示 HINT">
+          <svg class="paper" viewBox="0 0 210 66" aria-hidden="true">
+            <path fill="var(--blue)" d="M6 12 200 4 205 46 184 62 12 58 3 34Z"/>
+            <path fill="var(--card)" filter="url(#layer)" d="M18 14 48 13 55 34 45 53 16 51Z"/>
+            <use href="#glint" x="34" y="33" fill="var(--red)"/>
+          </svg>
+          <span>提示 <small>HINT</small></span>
         </button>
         <button class="prop action-pass" type="button" data-action="pass" title="过牌" aria-label="过牌 PASS">
           <svg class="paper" viewBox="0 0 210 66" aria-hidden="true">
@@ -481,11 +514,14 @@
             <div data-bid-seat="player"><span id="bid-name-player">我方</span> <strong id="bid-player"></strong></div>
             <div data-bid-seat="right"><span id="bid-name-right">右家</span> <strong id="bid-right"></strong></div>
           </div>
-          <div class="bid-actions" aria-label="叫地主选项">
+          <div class="bid-actions bid-actions-wide" aria-label="叫地主倍数选项（0到6倍）">
             <button class="prop" type="button" data-bid="0" title="不叫" aria-label="不叫"><svg class="paper"><use href="#chip"/></svg><span>不叫</span></button>
-            <button class="prop" type="button" data-bid="1" title="叫 1 分" aria-label="叫 1 分"><svg class="paper"><use href="#chip"/></svg><span>1分</span></button>
-            <button class="prop" type="button" data-bid="2" title="叫 2 分" aria-label="叫 2 分"><svg class="paper"><use href="#chip"/></svg><span>2分</span></button>
-            <button class="prop" type="button" data-bid="3" title="叫 3 分" aria-label="叫 3 分"><svg class="paper"><use href="#chip"/></svg><span>3分</span></button>
+            <button class="prop" type="button" data-bid="1" title="抢 1 倍" aria-label="抢 1 倍"><svg class="paper"><use href="#chip"/></svg><span>1×</span></button>
+            <button class="prop" type="button" data-bid="2" title="抢 2 倍" aria-label="抢 2 倍"><svg class="paper"><use href="#chip"/></svg><span>2×</span></button>
+            <button class="prop" type="button" data-bid="3" title="抢 3 倍" aria-label="抢 3 倍"><svg class="paper"><use href="#chip"/></svg><span>3×</span></button>
+            <button class="prop" type="button" data-bid="4" title="抢 4 倍" aria-label="抢 4 倍"><svg class="paper"><use href="#chip"/></svg><span>4×</span></button>
+            <button class="prop" type="button" data-bid="5" title="抢 5 倍" aria-label="抢 5 倍"><svg class="paper"><use href="#chip"/></svg><span>5×</span></button>
+            <button class="prop" type="button" data-bid="6" title="抢 6 倍" aria-label="抢 6 倍"><svg class="paper"><use href="#chip"/></svg><span>6×</span></button>
           </div>
           <p id="auction-status" role="status" aria-live="polite"></p>
         </div>
@@ -497,7 +533,25 @@
           <h2 id="landlord-title">地主已定</h2>
           <p id="landlord-description"></p>
           <div class="revealed-bottom" id="revealed-bottom" aria-label="三张底牌"></div>
-          <button class="prop ribbon" type="button" data-action="start-play" title="开始出牌" aria-label="开始出牌"><svg class="paper"><use href="#ribbon"/></svg><span>开始出牌 ➜</span></button>
+          <button class="prop ribbon" type="button" data-action="start-play" title="收底牌并进入加倍" aria-label="继续进入加倍"><svg class="paper"><use href="#ribbon"/></svg><span>收底牌 · 加倍 ➜</span></button>
+        </div>
+      </section>
+
+      <section class="phase-panel doubling-panel" id="doubling-panel" aria-labelledby="doubling-title">
+        <div class="sheet">
+          <div class="phase-topline"><span>DOUBLE PHASE</span><span id="doubling-turn-label">是否加倍</span></div>
+          <h2 id="doubling-title">是否加倍</h2>
+          <div class="auction-seats">
+            <div data-double-seat="left"><span id="double-name-left">左家</span> <strong id="double-left">待定</strong></div>
+            <div data-double-seat="player"><span id="double-name-player">我方</span> <strong id="double-player">待定</strong></div>
+            <div data-double-seat="right"><span id="double-name-right">右家</span> <strong id="double-right">待定</strong></div>
+          </div>
+          <div class="double-actions" aria-label="加倍选项">
+            <button type="button" class="paper-btn btn-lg ghost" data-double="1">不加倍 (×1)</button>
+            <button type="button" class="paper-btn btn-lg" data-double="2">加倍 (×2)</button>
+            <button type="button" class="paper-btn btn-lg primary" data-double="4">超级加倍 (×4)</button>
+          </div>
+          <p id="doubling-status" role="status" aria-live="polite"></p>
         </div>
       </section>
 

@@ -5,6 +5,7 @@ import {
   decideBluffChallenge,
   decideCaesarReaction,
   decideCharlesDecree,
+  decideDouble,
   decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
@@ -122,6 +123,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       case "confirm_landlord":
         result = engineDispatch(this.state, { type: "confirm_landlord", seat: 0 });
         break;
+      case "choose_double":
+        result = engineDispatch(this.state, { type: "choose_double", seat: 0, factor: action.factor });
+        break;
       case "choose_decree":
         result = engineDispatch(this.state, { type: "choose_decree", seat: 0, decreeId: action.decreeId });
         break;
@@ -144,6 +148,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         break;
       case "pass":
         result = engineDispatch(this.state, { type: "pass", seat: 0 });
+        break;
+      case "surrender":
+        result = engineDispatch(this.state, { type: "surrender", seat: 0 });
         break;
       case "caesar_cut":
         result = engineDispatch(this.state, {
@@ -291,7 +298,25 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           this.emit(res.events);
           this.scheduleAI();
         }
-      }, 560);
+      }, 1150);
+      return;
+    }
+
+    if (st.phase === "doubling" && st.currentSeat !== 0) {
+      const seat = st.currentSeat;
+      this.aiTimer = setTimeout(() => {
+        if (this.disposed || !this.state || this.state.phase !== "doubling" || this.state.currentSeat !== seat) {
+          return;
+        }
+        const view = projectStateForSeat(this.state, seat);
+        const factor = decideDouble(view);
+        const res = engineDispatch(this.state, { type: "choose_double", seat, factor });
+        if (res.ok) {
+          this.state = res.state;
+          this.emit(res.events);
+          this.scheduleAI();
+        }
+      }, 1050);
       return;
     }
 
@@ -309,7 +334,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           this.emit(res.events);
           this.scheduleAI();
         }
-      }, 520);
+      }, 1150);
       return;
     }
 
@@ -327,13 +352,13 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           this.emit(res.events);
           this.scheduleAI();
         }
-      }, 520);
+      }, 1150);
       return;
     }
 
     if (st.phase === "turn_play" && st.currentSeat !== 0) {
       const seat = st.currentSeat;
-      const delay = 620 + Math.round(Math.random() * 320);
+      const delay = 1400 + Math.round(Math.random() * 600);
       this.aiTimer = setTimeout(() => {
         if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== seat) {
           return;

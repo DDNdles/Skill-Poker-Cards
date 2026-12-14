@@ -3,6 +3,8 @@ import { sortCardsAsc, stepSeat } from "../cards.js";
 import {
   analyzeCombo,
   canBeat,
+  checkTableRuleConstraints,
+  classifyColorPattern,
   findMovesContainingAllCards,
   generateLegalMoves,
   hasAnyBeatingMove,
@@ -11,10 +13,12 @@ import {
 import { buildComboRuleContextFromView } from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
 import type {
+  BidValue,
   Card,
   CardId,
   CharlesDecreeId,
   Combo,
+  DoubleFactor,
   PlayCardsOptions,
   PlayerViewState,
   SeatIndex,
@@ -122,8 +126,7 @@ function estimateHandTurns(cards: readonly Card[]): number {
   return turns;
 }
 
-export function decideBid(view: PlayerViewState): 0 | 1 | 2 | 3 {
-  const hand = view.myHand;
+function evaluateHandStrength(hand: readonly Card[]): number {
   const counts = new Map<number, number>();
   for (const card of hand) {
     counts.set(card.rankValue, (counts.get(card.rankValue) ?? 0) + 1);
@@ -145,10 +148,37 @@ export function decideBid(view: PlayerViewState): 0 | 1 | 2 | 3 {
   if (turns <= 5) score += 2.5;
   else if (turns <= 7) score += 1.0;
   else if (turns >= 10) score -= 1.8;
+  return score;
+}
 
-  const desired: 0 | 1 | 2 | 3 = score >= 11 ? 3 : score >= 7.8 ? 2 : score >= 5.2 ? 1 : 0;
+export function decideBid(view: PlayerViewState): BidValue {
+  const score = evaluateHandStrength(view.myHand);
+  const desired: BidValue =
+    score >= 14.5
+      ? 6
+      : score >= 12.2
+        ? 5
+        : score >= 10.2
+          ? 4
+          : score >= 8.4
+            ? 3
+            : score >= 6.8
+              ? 2
+              : score >= 5.0
+                ? 1
+                : 0;
   if (desired > view.highestBid) return desired;
   return 0;
+}
+
+export function decideDouble(view: PlayerViewState): DoubleFactor {
+  const score = evaluateHandStrength(view.myHand);
+  const isLandlord = view.landlordSeat === view.viewerSeat;
+  const thresholdSuper = isLandlord ? 14.5 : 13.0;
+  const thresholdDouble = isLandlord ? 10.0 : 8.8;
+  if (score >= thresholdSuper) return 4;
+  if (score >= thresholdDouble) return 2;
+  return 1;
 }
 
 function getOpponentMinHandCount(view: PlayerViewState): number {
@@ -255,13 +285,25 @@ function scoreMove(
     if (move.some((c) => trapSet.has(c.id))) value += 10;
   }
 
-  // Alexandre bonus: strongly favor combos that trigger 【圣数斩墩】 (sum=21 or non-single containing 8)
+  // Alexandre bonus: strongly favor combos that trigger 【圣数斩墩】 (sum % 3 === 0 or containing 8)
   if (
     mySeat.skillState.kind === "alexandre" &&
     mySeat.skillState.triggersLeft > 0 &&
     checkAlexandreSacredCut(move) !== null
   ) {
     value += 30;
+  }
+
+  // Lancelot awakening bonus: favor playing unseen color patterns (all_red / all_black / mixed)
+  if (mySeat.skillState.kind === "lancelot" && !mySeat.skillState.awakened) {
+    const pat = classifyColorPattern(move);
+    if (
+      (pat === "all_red" && !mySeat.skillState.seenRed) ||
+      (pat === "all_black" && !mySeat.skillState.seenBlack) ||
+      (pat === "mixed" && !mySeat.skillState.seenMixed)
+    ) {
+      value += 16;
+    }
   }
 
   const handRankCounts = new Map<number, number>();
@@ -373,7 +415,11 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     const teammate = view.seats[view.lastPlaySeat];
     const tableCombo = view.tableCombo;
     const wholeCombo = analyzeCombo(hand, ruleCtx);
-    if (wholeCombo && canBeat(wholeCombo, tableCombo, ruleCtx)) {
+    if (
+      wholeCombo &&
+      canBeat(wholeCombo, tableCombo, ruleCtx) &&
+      checkTableRuleConstraints(hand, wholeCombo, false, ruleCtx).ok
+    ) {
       return { type: "play_cards", cardIds: hand.map((c) => c.id) };
     }
     if (
@@ -389,19 +435,20 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
 
   const candidates = generateLegalMoves(hand, view.tableCombo, { maxMoves: 96, ruleCtx });
 
-  // Ogier active 【逆转革命】: if following a high play (mainRank >= 13) and cannot cheaply beat normally, try activating revolution!
+  // Ogier active 【逆转革命】(global toggle): if unable to beat normally, try flipping global revolution!
   if (
     !conservative &&
     !isLead &&
-    !view.tableRuleState.revolutionActive &&
     mySeat.skillState.kind === "ogier" &&
     mySeat.skillState.charges > 0 &&
     view.tableCombo &&
     view.tableCombo.bombTier === 0 &&
-    view.tableCombo.mainRank >= 13 &&
+    ((!view.tableRuleState.revolutionActive && view.tableCombo.mainRank >= 13) ||
+      (view.tableRuleState.revolutionActive && view.tableCombo.mainRank <= 5)) &&
     candidates.length === 0
   ) {
-    const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: true };
+    const nextRev = !view.tableRuleState.revolutionActive;
+    const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: nextRev };
     const revMoves = generateLegalMoves(hand, view.tableCombo, { maxMoves: 24, ruleCtx: revCtx });
     const nonBombRev = revMoves.find((m) => (analyzeCombo(m, revCtx)?.bombTier ?? 1) === 0);
     if (nonBombRev) {
@@ -439,7 +486,10 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       for (const burnCount of [1, 2] as const) {
         if (waste.length < burnCount) continue;
         const boosted: Combo = { ...c, mainRank: Math.min(15, c.mainRank + burnCount * 2) };
-        if (canBeat(boosted, view.tableCombo, ruleCtx)) {
+        if (
+          canBeat(boosted, view.tableCombo, ruleCtx) &&
+          checkTableRuleConstraints(move, boosted, false, ruleCtx).ok
+        ) {
           return {
             type: "play_cards",
             cardIds: move.map((x) => x.id),
@@ -565,26 +615,6 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  // Lancelot active 【纹章锁色】: opportunistically lock color when leading a mid/high single or pair
-  const bestCombo = analyzeCombo(bestMove, ruleCtx);
-  if (
-    !conservative &&
-    isLead &&
-    mySeat.skillState.kind === "lancelot" &&
-    mySeat.skillState.charges > 0 &&
-    bestCombo &&
-    (bestCombo.kind === "single" || bestCombo.kind === "pair") &&
-    bestCombo.mainRank >= 9 &&
-    hand.length > bestMove.length &&
-    rng() < 0.5
-  ) {
-    return {
-      type: "play_cards",
-      cardIds: bestMove.map((c) => c.id),
-      options: { lancelotLockSuit: true },
-    };
-  }
-
   return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
 }
 
@@ -593,7 +623,7 @@ export function decideCaesarReaction(
   options?: AIDecisionOptions,
 ): CaesarReactionDecision {
   const rng = options?.rng ?? Math.random;
-  const delayMs = Math.round(650 + rng() * 750);
+  const delayMs = Math.round(1100 + rng() * 750);
   const conservative = options?.conservative ?? false;
 
   const pending = view.pendingResolve;
@@ -701,7 +731,7 @@ export function decideBluffChallenge(
   options?: AIDecisionOptions,
 ): BluffChallengeDecision {
   const rng = options?.rng ?? Math.random;
-  const delayMs = Math.round(620 + rng() * 680);
+  const delayMs = Math.round(1050 + rng() * 700);
   const conservative = options?.conservative ?? false;
   const pending = view.pendingResolve;
   if (!pending || pending.kind !== "bluff_challenge" || pending.responderSeat !== view.viewerSeat) {
@@ -736,7 +766,7 @@ export function decideJudithThorn(
   options?: AIDecisionOptions,
 ): JudithThornDecision {
   const rng = options?.rng ?? Math.random;
-  const delayMs = Math.round(580 + rng() * 520);
+  const delayMs = Math.round(1000 + rng() * 650);
   const conservative = options?.conservative ?? false;
   const pending = view.pendingResolve;
   if (!pending || pending.kind !== "judith_thorn" || pending.responderSeat !== view.viewerSeat) {
@@ -763,7 +793,7 @@ export function decideJudithThorn(
 export function decideCharlesDecree(view: PlayerViewState): CharlesDecreeId {
   const mySeat = view.seats[view.viewerSeat];
   if (mySeat.skillState.kind !== "charles" || mySeat.skillState.offeredDecrees.length === 0) {
-    return "wild_five_bridge";
+    return "short_straight";
   }
   const offered = mySeat.skillState.offeredDecrees;
   const hand = view.myHand;
@@ -772,14 +802,18 @@ export function decideCharlesDecree(view: PlayerViewState): CharlesDecreeId {
 
   for (const decree of offered) {
     let score = 0;
-    if (decree === "wild_five_bridge") {
-      score = hand.filter((c) => c.rank === "5").length * 14 + 5;
-    } else if (decree === "king_blocks_two") {
-      score = hand.filter((c) => c.rank === "K").length * 12 - hand.filter((c) => c.rank === "2").length * 5;
-    } else if (decree === "long_combo_surge") {
-      score = hand.length >= 17 ? 10 : 6;
-    } else if (decree === "lead_variety") {
-      score = 7;
+    if (decree === "short_straight") {
+      score = hand.filter((c) => c.rankValue <= 15).length * 0.9 + (hand.some((c) => c.rank === "2") ? 6 : 0);
+    } else if (decree === "two_pair_chain") {
+      const counts = new Map<number, number>();
+      for (const c of hand) counts.set(c.rankValue, (counts.get(c.rankValue) ?? 0) + 1);
+      let pairs = 0;
+      for (const [r, cnt] of counts) if (r <= 14 && cnt >= 2) pairs += 1;
+      score = pairs * 6;
+    } else if (decree === "king_decree_skip") {
+      score = hand.filter((c) => c.rank === "K").length * 14 + 4;
+    } else if (decree === "heavy_combo_double") {
+      score = hand.length >= 17 ? 12 : 7;
     }
     if (score > bestScore) {
       bestScore = score;

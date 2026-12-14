@@ -7,6 +7,7 @@ import {
   stepSeat,
 } from "./cards.js";
 import { CHARLES_DECREES } from "./characters.js";
+import { classifyColorPattern } from "./combos.js";
 import type {
   ArgineMission,
   ArgineMissionKind,
@@ -49,10 +50,10 @@ export interface CharacterSkillHooks {
 
 /**
  * Checks whether Alexandre's played combo triggers 【圣数斩墩】:
- * 1) Face-value sum === 21 (A=1, 2=2, 3..10=face, J=11, Q=12, K=13; no Jokers), OR
- * 2) Non-single legal combo containing at least one "8".
+ * 1) Face-value sum is a multiple of 3 (A=1, 2=2, 3..10=face, J=11, Q=12, K=13; no Jokers), OR
+ * 2) Legal combo containing at least one "8".
  */
-export function checkAlexandreSacredCut(cards: readonly Card[]): "sum21" | "contains8" | null {
+export function checkAlexandreSacredCut(cards: readonly Card[]): "sum_mult3" | "contains8" | null {
   if (cards.length === 0) return null;
   let hasJoker = false;
   let sum = 0;
@@ -66,8 +67,8 @@ export function checkAlexandreSacredCut(cards: readonly Card[]): "sum21" | "cont
       sum += pts;
     }
   }
-  if (!hasJoker && sum === 21) return "sum21";
-  if (cards.length >= 2 && hasEight) return "contains8";
+  if (!hasJoker && sum > 0 && sum % 3 === 0) return "sum_mult3";
+  if (hasEight) return "contains8";
   return null;
 }
 
@@ -123,28 +124,36 @@ const laHireHooks: CharacterSkillHooks = {
       }
     }
 
-    // Trigger double-receive on immediate next seat (respecting turnDirection!) whenever awakened La Hire plays
+    // Trigger double-receive on first non-locked-out seat (respecting turnDirection!) whenever awakened La Hire plays
     if (
       actorSeat === ownerSeat &&
       owner.skillState.awakened &&
       state.seats[actorSeat].hand.length > 0
     ) {
-      const targetSeat = stepSeat(ownerSeat, state.turnDirection);
-      state.doubleReceive = {
-        sourceSeat: ownerSeat,
-        targetSeat,
-        required: 2,
-        completed: 0,
-        disruptedByCaesar: false,
-      };
-      events.push({
-        type: "DOUBLE_RECEIVE_UPDATED",
-        status: "activated",
-        sourceSeat: ownerSeat,
-        targetSeat,
-        completed: 0,
-        required: 2,
-      });
+      let targetSeat = stepSeat(ownerSeat, state.turnDirection);
+      if (state.tableRuleState.lockedOutSeats.includes(targetSeat)) {
+        const nextAfter = stepSeat(targetSeat, state.turnDirection);
+        if (nextAfter !== ownerSeat && !state.tableRuleState.lockedOutSeats.includes(nextAfter)) {
+          targetSeat = nextAfter;
+        }
+      }
+      if (!state.tableRuleState.lockedOutSeats.includes(targetSeat) && targetSeat !== ownerSeat) {
+        state.doubleReceive = {
+          sourceSeat: ownerSeat,
+          targetSeat,
+          required: 2,
+          completed: 0,
+          disruptedByCaesar: false,
+        };
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "activated",
+          sourceSeat: ownerSeat,
+          targetSeat,
+          completed: 0,
+          required: 2,
+        });
+      }
     }
   },
 };
@@ -295,23 +304,44 @@ const charlesHooks: CharacterSkillHooks = {
   },
 };
 
-const jokerRedHooks: CharacterSkillHooks = {
-  onAnyPlay({ state, ownerSeat, actorSeat, combo, events }) {
-    if (actorSeat !== ownerSeat || !combo) return;
-    const owner = state.seats[ownerSeat];
-    if (owner.skillState.kind !== "joker_red") return;
-    // User customization: triggers on any legal combo EXCEPT single and pair
-    if (combo.kind === "single" || combo.kind === "pair") return;
-    if (owner.hand.length === 0) return;
+const lancelotHooks: CharacterSkillHooks = {
+  onGameStart({ state, ownerSeat }) {
+    const seat = state.seats[ownerSeat];
+    if (seat.skillState.kind !== "lancelot") return;
+    seat.skillState.seenRed = false;
+    seat.skillState.seenBlack = false;
+    seat.skillState.seenMixed = false;
+    seat.skillState.awakened = false;
+  },
 
-    state.turnDirection = state.turnDirection === 1 ? -1 : 1;
-    owner.skillState.flipCount += 1;
-    events.push({
-      type: "DIRECTION_REVERSED",
-      seat: ownerSeat,
-      direction: state.turnDirection,
-      combo,
-    });
+  onAnyPlay({ state, ownerSeat, actorSeat, cards, combo, events }) {
+    if (actorSeat !== ownerSeat || !cards || cards.length === 0 || !combo) return;
+    const owner = state.seats[ownerSeat];
+    if (owner.skillState.kind !== "lancelot") return;
+
+    const pattern = classifyColorPattern(cards);
+    if (!owner.skillState.awakened) {
+      if (pattern === "all_red") owner.skillState.seenRed = true;
+      else if (pattern === "all_black") owner.skillState.seenBlack = true;
+      else owner.skillState.seenMixed = true;
+
+      if (owner.skillState.seenRed && owner.skillState.seenBlack && owner.skillState.seenMixed) {
+        owner.skillState.awakened = true;
+        events.push({
+          type: "LANCELOT_AWAKENED",
+          seat: ownerSeat,
+        });
+      }
+    }
+
+    if (owner.skillState.awakened && owner.hand.length > 0 && combo.bombTier === 0) {
+      state.tableRuleState.lockedColorPattern = pattern;
+      events.push({
+        type: "LANCELOT_COLOR_LOCKED",
+        seat: ownerSeat,
+        pattern,
+      });
+    }
   },
 };
 
@@ -322,8 +352,8 @@ const SKILL_HOOK_REGISTRY: Partial<Record<CharacterId, CharacterSkillHooks>> = {
   caesar: caesarHooks,
   c_q_argine: argineHooks,
   s_q_pallas: pallasHooks,
+  c_j_lancelot: lancelotHooks,
   h_k_charles: charlesHooks,
-  joker_red: jokerRedHooks,
 };
 
 export function getSkillHooks(characterId: CharacterId): CharacterSkillHooks {

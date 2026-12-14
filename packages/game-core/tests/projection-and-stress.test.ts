@@ -6,6 +6,7 @@ import {
   decideBluffChallenge,
   decideCaesarReaction,
   decideCharlesDecree,
+  decideDouble,
   decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
@@ -52,7 +53,7 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
       expect("hand" in seatView).toBe(false);
     }
 
-    state = dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 0, bid: 6 }).state;
     const revealedView = projectStateForSeat(state, 1);
     expect(revealedView.revealedBottomCards).toHaveLength(3);
   });
@@ -67,8 +68,11 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
       ],
     });
     state = dispatch(state, { type: "start_round", seed: 3030, startingBidder: 0 }).state;
-    state = dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 0, bid: 6 }).state;
     state = dispatch(state, { type: "confirm_landlord" }).state;
+    while (state.phase === "doubling") {
+      state = dispatch(state, { type: "choose_double", seat: state.currentSeat, factor: 1 }).state;
+    }
     expect(state.phase).toBe("trap_setup");
 
     const trapIds = [state.seats[0].hand[0]!.id, state.seats[0].hand[1]!.id];
@@ -164,6 +168,16 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
         } else if (state.phase === "landlord_reveal") {
           res = dispatch(state, { type: "confirm_landlord" });
           expect(res.ok, res.error?.message).toBe(true);
+          state = res.state;
+        } else if (state.phase === "doubling") {
+          const seat = state.currentSeat;
+          const view = projectStateForSeat(state, seat);
+          const t0 = performance.now();
+          const factor = decideDouble(view);
+          maxDecisionMs = Math.max(maxDecisionMs, performance.now() - t0);
+          res = dispatch(state, { type: "choose_double", seat, factor });
+          expect(res.ok, res.error?.message).toBe(true);
+          for (const ev of res.events) bump(ev.type);
           state = res.state;
         } else if (state.phase === "decree_setup") {
           const seat = state.currentSeat;
@@ -275,7 +289,7 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
     expect(eventCounts.get("ALEXANDRE_TRICK_CLEARED") ?? 0).toBeGreaterThan(0);
     expect(eventCounts.get("RACHEL_PICKED") ?? 0).toBeGreaterThan(0);
     expect(eventCounts.get("LANCELOT_COLOR_LOCKED") ?? 0).toBeGreaterThan(0);
-    expect(eventCounts.get("DIRECTION_REVERSED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("DOUBLE_CHOSEN") ?? 0).toBeGreaterThan(0);
     expect(eventCounts.get("JUDITH_THORN_TRIGGERED") ?? 0).toBeGreaterThan(0);
   });
 });

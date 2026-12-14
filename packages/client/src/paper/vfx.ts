@@ -1,7 +1,9 @@
 import {
   getCharacterDefinition,
+  type BidValue,
   type Card,
   type CharacterId,
+  type ColorPattern,
   type Combo,
 } from "@skill-poker/game-core";
 import { resolveAssetUrl } from "./cards.js";
@@ -180,7 +182,7 @@ function buildCharacterMotifSvg(characterId: CharacterId): string {
     case "c_k_alexandre":
       return `<svg viewBox="0 0 120 120" aria-hidden="true">
         <polygon points="60,6 76,28 106,24 94,52 114,72 86,82 82,112 60,96 38,112 34,82 6,72 26,52 14,24 44,28" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
-        <text x="60" y="70" text-anchor="middle" fill="${PALETTE.red}" font-size="38" font-weight="1000" font-family="Arial Black,sans-serif">21</text>
+        <text x="60" y="70" text-anchor="middle" fill="${PALETTE.red}" font-size="30" font-weight="1000" font-family="Arial Black,sans-serif">3×/8</text>
       </svg>`;
     case "d_q_rachel":
       return `<svg viewBox="0 0 120 120" aria-hidden="true">
@@ -1650,7 +1652,7 @@ export class PaperVfxEngine {
   /* --------------------------------------------------------------------------
      2. BIDDING & LANDLORD CORONATION
      -------------------------------------------------------------------------- */
-  playBid(side: VfxSeatSide, bid: 0 | 1 | 2 | 3, characterId: CharacterId): void {
+  playBid(side: VfxSeatSide, bid: BidValue, characterId: CharacterId): void {
     const anchors = this.getAnchors();
     const seatPt = anchors.seats[side];
     const ax = clamp(
@@ -1676,18 +1678,18 @@ export class PaperVfxEngine {
       return;
     }
 
-    if (bid === 1 || bid === 2) {
+    if (bid <= 4) {
       PaperSound.play("stamp");
       const stamp = document.createElement("div");
       stamp.className = "vfx-bid-stamp";
       stamp.style.setProperty("--ax", `${ax}px`);
       stamp.style.setProperty("--ay", `${ay}px`);
       stamp.style.setProperty("--stamp-tilt", side === "left" ? "6deg" : "-6deg");
-      stamp.innerHTML = `<span class="vfx-bid-card bid-${bid}">叫 ${bid} 分${bid === 2 ? "!!" : "!"}</span>`;
+      stamp.innerHTML = `<span class="vfx-bid-card bid-${Math.min(2, bid)}">抢 ${bid}×${bid >= 3 ? "!!" : "!"}</span>`;
       this.mountNode(this.stampLayer, stamp, 940, 750);
 
-      this.canvas.emitSpeedWedges(ax, ay, bid === 2 ? 12 : 8, [PALETTE.blue, PALETTE.card, PALETTE.mint]);
-      this.canvas.emitCardstockBurst(ax, ay, bid === 2 ? 14 : 8, {
+      this.canvas.emitSpeedWedges(ax, ay, bid >= 3 ? 14 : 9, [PALETTE.blue, PALETTE.card, PALETTE.mint]);
+      this.canvas.emitCardstockBurst(ax, ay, bid >= 3 ? 16 : 9, {
         speedMin: 160,
         speedMax: 420,
         colors: [PALETTE.blue, PALETTE.card, PALETTE.mint],
@@ -1698,7 +1700,7 @@ export class PaperVfxEngine {
       return;
     }
 
-    // bid === 3 -> P5 Snap Character Cut-In + Coral Red declaration + Light Table Shake
+    // bid === 5 or 6 -> P5 Snap Character Cut-In + Coral Red declaration + Light Table Shake
     PaperSound.play("cutin");
     PaperSound.play("stamp");
     this.kickShake("light", side === "right" ? -1 : 1, 1);
@@ -1707,9 +1709,9 @@ export class PaperVfxEngine {
       characterId,
       tier: "snap",
       tone: "red",
-      kicker: "BID 3 · ALL IN",
+      kicker: `BID ${bid}× · ALL IN`,
       titleTokens: [
-        { text: "3分", tone: "card", tilt: -6, scale: 1.15, mono: true },
+        { text: `${bid}×`, tone: "card", tilt: -6, scale: 1.15, mono: true },
         { text: "·", tone: "ink", tilt: 4, scale: 0.85 },
         { text: "抢", tone: "ink", tilt: 5, scale: 1.1 },
         { text: "地", tone: "card", tilt: -3, scale: 1.1 },
@@ -2151,7 +2153,7 @@ export class PaperVfxEngine {
   }
 
   // ♠J Ogier
-  playOgierRevolution(side: VfxSeatSide): void {
+  playOgierRevolution(side: VfxSeatSide, active = true): void {
     PaperSound.play("cutin");
     PaperSound.play("stamp");
     const anchors = this.getAnchors();
@@ -2184,14 +2186,22 @@ export class PaperVfxEngine {
       this.playHeroCutIn({
         characterId: "s_j_ogier",
         tier: "ultimate",
-        tone: "ink",
-        kicker: "OGIER · REVOLUTION",
-        titleTokens: [
-          { text: "逆转", tone: "red", tilt: -6 },
-          { text: "革命!!", tone: "card", tilt: 5 },
-          { text: "3⇄2", tone: "ink", tilt: -4, mono: true },
-        ],
-        subtitle: "本墩普通牌大小倒转 · 3 最大 · 2 最小！",
+        tone: active ? "ink" : "blue",
+        kicker: active ? "OGIER · GLOBAL REVOLUTION" : "OGIER · ORDER RESTORED",
+        titleTokens: active
+          ? [
+              { text: "全局", tone: "red", tilt: -6 },
+              { text: "革命!!", tone: "card", tilt: 5 },
+              { text: "3⇄2", tone: "ink", tilt: -4, mono: true },
+            ]
+          : [
+              { text: "秩序", tone: "blue", tilt: -5 },
+              { text: "复原!", tone: "card", tilt: 5 },
+              { text: "2>3", tone: "ink", tilt: -3, mono: true },
+            ],
+        subtitle: active
+          ? "全局普通牌大小倒转 · 本局 3 最大 · 2 最小！"
+          : "全局大小恢复正常秩序 · 2 最大 · 3 最小！",
         side,
       });
 
@@ -2204,19 +2214,53 @@ export class PaperVfxEngine {
     });
   }
 
-  // ♣J Lancelot
-  playLancelotColorLock(side: VfxSeatSide, color: "red" | "black"): void {
+  // ♣J Lancelot Awakening
+  playLancelotAwakened(side: VfxSeatSide): void {
+    PaperSound.play("cutin");
+    PaperSound.play("bell");
+    const anchors = this.getAnchors();
+    this.kickShake("medium", 1, -1);
+
+    this.playHeroCutIn({
+      characterId: "c_j_lancelot",
+      tier: "ultimate",
+      tone: "mint",
+      kicker: "LANCELOT · AWAKENED",
+      titleTokens: [
+        { text: "纹章", tone: "blue", tilt: -5 },
+        { text: "同色", tone: "red", tilt: 4 },
+        { text: "觉醒!!", tone: "card", tilt: -3 },
+      ],
+      subtitle: "三色齐备 · 此后每次出牌皆锁定全红/全黑/混色！",
+      side,
+    });
+
+    this.canvas.emitStarRing(anchors.centerX, anchors.centerY, 230, PALETTE.mint, PALETTE.blue, 0.45, 16);
+    this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 28, {
+      colors: [PALETTE.red, PALETTE.ink, PALETTE.mint, PALETTE.card],
+      includeSuits: true,
+    });
+    this.wakeLoop();
+  }
+
+  // ♣J Lancelot Color Pattern Lock
+  playLancelotColorLock(side: VfxSeatSide, pattern: ColorPattern): void {
     PaperSound.play("cutin");
     PaperSound.play("stamp");
     const anchors = this.getAnchors();
     this.kickShake("light", 1, 1);
 
-    // Cross-felt serrated color-lock cardstock tape
     const feltClip = document.createElement("div");
     feltClip.className = "table-vfx-felt-clip";
     const tape = document.createElement("div");
-    tape.className = `vfx-lancelot-tape ${color === "red" ? "is-red" : "is-black"}`;
-    const unit = color === "red" ? "♥ ♦ LOCK RED · 锁红" : "♠ ♣ LOCK BLACK · 锁黑";
+    const isRed = pattern === "all_red";
+    const isMixed = pattern === "mixed";
+    tape.className = `vfx-lancelot-tape ${isRed ? "is-red" : "is-black"}`;
+    const unit = isRed
+      ? "♥ ♦ ALL RED · 全红接牌"
+      : isMixed
+        ? "♥ ♠ MIXED · 红黑混色接牌"
+        : "♠ ♣ ALL BLACK · 全黑接牌";
     tape.innerHTML = `<span>${unit}</span><span>${unit}</span><span>${unit}</span>`;
     feltClip.append(tape);
     this.mountNode(this.tableLayer, feltClip, 860);
@@ -2224,25 +2268,33 @@ export class PaperVfxEngine {
     this.playHeroCutIn({
       characterId: "c_j_lancelot",
       tier: "snap",
-      tone: color === "red" ? "red" : "ink",
+      tone: isRed ? "red" : isMixed ? "mint" : "ink",
       kicker: "LANCELOT · COLOR LOCK",
       titleTokens: [
         { text: "纹章", tone: "card", tilt: -4 },
-        { text: color === "red" ? "锁红 ♥♦" : "锁黑 ♠♣", tone: color === "red" ? "red" : "ink", tilt: 5 },
+        {
+          text: isRed ? "全红 ♥♦" : isMixed ? "红黑混色" : "全黑 ♠♣",
+          tone: isRed ? "red" : isMixed ? "blue" : "ink",
+          tilt: 5,
+        },
       ],
       side,
       holdMs: 390,
     });
 
     this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 18, {
-      colors: color === "red" ? [PALETTE.red, PALETTE.card] : [PALETTE.ink, PALETTE.blue, PALETTE.card],
+      colors: isRed
+        ? [PALETTE.red, PALETTE.card]
+        : isMixed
+          ? [PALETTE.red, PALETTE.ink, PALETTE.mint]
+          : [PALETTE.ink, PALETTE.blue, PALETTE.card],
       includeSuits: true,
     });
     this.wakeLoop();
   }
 
   // ♣K Alexandre
-  playAlexandreTrickCleared(side: VfxSeatSide, reason: "sum21" | "contains8"): void {
+  playAlexandreTrickCleared(side: VfxSeatSide, reason: "sum_mult3" | "contains8"): void {
     PaperSound.play("cutin");
     PaperSound.play("cut");
     const anchors = this.getAnchors();
@@ -2260,7 +2312,7 @@ export class PaperVfxEngine {
       </svg>`;
       this.mountNode(this.fxLayer, slash, 700);
 
-      const numTag = reason === "sum21" ? "21" : "8";
+      const numTag = reason === "sum_mult3" ? "3×" : "8";
       this.playHeroCutIn({
         characterId: "c_k_alexandre",
         tier: "ultimate",
@@ -2271,7 +2323,10 @@ export class PaperVfxEngine {
           { text: "圣数", tone: "card", tilt: 4 },
           { text: "斩墩!!", tone: "blue", tilt: -4 },
         ],
-        subtitle: reason === "sum21" ? "点数和 21 清桌连出 · 下手禁单张" : "含 8 组合清桌连出 · 下手禁单张",
+        subtitle:
+          reason === "sum_mult3"
+            ? "面值和为 3 的倍数 · 清桌连出（下手禁单张）"
+            : "含 8 牌型触发 · 清桌连出（下手禁单张）",
         side,
       });
 
@@ -2518,12 +2573,13 @@ export class PaperVfxEngine {
     }
   }
 
-  // ♥Q Judith
+  // ♥Q Judith / Red Joker Thorn Rose
   playJudithThorn(
     judithSide: VfxSeatSide,
     targetSide: VfxSeatSide,
     choice: "take_min" | "give_prev",
     cardLabel: string,
+    characterId: CharacterId = "h_q_judith",
   ): void {
     PaperSound.play("cutin");
     PaperSound.play("slide");
@@ -2553,14 +2609,15 @@ export class PaperVfxEngine {
     </svg>`;
     this.mountNode(this.fxLayer, vine, 900);
 
+    const def = getCharacterDefinition(characterId);
     this.playHeroCutIn({
-      characterId: "h_q_judith",
+      characterId,
       tier: "snap",
       tone: "red",
-      kicker: "JUDITH · THORNY ROSE",
+      kicker: `${def.nameEn} · THORNY ROSE`,
       titleTokens: [
         { text: "带刺蔷薇", tone: "card", tilt: -4 },
-        { text: choice === "take_min" ? `摘 ${cardLabel}` : `塞 ${cardLabel}`, tone: "ink", tilt: 5 },
+        { text: choice === "take_min" ? `拿 ${cardLabel}` : `塞 ${cardLabel}`, tone: "ink", tilt: 5 },
       ],
       side: judithSide,
       holdMs: 380,

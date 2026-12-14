@@ -9,6 +9,20 @@ import type {
   SeatIndex,
 } from "./types.js";
 
+function computeViewerMultiplier(state: GameState, viewerSeat: SeatIndex): number {
+  const base = state.multiplier;
+  if (state.landlordSeat === null) return base;
+  const landlordDouble = state.doubleChoices[state.landlordSeat] ?? 1;
+  const raw =
+    viewerSeat === state.landlordSeat
+      ? base * landlordDouble
+      : base * landlordDouble * (state.doubleChoices[viewerSeat] ?? 1);
+  if (state.config.maxMultiplier !== null && raw > state.config.maxMultiplier) {
+    return state.config.maxMultiplier;
+  }
+  return raw;
+}
+
 function cloneSkillState(skill: CharacterSkillState, isOwner: boolean): CharacterSkillState {
   switch (skill.kind) {
     case "argine":
@@ -108,6 +122,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
 
   const showBottom =
     state.phase === "landlord_reveal" ||
+    state.phase === "doubling" ||
     state.phase === "decree_setup" ||
     state.phase === "trap_setup" ||
     state.phase === "turn_play" ||
@@ -136,6 +151,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
     bids: [state.bids[0], state.bids[1], state.bids[2]],
+    doubleChoices: [state.doubleChoices[0], state.doubleChoices[1], state.doubleChoices[2]],
     myHand: sortCardsDesc(viewer.hand),
     myReactionMode: viewer.reactionMode,
     myMatchResponseMuted: viewer.matchResponseMuted,
@@ -155,8 +171,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
       : null,
     tableRuleState: {
       revolutionActive: state.tableRuleState.revolutionActive,
-      lockedColor: state.tableRuleState.lockedColor,
-      kingBlocksTwoActive: state.tableRuleState.kingBlocksTwoActive,
+      lockedColorPattern: state.tableRuleState.lockedColorPattern,
       lockedOutSeats: state.tableRuleState.lockedOutSeats.slice(),
     },
     activeDecrees: state.activeDecrees.slice(),
@@ -168,12 +183,15 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     bombCount: state.bombCount,
     rocketCount: state.rocketCount,
     longComboSurgeCount: state.longComboSurgeCount,
-    multiplier: state.multiplier,
+    multiplier: computeViewerMultiplier(state, viewerSeat),
     baseScore: state.config.baseScore,
     maxMultiplier: state.config.maxMultiplier,
     settlement: state.settlement
       ? {
           ...state.settlement,
+          doubleFactors: [...state.settlement.doubleFactors] as [1 | 2 | 4, 1 | 2 | 4, 1 | 2 | 4],
+          remainingCards: [...state.settlement.remainingCards] as [number, number, number],
+          seatMultipliers: [...state.settlement.seatMultipliers] as [number, number, number],
           deltas: [...state.settlement.deltas] as [number, number, number],
           newScores: [...state.settlement.newScores] as [number, number, number],
         }

@@ -36,13 +36,17 @@ function setupPlay(opts: {
   });
   let r = dispatch(base, { type: "start_round", seed, startingBidder: opts.landlordSeat });
   expect(r.ok).toBe(true);
-  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 3 });
+  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 6 });
   expect(r.ok).toBe(true);
   r = dispatch(r.state, { type: "confirm_landlord" });
   expect(r.ok).toBe(true);
+  while (r.state.phase === "doubling") {
+    r = dispatch(r.state, { type: "choose_double", seat: r.state.currentSeat, factor: 1 });
+    expect(r.ok).toBe(true);
+  }
   while (r.state.phase === "decree_setup") {
     const s = r.state.seats[r.state.currentSeat];
-    const dec = s.skillState.kind === "charles" ? s.skillState.offeredDecrees[0]! : "wild_five_bridge";
+    const dec = s.skillState.kind === "charles" ? s.skillState.offeredDecrees[0]! : "short_straight";
     r = dispatch(r.state, { type: "choose_decree", seat: r.state.currentSeat, decreeId: dec });
     expect(r.ok).toBe(true);
   }
@@ -67,14 +71,14 @@ function setupPlay(opts: {
 }
 
 describe("10 new Paris-pattern character skills", () => {
-  it("#1 Ogier (♠J): reverses 3..2 ranking for the trick while keeping Jokers on top", () => {
+  it("#1 Ogier (♠J): toggles global revolution across tricks while keeping Jokers on top", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["lahire", "s_j_ogier", "s_k_david"],
       hands: [
         ["S-2", "H-4", "H-A"],
         ["S-3", "H-5", "JOKER-BLACK"],
-        ["D-3", "D-K", "JOKER-RED"],
+        ["D-3", "D-K", "JOKER-RED", "C-9"],
       ],
     });
     // Seat 0 leads single S-2
@@ -90,7 +94,7 @@ describe("10 new Paris-pattern character skills", () => {
     });
     expect(r.ok).toBe(true);
     expect(r.state.tableRuleState.revolutionActive).toBe(true);
-    expect(r.events.some((e) => e.type === "OGIER_REVOLUTION_TRIGGERED")).toBe(true);
+    expect(r.events.some((e) => e.type === "OGIER_REVOLUTION_TRIGGERED" && e.active)).toBe(true);
 
     // Under revolution, D-K CANNOT beat H-5!
     const badK = dispatch(r.state, { type: "play_cards", seat: 2, cardIds: ["D-K"] });
@@ -100,74 +104,114 @@ describe("10 new Paris-pattern character skills", () => {
     r = dispatch(r.state, { type: "play_cards", seat: 2, cardIds: ["D-3"] });
     expect(r.ok).toBe(true);
 
-    // Seat 0 passes, Seat 1 beats D-3 with JOKER-BLACK (Jokers stay on top!)
+    // Seat 0 passes, Seat 1 passes -> trick clears to Seat 2, AND global revolution PERSISTS!
     r = dispatch(r.state, { type: "pass", seat: 0 });
-    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["JOKER-BLACK"] });
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    expect(r.state.tableCombo).toBeNull();
+    expect(r.state.tableRuleState.revolutionActive).toBe(true);
+
+    // Next trick: Seat 2 leads D-K, Seat 0 beats with H-4 (4 > K under global revolution)!
+    r = dispatch(r.state, { type: "play_cards", seat: 2, cardIds: ["D-K"] });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-4"] });
     expect(r.ok).toBe(true);
 
+    // Seat 1 (Ogier) beats with JOKER-BLACK (Jokers stay on top!)
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["JOKER-BLACK"] });
+    expect(r.ok).toBe(true);
     // Seat 2 beats BJ with RJ
     r = dispatch(r.state, { type: "play_cards", seat: 2, cardIds: ["JOKER-RED"] });
     expect(r.ok).toBe(true);
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#4 Lancelot (♣J): locks red/black color on lead single/pair, blocking opposite-color follows unless bomb", () => {
+  it("#4 Lancelot (♣J): passive unlimited awakening after playing all_black, all_red, and mixed, then enforces matching color pattern", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["c_j_lancelot", "lahire", "s_k_david"],
       hands: [
-        ["H-7", "S-K", "H-2"],
-        ["S-A", "D-A", "S-4", "H-4", "D-4", "C-4"],
-        ["C-2", "C-3"],
+        // black single S-3, red single H-4, mixed pair S-5+H-5, red pair H-7+D-7, single C-2
+        ["S-3", "H-4", "S-5", "H-5", "H-7", "D-7", "C-2"],
+        // Seat 1 has mixed pair S-8+H-8, all-red pair H-9+D-9, all-black pair S-9+C-9, bomb 4444
+        ["S-8", "H-8", "H-9", "D-9", "S-9", "C-9", "S-4", "H-4", "D-4", "C-4"].filter((x) => x !== "H-4"),
+        ["C-K", "D-K", "S-A"],
       ],
     });
 
-    // Lancelot leads red H-7 with lock -> locks red
-    let r = dispatch(state, {
-      type: "play_cards",
-      seat: 0,
-      cardIds: ["H-7"],
-      options: { lancelotLockSuit: true },
+    // Not awakened initially
+    expect(state.seats[0].skillState).toMatchObject({
+      kind: "lancelot",
+      seenBlack: false,
+      seenRed: false,
+      seenMixed: false,
+      awakened: false,
     });
+
+    // 1. Play black single S-3 -> seenBlack = true, NOT awakened yet
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
     expect(r.ok).toBe(true);
-    expect(r.state.tableRuleState.lockedColor).toBe("red");
+    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, awakened: false });
+    expect(r.state.tableRuleState.lockedColorPattern).toBeNull();
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
 
-    // Seat 1 tries black S-A -> rejected!
-    const badBlack = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-A"] });
-    expect(badBlack.ok).toBe(false);
-    expect(badBlack.error?.code).toBe("LOCKED_COLOR_VIOLATION");
+    // 2. Play red single H-4 -> seenRed = true, NOT awakened yet
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-4"] });
+    expect(r.ok).toBe(true);
+    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, seenRed: true, awakened: false });
+    r = dispatch(r.state, { type: "pass", seat: 1 });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
 
-    // Seat 1 plays red D-A -> allowed!
-    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-A"] });
+    // 3. Play mixed pair S-5 + H-5 -> seenMixed = true -> AWAKENS & locks pattern = "mixed"!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-5", "H-5"] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "LANCELOT_AWAKENED" && e.seat === 0)).toBe(true);
+    expect(r.state.seats[0].skillState).toMatchObject({ awakened: true });
+    expect(r.state.tableRuleState.lockedColorPattern).toBe("mixed");
+
+    // Seat 1 tries all-red pair H-9+D-9 against mixed lock -> REJECTED!
+    const badRedPair = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["H-9", "D-9"] });
+    expect(badRedPair.ok).toBe(false);
+    expect(badRedPair.error?.code).toBe("LOCKED_COLOR_VIOLATION");
+
+    // Seat 1 plays mixed pair S-8+H-8 -> ACCEPTED!
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-8", "H-8"] });
     expect(r.ok).toBe(true);
 
-    // Seat 2 tries black C-2 -> rejected!
-    const badC2 = dispatch(r.state, { type: "play_cards", seat: 2, cardIds: ["C-2"] });
-    expect(badC2.ok).toBe(false);
+    // Clear trick back to Seat 0 and test all_red pair lock!
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    r = dispatch(r.state, { type: "pass", seat: 0 });
+    // Now Seat 1 leads S-9+C-9; wait Seat 1 won trick -> let's test all_red directly via fresh trick
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-4"] });
+    r = dispatch(r.state, { type: "pass", seat: 2 });
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["C-2"] });
+    expect(r.ok).toBe(true);
+    // Awakened Lancelot played black single C-2 -> locks "all_black"!
+    expect(r.state.tableRuleState.lockedColorPattern).toBe("all_black");
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#5 Alexandre (♣K): triggers sacred trick clear on sum=21 or non-single containing 8, and forbids single on immediate follow-up lead", () => {
+  it("#5 Alexandre (♣K): triggers sacred trick clear on face-sum multiple of 3 or any combo containing 8, and forbids single on immediate follow-up lead", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["c_k_alexandre", "lahire", "s_k_david"],
       hands: [
-        // 7+7+7 = 21 (sum21), pair 88 (contains8), pair 99, single 3
-        ["S-7", "H-7", "D-7", "S-8", "H-8", "S-9", "H-9", "S-3"],
+        // single 6 (sum=6 % 3 === 0!), pair 88 (contains8), pair 99, single 4
+        ["S-6", "S-8", "H-8", "S-9", "H-9", "S-4"],
         ["S-A", "H-A"],
         ["D-A", "C-A"],
       ],
     });
 
-    // Play 777 (sum=21) -> immediately clears trick & keeps turn at seat 0!
-    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-7", "H-7", "D-7"] });
+    // Play S-6 (sum=6, multiple of 3!) -> immediately clears trick & keeps turn at seat 0!
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-6"] });
     expect(r.ok).toBe(true);
-    expect(r.events.some((e) => e.type === "ALEXANDRE_TRICK_CLEARED" && e.reason === "sum21")).toBe(true);
+    expect(r.events.some((e) => e.type === "ALEXANDRE_TRICK_CLEARED" && e.reason === "sum_mult3")).toBe(true);
     expect(r.state.currentSeat).toBe(0);
     expect(r.state.tableCombo).toBeNull();
 
-    // Double-edged constraint: cannot lead single S-3 while pair 88 / 99 exists!
-    const badSingle = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
+    // Double-edged constraint: cannot lead single S-4 while pair 88 / 99 exists!
+    const badSingle = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-4"] });
     expect(badSingle.ok).toBe(false);
     expect(badSingle.error?.code).toBe("ALEXANDRE_NO_SINGLE_LEAD");
 
@@ -229,47 +273,76 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#8 David (♠K): allows step-2 harp straights (3-5-7-9-J) and forbids standard consecutive straights", () => {
+  it("#8 David (♠K): allows step-2 chains (straight 3-5-7-9-J, double_straight 33-55-77, airplane 333-555) AND keeps all standard legal combos", () => {
     const harp5 = cards("S-3", "H-5", "D-7", "C-9", "S-J");
     const std5 = cards("S-3", "H-4", "D-5", "C-6", "S-7");
+    const stepPairs = cards("S-3", "H-3", "S-5", "H-5", "S-7", "H-7");
+    const stepPlane = cards("S-3", "H-3", "D-3", "S-5", "H-5", "D-5");
 
     expect(analyzeCombo(harp5)).toBeNull();
-    expect(analyzeCombo(harp5, { stepStraightOnly: true })).toEqual({
+    expect(analyzeCombo(stepPairs)).toBeNull();
+    expect(analyzeCombo(stepPlane)).toBeNull();
+
+    expect(analyzeCombo(harp5, { allowStep2Chains: true })).toEqual({
       kind: "straight",
       mainRank: 11,
       length: 5,
       chainLength: 5,
       bombTier: 0,
     });
-    expect(analyzeCombo(std5, { stepStraightOnly: true })).toBeNull();
+    // Standard straight STILL legal for David!
+    expect(analyzeCombo(std5, { allowStep2Chains: true })).toEqual({
+      kind: "straight",
+      mainRank: 7,
+      length: 5,
+      chainLength: 5,
+      bombTier: 0,
+    });
+    // Step-2 double straight 33-55-77 legal for David!
+    expect(analyzeCombo(stepPairs, { allowStep2Chains: true })).toEqual({
+      kind: "double_straight",
+      mainRank: 7,
+      length: 6,
+      chainLength: 3,
+      bombTier: 0,
+    });
+    // Step-2 airplane 333-555 legal for David!
+    expect(analyzeCombo(stepPlane, { allowStep2Chains: true })).toEqual({
+      kind: "airplane",
+      mainRank: 5,
+      length: 6,
+      chainLength: 2,
+      bombTier: 0,
+    });
 
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["s_k_david", "lahire", "s_j_ogier"],
       hands: [
-        ["S-3", "H-4", "D-5", "C-6", "S-7", "H-9", "D-J", "S-A"],
-        ["C-7", "C-8", "C-9", "C-10", "C-J", "C-2"],
+        ["S-3", "H-3", "D-5", "C-5", "S-7", "H-7", "S-4", "D-6", "C-8", "S-A"],
+        ["C-7", "C-8", "C-9", "C-10", "C-J", "C-2"].filter((x) => x !== "C-8"),
         ["D-2", "H-2"],
       ],
     });
 
-    // Standard 3-4-5-6-7 rejected for David
-    const badStd = dispatch(state, {
+    // Step-2 double straight 33-55-77 accepted!
+    const okStepPairs = dispatch(state, {
       type: "play_cards",
       seat: 0,
-      cardIds: ["S-3", "H-4", "D-5", "C-6", "S-7"],
+      cardIds: ["S-3", "H-3", "D-5", "C-5", "S-7", "H-7"],
     });
-    expect(badStd.ok).toBe(false);
+    expect(okStepPairs.ok).toBe(true);
+    expect(okStepPairs.state.tableCombo).toMatchObject({ kind: "double_straight", mainRank: 7, chainLength: 3 });
 
-    // Step-2 harp straight 3-5-7-9-J accepted!
-    const okHarp = dispatch(state, {
+    // Standard consecutive straight 3-4-5-6-7 ALSO accepted for David!
+    const okStd = dispatch(state, {
       type: "play_cards",
       seat: 0,
-      cardIds: ["S-3", "D-5", "S-7", "H-9", "D-J"],
+      cardIds: ["S-3", "S-4", "D-5", "D-6", "S-7"],
     });
-    expect(okHarp.ok).toBe(true);
-    expect(okHarp.state.tableCombo).toMatchObject({ kind: "straight", mainRank: 11, length: 5 });
-    expect(verifyDeckConservation(okHarp.state)).toEqual({ ok: true });
+    expect(okStd.ok).toBe(true);
+    expect(okStd.state.tableCombo).toMatchObject({ kind: "straight", mainRank: 7, length: 5 });
+    expect(verifyDeckConservation(okStd.state)).toEqual({ ok: true });
   });
 
   it("#10 Hector (♦J): burns 1-2 waste cards to boost mainRank by +2 each (max 2), up to 2 charges", () => {
@@ -300,35 +373,37 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#12 Red Joker (大王): reverses turnDirection on non-single/non-pair combos only", () => {
+  it("#12 Red Joker (大王): Thorn Rose passive (3 charges) triggers when crushed by >=4 rank jump or bomb", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["joker_red", "lahire", "s_k_david"],
       hands: [
-        ["S-3", "H-3", "S-5", "H-5", "D-5", "S-A"],
-        ["S-K", "H-K"],
-        ["D-K", "C-K"],
+        ["S-5", "H-6", "D-9"],
+        ["S-A", "H-3"],
+        ["C-2", "C-4"],
       ],
     });
 
-    // Pair does NOT reverse direction (clockwise -> seat 1)
-    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-3", "H-3"] });
-    expect(r.ok).toBe(true);
-    expect(r.state.turnDirection).toBe(1);
-    expect(r.state.currentSeat).toBe(1);
+    expect(state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 3, maxCharges: 3 });
 
-    // Clear trick back to seat 0
-    r = dispatch(r.state, { type: "pass", seat: 1 });
-    r = dispatch(r.state, { type: "pass", seat: 2 });
-    expect(r.state.currentSeat).toBe(0);
-
-    // Triple 555 REVERSES direction to -1 -> next seat is seat 2 instead of seat 1!
-    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-5", "H-5", "D-5"] });
+    // Red Joker plays S-5; Seat 1 crushes with S-A (+9 jump >= 4) -> opens thorn window!
+    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-5"] });
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-A"] });
     expect(r.ok).toBe(true);
-    expect(r.state.turnDirection).toBe(-1);
-    expect(r.state.currentSeat).toBe(2);
-    expect(r.events.some((e) => e.type === "DIRECTION_REVERSED" && e.direction === -1)).toBe(true);
-    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+    expect(r.state.phase).toBe("pending_resolve");
+    expect(r.state.pendingResolve?.kind).toBe("judith_thorn");
+
+    // Choose take_min -> copies S-A and spends 1 charge (3 -> 2)!
+    const takeRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "take_min" });
+    expect(takeRes.ok).toBe(true);
+    expect(takeRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 2, triggersCount: 1 });
+    expect(takeRes.state.seats[0].hand.some((c) => c.isGenerated && c.rank === "A")).toBe(true);
+
+    // Choose skip -> does NOT spend a charge (stays 3)!
+    const skipRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "skip" });
+    expect(skipRes.ok).toBe(true);
+    expect(skipRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 3, triggersCount: 0 });
+    expect(verifyDeckConservation(takeRes.state)).toEqual({ ok: true });
   });
 
   it("#16 Black Joker (小王): supports face-down bluff with anti-cheat masking, lie penalty pickup, and truth lockout", () => {
@@ -437,7 +512,7 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(giveRes.state)).toEqual({ ok: true });
   });
 
-  it("#28 Charles (♥K): enters decree_setup at opening, carves 1 of 3 decrees, and enforces wild_five_bridge / king_blocks_two / long_combo_surge", () => {
+  it("#28 Charles (♥K): enters decree_setup after doubling, carves 1 of 3 decrees, and enforces short_straight / two_pair_chain / king_decree_skip / heavy_combo_double", () => {
     const base = createGameState({
       seed: 99,
       seats: [
@@ -447,9 +522,13 @@ describe("10 new Paris-pattern character skills", () => {
       ],
     });
     let r = dispatch(base, { type: "start_round", seed: 99, startingBidder: 0 });
-    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 3 });
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     r = dispatch(r.state, { type: "confirm_landlord" });
     expect(r.ok).toBe(true);
+    while (r.state.phase === "doubling") {
+      r = dispatch(r.state, { type: "choose_double", seat: r.state.currentSeat, factor: 1 });
+      expect(r.ok).toBe(true);
+    }
     expect(r.state.phase).toBe("decree_setup");
     expect(r.state.currentSeat).toBe(0);
     expect(r.state.seats[0].skillState.kind).toBe("charles");
@@ -463,18 +542,38 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.state.phase).toBe("turn_play");
     expect(r.state.activeDecrees).toContain(picked);
 
-    // Verify wild_five_bridge straight analysis: 3,4,5,5,7 -> straight 3..7!
-    const bridged = cards("S-3", "H-4", "D-5", "C-5", "S-7");
-    expect(analyzeCombo(bridged)).toBeNull();
-    expect(analyzeCombo(bridged, { allowWild5Straight: true })).toEqual({
+    // Verify short_straight (4-card straight & straight with 2 at top)
+    const str4 = cards("S-5", "H-6", "D-7", "C-8");
+    const str2 = cards("S-J", "H-Q", "D-K", "C-A", "S-2");
+    expect(analyzeCombo(str4)).toBeNull();
+    expect(analyzeCombo(str2)).toBeNull();
+    expect(analyzeCombo(str4, { allowShortStraight: true })).toEqual({
       kind: "straight",
-      mainRank: 7,
+      mainRank: 8,
+      length: 4,
+      chainLength: 4,
+      bombTier: 0,
+    });
+    expect(analyzeCombo(str2, { allowShortStraight: true })).toEqual({
+      kind: "straight",
+      mainRank: 15,
       length: 5,
       chainLength: 5,
       bombTier: 0,
     });
 
-    // Verify king_blocks_two & long_combo_surge in controlled play
+    // Verify two_pair_chain (2 consecutive pairs)
+    const twoPairs = cards("S-6", "H-6", "S-7", "H-7");
+    expect(analyzeCombo(twoPairs)).toBeNull();
+    expect(analyzeCombo(twoPairs, { allowTwoPairChain: true })).toEqual({
+      kind: "double_straight",
+      mainRank: 7,
+      length: 4,
+      chainLength: 2,
+      bombTier: 0,
+    });
+
+    // Verify king_decree_skip: playing K locks out immediate next seat (Seat 1) and jumps to Seat 2!
     const kState = setupPlay({
       landlordSeat: 0,
       characters: ["h_k_charles", "lahire", "s_j_ogier"],
@@ -484,28 +583,14 @@ describe("10 new Paris-pattern character skills", () => {
         ["D-2", "D-3"],
       ],
     });
-    kState.activeDecrees = ["king_blocks_two", "long_combo_surge"];
-
-    // Seat 0 plays K -> activates kingBlocksTwoActive
-    let kr = dispatch(kState, { type: "play_cards", seat: 0, cardIds: ["S-K"] });
+    kState.activeDecrees = ["king_decree_skip"];
+    const kr = dispatch(kState, { type: "play_cards", seat: 0, cardIds: ["S-K"] });
     expect(kr.ok).toBe(true);
-    expect(kr.state.tableRuleState.kingBlocksTwoActive).toBe(true);
+    expect(kr.state.tableRuleState.lockedOutSeats).toContain(1);
+    expect(kr.state.currentSeat).toBe(2);
+    expect(kr.events.some((e) => e.type === "CHARLES_KING_SKIPPED" && e.skippedSeat === 1)).toBe(true);
 
-    // Seat 1 cannot beat with H-2 under king_blocks_two!
-    const bad2 = dispatch(kr.state, { type: "play_cards", seat: 1, cardIds: ["H-2"] });
-    expect(bad2.ok).toBe(false);
-    expect(bad2.error?.code).toBe("KING_BLOCKS_TWO");
-
-    // Seat 1 CAN beat with H-A!
-    kr = dispatch(kr.state, { type: "play_cards", seat: 1, cardIds: ["H-A"] });
-    expect(kr.ok).toBe(true);
-
-    // Pass back to seat 0 and play 5-card straight -> triggers long_combo_surge (multiplier doubles!)
-    kr = dispatch(kr.state, { type: "pass", seat: 2 });
-    kr = dispatch(kr.state, { type: "pass", seat: 0 });
-    kr = dispatch(kr.state, { type: "pass", seat: 1 });
-    // Now seat 1 leads? Wait: seat 1 played H-A, seat 2 passed, seat 0 passed -> trick cleared to seat 1!
-    // Let's test long_combo_surge directly on fresh state where seat 0 leads 5-card straight
+    // Verify heavy_combo_double: >=5 cards doubles multiplier & Charles leading straight gets +1 rank!
     const surgeState = setupPlay({
       landlordSeat: 0,
       characters: ["h_k_charles", "lahire", "s_j_ogier"],
@@ -515,7 +600,7 @@ describe("10 new Paris-pattern character skills", () => {
         ["D-2", "D-3"],
       ],
     });
-    surgeState.activeDecrees = ["long_combo_surge"];
+    surgeState.activeDecrees = ["heavy_combo_double"];
     const multBefore = surgeState.multiplier;
     const sr = dispatch(surgeState, {
       type: "play_cards",
@@ -525,6 +610,8 @@ describe("10 new Paris-pattern character skills", () => {
     expect(sr.ok).toBe(true);
     expect(sr.state.longComboSurgeCount).toBe(1);
     expect(sr.state.multiplier).toBe(multBefore * 2);
+    // Charles lead straight 3..7 (rank 7) boosted +1 to rank 8!
+    expect(sr.state.tableCombo?.mainRank).toBe(8);
     expect(sr.events.some((e) => e.type === "LONG_COMBO_SURGED")).toBe(true);
   });
 });

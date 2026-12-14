@@ -75,11 +75,18 @@ export interface Combo {
   readonly bombTier: 0 | 1 | 2;
 }
 
+export type BidValue = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export type DoubleFactor = 1 | 2 | 4;
+
+export type ColorPattern = "all_red" | "all_black" | "mixed";
+
 export type GamePhase =
   | "character_select"
   | "dealing"
   | "bidding"
   | "landlord_reveal"
+  | "doubling"
   | "decree_setup"
   | "trap_setup"
   | "turn_play"
@@ -92,10 +99,10 @@ export type ReactionMode = "AUTO" | "ON" | "OFF";
 export type TeamSide = "landlord" | "farmers";
 
 export type CharlesDecreeId =
-  | "wild_five_bridge"
-  | "king_blocks_two"
-  | "lead_variety"
-  | "long_combo_surge";
+  | "short_straight"
+  | "two_pair_chain"
+  | "king_decree_skip"
+  | "heavy_combo_double";
 
 export interface CharlesDecreeInfo {
   readonly id: CharlesDecreeId;
@@ -158,8 +165,10 @@ export interface OgierSkillState {
 
 export interface LancelotSkillState {
   readonly kind: "lancelot";
-  charges: number;
-  readonly maxCharges: number;
+  seenRed: boolean;
+  seenBlack: boolean;
+  seenMixed: boolean;
+  awakened: boolean;
 }
 
 export interface AlexandreSkillState {
@@ -181,7 +190,7 @@ export interface RachelSkillState {
 
 export interface DavidSkillState {
   readonly kind: "david";
-  readonly stepStraightOnly: true;
+  readonly allowStep2Chains: true;
 }
 
 export interface HectorSkillState {
@@ -192,7 +201,9 @@ export interface HectorSkillState {
 
 export interface JokerRedSkillState {
   readonly kind: "joker_red";
-  flipCount: number;
+  chargesLeft: number;
+  readonly maxCharges: number;
+  triggersCount: number;
 }
 
 export interface JokerBlackSkillState {
@@ -241,9 +252,10 @@ export interface ActiveTableTrapState {
 }
 
 export interface TableRuleState {
+  /** Ogier global revolution persists across tricks for the round (toggled by Ogier) */
   revolutionActive: boolean;
-  lockedColor: "red" | "black" | null;
-  kingBlocksTwoActive: boolean;
+  /** Lancelot passive color-pattern lock active for the current trick */
+  lockedColorPattern: ColorPattern | null;
   lockedOutSeats: SeatIndex[];
 }
 
@@ -340,6 +352,7 @@ export interface MatchConfig {
 export interface RoundSettlement {
   readonly winnerSide: TeamSide;
   readonly winnerSeat: SeatIndex;
+  readonly surrenderedBy?: SeatIndex | null;
   readonly baseScore: number;
   readonly bid: number;
   readonly bombCount: number;
@@ -348,6 +361,9 @@ export interface RoundSettlement {
   readonly spring: boolean;
   readonly antiSpring: boolean;
   readonly springFactor: 1 | 2;
+  readonly doubleFactors: readonly [DoubleFactor, DoubleFactor, DoubleFactor];
+  readonly remainingCards: readonly [number, number, number];
+  readonly seatMultipliers: readonly [number, number, number];
   readonly rawMultiplier: number;
   readonly multiplier: number;
   readonly maxMultiplier: number | null;
@@ -365,9 +381,10 @@ export interface GameState {
   currentSeat: SeatIndex;
   turnDirection: 1 | -1;
   landlordSeat: SeatIndex | null;
-  highestBid: 0 | 1 | 2 | 3;
+  highestBid: BidValue;
   highestBidder: SeatIndex | null;
   bids: [number | null, number | null, number | null];
+  doubleChoices: [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null];
   seats: [SeatState, SeatState, SeatState];
   bottomCards: Card[];
   revealedBottomCards: Card[];
@@ -409,13 +426,22 @@ export interface PlayCardsOptions {
 
 export type GameEvent =
   | { readonly type: "DEALT"; readonly roundNumber: number; readonly redealCount: number; readonly firstBidder: SeatIndex }
-  | { readonly type: "BID_PLACED"; readonly seat: SeatIndex; readonly bid: 0 | 1 | 2 | 3; readonly highestBid: number }
+  | { readonly type: "BID_PLACED"; readonly seat: SeatIndex; readonly bid: BidValue; readonly highestBid: number }
   | {
       readonly type: "LANDLORD_DECIDED";
       readonly landlordSeat: SeatIndex;
-      readonly bid: 1 | 2 | 3;
+      readonly bid: 1 | 2 | 3 | 4 | 5 | 6;
       readonly bottomCards: readonly Card[];
       readonly forced: boolean;
+    }
+  | {
+      readonly type: "DOUBLE_CHOSEN";
+      readonly seat: SeatIndex;
+      readonly factor: DoubleFactor;
+    }
+  | {
+      readonly type: "PLAYER_SURRENDERED";
+      readonly seat: SeatIndex;
     }
   | {
       readonly type: "CARDS_PLAYED";
@@ -462,6 +488,7 @@ export type GameEvent =
       readonly type: "DOUBLE_RECEIVE_UPDATED";
       readonly status:
         | "activated"
+        | "transferred"
         | "progressed"
         | "completed"
         | "broken_by_bomb"
@@ -511,19 +538,28 @@ export type GameEvent =
   | {
       readonly type: "OGIER_REVOLUTION_TRIGGERED";
       readonly seat: SeatIndex;
+      readonly active: boolean;
       readonly chargesLeft: number;
+    }
+  | {
+      readonly type: "LANCELOT_AWAKENED";
+      readonly seat: SeatIndex;
     }
   | {
       readonly type: "LANCELOT_COLOR_LOCKED";
       readonly seat: SeatIndex;
-      readonly color: "red" | "black";
-      readonly chargesLeft: number;
+      readonly pattern: ColorPattern;
     }
   | {
       readonly type: "ALEXANDRE_TRICK_CLEARED";
       readonly seat: SeatIndex;
-      readonly reason: "sum21" | "contains8";
+      readonly reason: "sum_mult3" | "contains8";
       readonly triggersLeft: number;
+    }
+  | {
+      readonly type: "CHARLES_KING_SKIPPED";
+      readonly seat: SeatIndex;
+      readonly skippedSeat: SeatIndex;
     }
   | {
       readonly type: "RACHEL_DRAWN";
@@ -611,8 +647,9 @@ export type GameEvent =
 export type GameCommand =
   | { readonly type: "select_character"; readonly seat: SeatIndex; readonly characterId: CharacterId }
   | { readonly type: "start_round"; readonly seed?: number; readonly startingBidder?: SeatIndex }
-  | { readonly type: "place_bid"; readonly seat: SeatIndex; readonly bid: 0 | 1 | 2 | 3 }
+  | { readonly type: "place_bid"; readonly seat: SeatIndex; readonly bid: BidValue }
   | { readonly type: "confirm_landlord"; readonly seat?: SeatIndex }
+  | { readonly type: "choose_double"; readonly seat: SeatIndex; readonly factor: DoubleFactor }
   | { readonly type: "choose_decree"; readonly seat: SeatIndex; readonly decreeId: CharlesDecreeId }
   | { readonly type: "confirm_traps"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
   | { readonly type: "rachel_draw"; readonly seat: SeatIndex }
@@ -624,6 +661,7 @@ export type GameCommand =
       readonly options?: PlayCardsOptions;
     }
   | { readonly type: "pass"; readonly seat: SeatIndex }
+  | { readonly type: "surrender"; readonly seat: SeatIndex }
   | { readonly type: "caesar_cut"; readonly seat: SeatIndex; readonly removeCardIds: readonly CardId[] }
   | { readonly type: "challenge_bluff"; readonly seat: SeatIndex; readonly challenge: boolean; readonly timedOut?: boolean }
   | {
@@ -703,9 +741,10 @@ export interface PlayerViewState {
   readonly currentSeat: SeatIndex;
   readonly turnDirection: 1 | -1;
   readonly landlordSeat: SeatIndex | null;
-  readonly highestBid: 0 | 1 | 2 | 3;
+  readonly highestBid: BidValue;
   readonly highestBidder: SeatIndex | null;
   readonly bids: readonly [number | null, number | null, number | null];
+  readonly doubleChoices: readonly [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null];
   readonly myHand: readonly Card[];
   readonly myReactionMode: ReactionMode;
   readonly myMatchResponseMuted: boolean;
