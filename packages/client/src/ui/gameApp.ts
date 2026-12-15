@@ -2,14 +2,18 @@ import {
   CHARACTER_REGISTRY,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
+  boostRankInOrder,
+  buildCaesarRuleContext,
   buildComboFromBluffClaim,
   buildComboRuleContextFromView,
   canBeat,
+  checkAlexandreSacredCut,
   checkTableRuleConstraints,
   effectiveCompareRank,
   findLegalCaesarCuts,
   formatComboLabel,
   generateLegalMoves,
+  getActiveBeatTarget,
   getCharacterDefinition,
   getCharlesDecreeInfo,
   getRelativeSeats,
@@ -2362,9 +2366,9 @@ export class SkillPokerApp {
         tag.textContent = `革命 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "lancelot": {
-        const doneCount = Number(sk.seenBlack) + Number(sk.seenRed) + Number(sk.seenMixed);
+        const doneCount = Number(sk.seenBlack) + Number(sk.seenRed);
         tag.classList.toggle("awakened-tag", sk.awakened);
-        tag.textContent = sk.awakened ? "同色觉醒" : `三色 ${doneCount}/3`;
+        tag.textContent = sk.awakened ? "同色觉醒" : `红黑 ${doneCount}/2`;
         break;
       }
       case "alexandre":
@@ -2549,7 +2553,11 @@ export class SkillPokerApp {
       const baseCombo = analyzeCombo(mainCards, buildComboRuleContextFromView(snapshot));
       const burnCount = this.hectorBurnIds.size;
       if (baseCombo && burnCount > 0) {
-        const boostedRank = baseCombo.mainRank < 16 ? Math.min(15, baseCombo.mainRank + burnCount * 2) : baseCombo.mainRank;
+        const boostedRank = boostRankInOrder(
+          baseCombo.mainRank,
+          burnCount * 2,
+          snapshot.tableRuleState.revolutionActive,
+        );
         const boostedLabel = VALUE_TO_RANK_LABEL[boostedRank] ?? String(boostedRank);
         this.hectorPreviewEl.textContent = `主牌 ${formatComboLabel(baseCombo)} + 明弃 ${burnCount} 张 → 虚拟升阶至 ${boostedLabel}`;
         this.hectorConfirmBtn.disabled = false;
@@ -2568,7 +2576,8 @@ export class SkillPokerApp {
       const combo = claim ? buildComboFromBluffClaim(claim, this.bluffDraft.cardIds.length) : null;
       const isLead = snapshot.tableCombo === null;
       const ruleCtx = buildComboRuleContextFromView(snapshot);
-      const legal = combo !== null && (isLead || canBeat(combo, snapshot.tableCombo, ruleCtx));
+      const beatTarget = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
+      const legal = combo !== null && (isLead || canBeat(combo, beatTarget, ruleCtx));
       this.bluffKindBtn.textContent = combo ? formatComboLabel(combo).split(" ")[0] ?? "牌型" : "牌型";
       this.bluffRankReadout.textContent = VALUE_TO_RANK_LABEL[this.bluffDraft.mainRank] ?? String(this.bluffDraft.mainRank);
       this.bluffPreviewEl.textContent = combo
@@ -2628,9 +2637,10 @@ export class SkillPokerApp {
       this.caesarBar.hidden = false;
       const maxRem = snapshot.pendingResolve.maxRemovable;
       const presetKey = `${snapshot.tableCards.map((c) => c.id).join(",")}|${maxRem}`;
+      const caesarCtx = buildCaesarRuleContext(snapshot.activeDecrees);
       if (presetKey !== this.lastCaesarPresetsKey) {
         this.lastCaesarPresetsKey = presetKey;
-        const legalCuts = findLegalCaesarCuts(snapshot.tableCards, maxRem, 28);
+        const legalCuts = findLegalCaesarCuts(snapshot.tableCards, maxRem, 28, caesarCtx);
         const dedupedPresets: typeof legalCuts = [];
         const seenComboSig = new Set<string>();
         // Sort so the strongest reductions (fewest remaining cards, then lowest rank) appear first
@@ -2671,7 +2681,7 @@ export class SkillPokerApp {
         this.caesarPreviewEl.className = "caesar-preview";
         this.caesarConfirmBtn.disabled = true;
       } else {
-        const preview = previewCaesarCut(snapshot.tableCards, selectedList, maxRem);
+        const preview = previewCaesarCut(snapshot.tableCards, selectedList, maxRem, caesarCtx);
         if (preview.legal && preview.remainingCombo) {
           this.caesarPreviewEl.textContent = `已选剪去 ${selectedList.length} 张 → ${formatComboLabel(preview.remainingCombo)}`;
           this.caesarPreviewEl.className = "caesar-preview is-legal";
@@ -2697,7 +2707,7 @@ export class SkillPokerApp {
       this.doubleEl.textContent = isMeTarget
         ? dr.completed === 0
           ? `你需双接 · 1/2（可用炸弹直接破除）`
-          : `你需双接 · 2/2（继续压过第 1 手）`
+          : `你需双接 · 2/2（再压过 ${formatComboLabel(dr.baseCombo)}，取两手最大留桌）`
         : `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
     } else {
       this.doubleEl.hidden = true;
@@ -2708,16 +2718,16 @@ export class SkillPokerApp {
     const passBtn = queryRequired<HTMLButtonElement>(".action-pass");
     const isLead = snapshot.tableCombo === null;
     const ruleCtx = buildComboRuleContextFromView(snapshot);
+    const beatTarget = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
 
     let mustContinueDoubleReceive = false;
     if (
       isMyTurn &&
       snapshot.doubleReceive &&
       snapshot.doubleReceive.targetSeat === snapshot.viewerSeat &&
-      snapshot.doubleReceive.completed === 1 &&
-      snapshot.tableCombo !== null
+      snapshot.doubleReceive.completed === 1
     ) {
-      mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.tableCombo, ruleCtx);
+      mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.doubleReceive.baseCombo, ruleCtx);
     }
 
     const blockedByInlineBar = isRachelPicking || this.hectorBurnMode || this.bluffDraft !== null;
@@ -2771,8 +2781,8 @@ export class SkillPokerApp {
           const combo = analyzeCombo(selectedCards, previewCtx);
           if (!combo) {
             this.statusEl.textContent = "已选牌型不合法";
-          } else if (!isLead && !canBeat(combo, snapshot.tableCombo, previewCtx)) {
-            this.statusEl.textContent = `${formatComboLabel(combo)} · 无法压过桌面牌型`;
+          } else if (!isLead && !canBeat(combo, beatTarget, previewCtx)) {
+            this.statusEl.textContent = `${formatComboLabel(combo)} · 无法压过目标牌型`;
           } else if (!isLead && !checkTableRuleConstraints(selectedCards, combo, false, previewCtx).ok) {
             const check = checkTableRuleConstraints(selectedCards, combo, false, previewCtx);
             this.statusEl.textContent = !check.ok ? check.message : "不满足当前桌规";
@@ -2787,7 +2797,11 @@ export class SkillPokerApp {
         } else {
           this.statusEl.textContent = isLead
             ? "轮到你先手出牌"
-            : `轮到你接牌 · 当前桌牌：${formatComboLabel(snapshot.tableCombo!)}`;
+            : snapshot.doubleReceive &&
+                snapshot.doubleReceive.targetSeat === snapshot.viewerSeat &&
+                snapshot.doubleReceive.completed === 1
+              ? `双接第 2 手 · 再压过 ${formatComboLabel(snapshot.doubleReceive.baseCombo)}（取两手最大留桌）`
+              : `轮到你接牌 · 当前桌牌：${formatComboLabel(snapshot.tableCombo!)}`;
         }
       } else {
         const activeLabel = this.getRelativeLabelForSeat(snapshot.currentSeat);
@@ -2976,7 +2990,7 @@ export class SkillPokerApp {
     this.heroIntroPanel.hidden = false;
     this.app.dataset.intro = "1";
 
-    let remainingSec = this.spectateMode ? 2 : 5;
+    let remainingSec = this.spectateMode ? 2 : 20;
     this.heroIntroBtnLabel.textContent = `开始抢地主 (${remainingSec}s)`;
     this.heroIntroTimer = setInterval(() => {
       remainingSec -= 1;
@@ -3123,7 +3137,7 @@ export class SkillPokerApp {
     let kindIdx = 0;
     let mainRank = 14; // default A
 
-    const tc = this.snapshot.tableCombo;
+    const tc = getActiveBeatTarget(this.snapshot, this.snapshot.viewerSeat);
     if (tc) {
       const matchIdx = kindOptions.indexOf(tc.kind);
       if (matchIdx >= 0) {
@@ -3241,9 +3255,11 @@ export class SkillPokerApp {
         : baseCtx.revolutionActive,
     };
 
+    const beatTarget = getActiveBeatTarget(this.snapshot, this.snapshot.viewerSeat);
     const stateKey = [
       this.snapshot.myHand.map((c) => c.id).join(","),
       this.snapshot.tableCards.map((c) => c.id).join(","),
+      beatTarget ? `${beatTarget.kind}:${beatTarget.mainRank}:${beatTarget.length}` : "LEAD",
       ruleCtx.revolutionActive ? "R1" : "R0",
       ruleCtx.lockedColorPattern ?? "N",
     ].join("|");
@@ -3253,24 +3269,44 @@ export class SkillPokerApp {
       this.hintCursor = 0;
     }
 
-    const rawMoves = generateLegalMoves(this.snapshot.myHand, this.snapshot.tableCombo, {
+    const dr = this.snapshot.doubleReceive;
+    const isDoubleReceiveFirst =
+      dr !== null && dr.targetSeat === this.snapshot.viewerSeat && dr.completed === 0;
+    const mySkill = this.snapshot.seats[this.snapshot.viewerSeat].skillState;
+
+    const rawMoves = generateLegalMoves(this.snapshot.myHand, beatTarget, {
       maxMoves: 96,
       ruleCtx,
     });
-
-    if (rawMoves.length === 0) {
-      this.selectedIds.clear();
-      this.layout();
-      PaperSound.play("ui_invalid");
-      this.showToast("当前没有可压过桌面的合法牌，可点击「过牌」", 2400);
-      return;
-    }
 
     const isLead = this.snapshot.tableCombo === null;
     const rev = ruleCtx.revolutionActive ?? false;
     const scored = rawMoves
       .map((move) => ({ move, combo: analyzeCombo(move, ruleCtx) }))
-      .filter((x): x is { move: Card[]; combo: NonNullable<ReturnType<typeof analyzeCombo>> } => x.combo !== null);
+      .filter((x): x is { move: Card[]; combo: NonNullable<ReturnType<typeof analyzeCombo>> } => {
+        if (x.combo === null) return false;
+        if (!isDoubleReceiveFirst || !dr || x.combo.bombTier >= 1) return true;
+        const moveSet = new Set(x.move.map((c) => c.id));
+        const rem = this.snapshot!.myHand.filter((c) => !moveSet.has(c.id));
+        if (rem.length === 0) return true;
+        if (mySkill.kind === "alexandre" && mySkill.triggersLeft > 0 && checkAlexandreSacredCut(x.move) !== null) {
+          return true;
+        }
+        return hasAnyBeatingMove(rem, dr.baseCombo, ruleCtx);
+      });
+
+    if (scored.length === 0) {
+      this.selectedIds.clear();
+      this.layout();
+      PaperSound.play("ui_invalid");
+      this.showToast(
+        isDoubleReceiveFirst
+          ? "当前手牌无法完成拉海尔双接（缺少第 2 手或炸弹），可点击「过牌」"
+          : "当前没有可压过桌面的合法牌，可点击「过牌」",
+        2400,
+      );
+      return;
+    }
 
     scored.sort((a, b) => {
       // Keep bombs & rockets toward the end so hints suggest economical plays first

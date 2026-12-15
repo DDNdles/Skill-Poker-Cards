@@ -999,12 +999,17 @@ export class PaperVfxEngine {
     this.applySkillSpeedCss();
   }
 
+  private getSkillDurationScale(): number {
+    // 30% slower than previous 2.0/1.0 baseline: 1× = 2.6× duration, 2× = 1.3× duration
+    return this.skillSpeed === 1 ? 2.6 : 1.3;
+  }
+
   scaleSkillMs(ms: number): number {
-    return this.skillSpeed === 1 ? Math.round(ms * 2) : ms;
+    return Math.round(ms * this.getSkillDurationScale());
   }
 
   private applySkillSpeedCss(): void {
-    const scale = this.skillSpeed === 1 ? "2" : "1";
+    const scale = String(this.getSkillDurationScale());
     this.tableLayer.style.setProperty("--vfx-skill-scale", scale);
     this.fxLayer.style.setProperty("--vfx-skill-scale", scale);
     this.cutInLayer.style.setProperty("--vfx-skill-scale", scale);
@@ -1171,7 +1176,7 @@ export class PaperVfxEngine {
     const total = hold + (useScale ? this.scaleSkillMs(rawTail) : rawTail);
 
     const el = document.createElement("div");
-    el.style.setProperty("--cutin-scale", useScale && this.skillSpeed === 1 ? "2" : "1");
+    el.style.setProperty("--cutin-scale", useScale ? String(this.getSkillDurationScale()) : "1");
     const sideClass =
       isSnap && spec.side === "left"
         ? " side-left"

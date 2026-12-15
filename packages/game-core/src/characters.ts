@@ -85,7 +85,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "LA HIRE",
     skillNameZh: "狂热冲锋 · 双接",
     skillType: "passive",
-    summary: "农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，接牌者须连出两手（下家过则顺延下下家），炸弹/王炸可无视双接。",
+    summary: "农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，接牌者须连出两手压过该牌（第二手无需盖过第一手，留两手中更大者给下家；下家过则顺延下下家），炸弹/王炸可无视双接。",
     doubleEdgeNote: "无差别压制后续接牌者，顺位在前的队友同样会被迫双接。",
     playable: true,
     accent: "blue",

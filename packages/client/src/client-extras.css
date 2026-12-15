@@ -9,6 +9,10 @@
   gap: .55vh;
 }
 
+#app:not([data-screen="select"]) .wordmark {
+  display: none;
+}
+
 .room-hud {
   display: flex;
   align-items: center;

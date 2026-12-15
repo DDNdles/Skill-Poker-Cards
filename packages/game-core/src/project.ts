@@ -178,7 +178,21 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     lastPlaySeat: state.lastPlaySeat,
     passCount: state.passCount,
     discardCards: state.discardPile.slice(),
-    doubleReceive: state.doubleReceive ? { ...state.doubleReceive } : null,
+    doubleReceive: state.doubleReceive
+      ? {
+          ...state.doubleReceive,
+          baseCombo: { ...state.doubleReceive.baseCombo },
+          firstPlayCards:
+            state.doubleReceive.firstPlayCards === null
+              ? null
+              : hideBluffTable
+                ? state.doubleReceive.firstPlayCards.map((_, idx) => createMaskedBluffCard(idx))
+                : state.doubleReceive.firstPlayCards.slice(),
+          firstPlayCombo: state.doubleReceive.firstPlayCombo
+            ? { ...state.doubleReceive.firstPlayCombo }
+            : null,
+        }
+      : null,
     pendingResolve,
     bombCount: state.bombCount,
     rocketCount: state.rocketCount,

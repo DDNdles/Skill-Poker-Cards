@@ -45,7 +45,7 @@ export interface SkillPokerRoomConfig {
 
 export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   turnTimeoutMs: 20_000,
-  bidTimeoutMs: 20_000,
+  bidTimeoutMs: 35_000,
   landlordRevealMs: 3_000,
   doubleTimeoutMs: 12_000,
   decreeSetupTimeoutMs: 15_000,

@@ -34,6 +34,16 @@ export function effectiveCompareRank(rankValue: number, revolutionActive?: boole
   return 18 - rankValue;
 }
 
+/**
+ * Boosts a non-Joker rank by `steps` in the active rank ordering:
+ * - Normal order: +steps toward 15 ("2")
+ * - Ogier Revolution order: -steps toward 3 ("3", the strongest normal card under revolution)
+ */
+export function boostRankInOrder(rankValue: number, steps: number, revolutionActive?: boolean): number {
+  if (rankValue >= 16) return rankValue;
+  return revolutionActive ? Math.max(3, rankValue - steps) : Math.min(15, rankValue + steps);
+}
+
 function buildRankCounts(cards: readonly Card[]): Map<number, number> | null {
   const seen = new Set<string>();
   const counts = new Map<number, number>();
@@ -1113,17 +1123,20 @@ export function findMovesContainingAllCards(
     }
   }
 
-  // Try straights (standard, step-2, or wild-5) containing all required cards
-  const allNormal = reqCards.every((c) => c.rankValue <= 14);
-  if (allNormal) {
+  // Try straights (standard, Charles short_straight/2-top, or David step-2) containing all required cards
+  const straightMinLen = ctx?.allowShortStraight ? 4 : 5;
+  const straightMaxRank = ctx?.allowShortStraight ? 15 : 14;
+  const straightMaxLen = ctx?.allowShortStraight ? 13 : 12;
+  const allNormalForStraight = reqCards.every((c) => c.rankValue <= straightMaxRank);
+  if (allNormalForStraight) {
     const reqRankCounts = new Map<number, number>();
     for (const c of reqCards) reqRankCounts.set(c.rankValue, (reqRankCounts.get(c.rankValue) ?? 0) + 1);
     const maxDup = Math.max(...reqRankCounts.values());
 
     if (maxDup === 1) {
       // Single straight
-      for (let len = 5; len <= Math.min(12, hand.length); len += 1) {
-        for (let start = 3; start + len - 1 <= 14; start += 1) {
+      for (let len = straightMinLen; len <= Math.min(straightMaxLen, hand.length); len += 1) {
+        for (let start = 3; start + len - 1 <= straightMaxRank; start += 1) {
           const seq: Card[] = [...reqCards];
           const usedRanks = new Set(reqCards.map((c) => c.rankValue));
           let ok = true;
@@ -1148,9 +1161,11 @@ export function findMovesContainingAllCards(
       }
     }
 
-    if (maxDup <= 2) {
+    const allNormalPairs = reqCards.every((c) => c.rankValue <= 14);
+    const minPairs = ctx?.allowTwoPairChain ? 2 : 3;
+    if (allNormalPairs && maxDup <= 2) {
       // Double straight
-      for (let pairs = 3; pairs * 2 <= Math.min(16, hand.length); pairs += 1) {
+      for (let pairs = minPairs; pairs * 2 <= Math.min(16, hand.length); pairs += 1) {
         for (let start = 3; start + pairs - 1 <= 14; start += 1) {
           let ok = true;
           for (const rr of reqRankCounts.keys()) {

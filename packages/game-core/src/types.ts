@@ -268,6 +268,8 @@ export interface TableBluffState {
   /** Card IDs of the immediately previous table play sitting in discardPile (penalty pickup if caught lying) */
   readonly previousTableCardIds: CardId[];
   readonly hadPreviousTable: boolean;
+  /** Pallas trap that was active on the table before this bluff was laid down */
+  readonly previousTrap: ActiveTableTrapState | null;
 }
 
 export interface PublicTableBluffView {
@@ -283,6 +285,11 @@ export interface DoubleReceiveState {
   readonly required: 2;
   completed: 0 | 1;
   disruptedByCaesar: boolean;
+  /** La Hire's combo (updated if Caesar cuts it before 1st response) that BOTH responses must beat */
+  baseCombo: Combo;
+  /** 1st response cards & combo, retained so after 2nd response the larger of the two stays on table */
+  firstPlayCards: Card[] | null;
+  firstPlayCombo: Combo | null;
 }
 
 export interface CaesarPendingResolveState {

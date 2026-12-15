@@ -1,4 +1,4 @@
-import { analyzeCombo } from "./combos.js";
+import { analyzeCombo, type ComboRuleContext } from "./combos.js";
 import type { CaesarCutPreview, Card, CardId, Combo } from "./types.js";
 
 /**
@@ -9,12 +9,13 @@ export function previewCaesarCut(
   tableCards: readonly Card[],
   removeIds: readonly CardId[],
   maxRemovable?: number,
+  ctx?: ComboRuleContext,
 ): CaesarCutPreview {
   if (tableCards.length < 2) {
     return {
       legal: false,
       remainingCards: tableCards.slice(),
-      remainingCombo: analyzeCombo(tableCards),
+      remainingCombo: analyzeCombo(tableCards, ctx),
       reason: "TABLE_TOO_SMALL",
       message: "桌牌不足两张，无法削牌",
     };
@@ -24,7 +25,7 @@ export function previewCaesarCut(
     return {
       legal: false,
       remainingCards: tableCards.slice(),
-      remainingCombo: analyzeCombo(tableCards),
+      remainingCombo: analyzeCombo(tableCards, ctx),
       reason: "EMPTY_SELECTION",
       message: "请至少点选 1 张待削桌牌",
     };
@@ -37,7 +38,7 @@ export function previewCaesarCut(
       return {
         legal: false,
         remainingCards: tableCards.slice(),
-        remainingCombo: analyzeCombo(tableCards),
+        remainingCombo: analyzeCombo(tableCards, ctx),
         reason: "DUPLICATE_REMOVE_ID",
         message: "包含重复选择的桌牌",
       };
@@ -46,7 +47,7 @@ export function previewCaesarCut(
       return {
         legal: false,
         remainingCards: tableCards.slice(),
-        remainingCombo: analyzeCombo(tableCards),
+        remainingCombo: analyzeCombo(tableCards, ctx),
         reason: "CARD_NOT_ON_TABLE",
         message: "所选牌不在当前桌面上",
       };
@@ -59,14 +60,14 @@ export function previewCaesarCut(
     return {
       legal: false,
       remainingCards: tableCards.slice(),
-      remainingCombo: analyzeCombo(tableCards),
+      remainingCombo: analyzeCombo(tableCards, ctx),
       reason: "EXCEEDS_MAX_REMOVABLE",
       message: `本次最多只能削去 ${allowedMax} 张，且至少保留 1 张`,
     };
   }
 
   const remainingCards = tableCards.filter((card) => !removeSet.has(card.id));
-  const remainingCombo = analyzeCombo(remainingCards);
+  const remainingCombo = analyzeCombo(remainingCards, ctx);
 
   if (!remainingCombo) {
     return {
@@ -99,6 +100,7 @@ export function findLegalCaesarCuts(
   tableCards: readonly Card[],
   maxRemovable: number,
   maxResults = 64,
+  ctx?: ComboRuleContext,
 ): LegalCaesarCutOption[] {
   const limit = Math.min(3, maxRemovable, tableCards.length - 1);
   if (tableCards.length < 2 || limit < 1) return [];
@@ -127,7 +129,7 @@ export function findLegalCaesarCuts(
           if (card) removeIds.push(card.id);
         }
       }
-      const preview = previewCaesarCut(tableCards, removeIds, limit);
+      const preview = previewCaesarCut(tableCards, removeIds, limit, ctx);
       if (preview.legal && preview.remainingCombo) {
         results.push({
           removeIds,
@@ -161,6 +163,10 @@ export function findLegalCaesarCuts(
   return results;
 }
 
-export function hasAnyLegalCaesarCut(tableCards: readonly Card[], maxRemovable: number): boolean {
-  return findLegalCaesarCuts(tableCards, maxRemovable, 1).length > 0;
+export function hasAnyLegalCaesarCut(
+  tableCards: readonly Card[],
+  maxRemovable: number,
+  ctx?: ComboRuleContext,
+): boolean {
+  return findLegalCaesarCuts(tableCards, maxRemovable, 1, ctx).length > 0;
 }

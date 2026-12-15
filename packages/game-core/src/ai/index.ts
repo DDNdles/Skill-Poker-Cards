@@ -2,6 +2,7 @@ import { findLegalCaesarCuts } from "../caesar.js";
 import { sortCardsAsc, stepSeat } from "../cards.js";
 import {
   analyzeCombo,
+  boostRankInOrder,
   canBeat,
   checkTableRuleConstraints,
   classifyColorPattern,
@@ -10,7 +11,7 @@ import {
   hasAnyBeatingMove,
   type ComboRuleContext,
 } from "../combos.js";
-import { buildComboRuleContextFromView } from "../engine.js";
+import { buildCaesarRuleContext, buildComboRuleContextFromView, getActiveBeatTarget } from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
 import type {
   BidValue,
@@ -295,14 +296,11 @@ function scoreMove(
     value += 30;
   }
 
-  // Lancelot awakening bonus: favor playing unseen color patterns (all_red / all_black / mixed)
+  // Lancelot awakening bonus: favor playing unseen red/black color
   if (mySeat.skillState.kind === "lancelot" && !mySeat.skillState.awakened) {
-    const pat = classifyColorPattern(move);
-    if (
-      (pat === "all_red" && !mySeat.skillState.seenRed) ||
-      (pat === "all_black" && !mySeat.skillState.seenBlack) ||
-      (pat === "mixed" && !mySeat.skillState.seenMixed)
-    ) {
+    const hasRed = move.some((c) => c.isRed);
+    const hasBlack = move.some((c) => !c.isRed);
+    if ((hasRed && !mySeat.skillState.seenRed) || (hasBlack && !mySeat.skillState.seenBlack)) {
       value += 16;
     }
   }
@@ -405,6 +403,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     view.doubleReceive !== null &&
     view.doubleReceive.targetSeat === view.viewerSeat &&
     view.doubleReceive.completed === 1;
+  const beatTarget = getActiveBeatTarget(view, view.viewerSeat);
 
   // Teammate cooperation
   if (
@@ -414,19 +413,18 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     isSameTeam(view, view.viewerSeat, view.lastPlaySeat)
   ) {
     const teammate = view.seats[view.lastPlaySeat];
-    const tableCombo = view.tableCombo;
     const wholeCombo = analyzeCombo(hand, ruleCtx);
     if (
       wholeCombo &&
-      canBeat(wholeCombo, tableCombo, ruleCtx) &&
+      canBeat(wholeCombo, beatTarget, ruleCtx) &&
       checkTableRuleConstraints(hand, wholeCombo, false, ruleCtx).ok
     ) {
       return { type: "play_cards", cardIds: hand.map((c) => c.id) };
     }
     if (
-      tableCombo &&
-      (tableCombo.bombTier >= 1 ||
-        tableCombo.mainRank >= 13 ||
+      beatTarget &&
+      (beatTarget.bombTier >= 1 ||
+        beatTarget.mainRank >= 13 ||
         teammate.handCount <= 3 ||
         isDoubleReceiveFirst)
     ) {
@@ -434,7 +432,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  const candidates = generateLegalMoves(hand, view.tableCombo, { maxMoves: 96, ruleCtx });
+  const candidates = generateLegalMoves(hand, beatTarget, { maxMoves: 96, ruleCtx });
 
   // Ogier active 【逆转革命】(global toggle): if unable to beat normally, try flipping global revolution!
   if (
@@ -442,16 +440,22 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     !isLead &&
     mySeat.skillState.kind === "ogier" &&
     mySeat.skillState.charges > 0 &&
-    view.tableCombo &&
-    view.tableCombo.bombTier === 0 &&
-    ((!view.tableRuleState.revolutionActive && view.tableCombo.mainRank >= 13) ||
-      (view.tableRuleState.revolutionActive && view.tableCombo.mainRank <= 5)) &&
+    beatTarget &&
+    beatTarget.bombTier === 0 &&
+    ((!view.tableRuleState.revolutionActive && beatTarget.mainRank >= 13) ||
+      (view.tableRuleState.revolutionActive && beatTarget.mainRank <= 5)) &&
     candidates.length === 0
   ) {
     const nextRev = !view.tableRuleState.revolutionActive;
     const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: nextRev };
-    const revMoves = generateLegalMoves(hand, view.tableCombo, { maxMoves: 24, ruleCtx: revCtx });
-    const nonBombRev = revMoves.find((m) => (analyzeCombo(m, revCtx)?.bombTier ?? 1) === 0);
+    const revMoves = generateLegalMoves(hand, beatTarget, { maxMoves: 24, ruleCtx: revCtx });
+    const nonBombRev = revMoves.find((m) => {
+      if ((analyzeCombo(m, revCtx)?.bombTier ?? 1) !== 0) return false;
+      if (!isDoubleReceiveFirst) return true;
+      const moveSet = new Set(m.map((c) => c.id));
+      const rem = hand.filter((c) => !moveSet.has(c.id));
+      return rem.length === 0 || hasAnyBeatingMove(rem, beatTarget, revCtx);
+    });
     if (nonBombRev) {
       return {
         type: "play_cards",
@@ -461,24 +465,25 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  // Hector active 【焚稿升阶】: if following and unable to beat normally, try burning 1 low single (+2 rank) to beat!
+  // Hector active 【焚稿升阶】: if following and unable to beat normally, try burning 1 low single (+2 rank in active order) to beat!
   if (
     !conservative &&
     !isLead &&
     !isDoubleReceiveFirst &&
     mySeat.skillState.kind === "hector" &&
     mySeat.skillState.charges > 0 &&
-    view.tableCombo &&
-    view.tableCombo.bombTier === 0 &&
-    view.tableCombo.mainRank <= 15 &&
+    beatTarget &&
+    beatTarget.bombTier === 0 &&
+    beatTarget.mainRank <= 15 &&
     candidates.length === 0 &&
-    hand.length >= view.tableCombo.length + 1
+    hand.length >= beatTarget.length + 1
   ) {
     const allOwnLeads = generateLegalMoves(hand, null, { maxMoves: 48, ruleCtx });
     const sortedLow = sortCardsAsc(hand);
+    const revActive = ruleCtx.revolutionActive ?? false;
     for (const move of allOwnLeads) {
       const c = analyzeCombo(move, ruleCtx);
-      if (!c || c.kind !== view.tableCombo.kind || c.length !== view.tableCombo.length || c.chainLength !== view.tableCombo.chainLength) {
+      if (!c || c.kind !== beatTarget.kind || c.length !== beatTarget.length || c.chainLength !== beatTarget.chainLength) {
         continue;
       }
       if (c.mainRank >= 16) continue;
@@ -486,9 +491,12 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       const waste = sortedLow.filter((x) => !moveSet.has(x.id) && x.rankValue <= 10);
       for (const burnCount of [1, 2] as const) {
         if (waste.length < burnCount) continue;
-        const boosted: Combo = { ...c, mainRank: Math.min(15, c.mainRank + burnCount * 2) };
+        const boosted: Combo = {
+          ...c,
+          mainRank: boostRankInOrder(c.mainRank, burnCount * 2, revActive),
+        };
         if (
-          canBeat(boosted, view.tableCombo, ruleCtx) &&
+          canBeat(boosted, beatTarget, ruleCtx) &&
           checkTableRuleConstraints(move, boosted, false, ruleCtx).ok
         ) {
           return {
@@ -509,26 +517,26 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     !isDoubleReceiveSecond &&
     mySeat.skillState.kind === "joker_black" &&
     mySeat.skillState.charges > 0 &&
-    view.tableCombo &&
-    view.tableCombo.bombTier === 0 &&
-    (view.tableCombo.kind === "single" || view.tableCombo.kind === "pair") &&
-    view.tableCombo.mainRank <= 14 &&
-    hand.length > view.tableCombo.length + 1 &&
+    beatTarget &&
+    beatTarget.bombTier === 0 &&
+    (beatTarget.kind === "single" || beatTarget.kind === "pair") &&
+    beatTarget.mainRank <= 14 &&
+    hand.length > beatTarget.length + 1 &&
     candidates.length === 0 &&
     rng() < 0.35
   ) {
-    const lowCards = sortCardsAsc(hand).slice(0, view.tableCombo.length);
+    const lowCards = sortCardsAsc(hand).slice(0, beatTarget.length);
     const claimRank = view.tableRuleState.revolutionActive
-      ? Math.max(3, view.tableCombo.mainRank - 1)
-      : Math.min(15, view.tableCombo.mainRank + 1);
+      ? Math.max(3, beatTarget.mainRank - 1)
+      : Math.min(15, beatTarget.mainRank + 1);
     const claimed: Combo = {
-      kind: view.tableCombo.kind,
+      kind: beatTarget.kind,
       mainRank: claimRank,
-      length: view.tableCombo.length,
+      length: beatTarget.length,
       chainLength: 1,
       bombTier: 0,
     };
-    if (canBeat(claimed, view.tableCombo, ruleCtx)) {
+    if (canBeat(claimed, beatTarget, ruleCtx)) {
       return {
         type: "play_cards",
         cardIds: lowCards.map((c) => c.id),
@@ -556,17 +564,27 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     return { type: "pass" };
   }
 
-  if (isDoubleReceiveFirst) {
+  if (isDoubleReceiveFirst && view.doubleReceive) {
     let bestMove: Card[] | null = null;
     let bestScore = -Infinity;
+    const baseCombo = view.doubleReceive.baseCombo;
 
     for (const move of candidates) {
       const combo = analyzeCombo(move, ruleCtx);
       if (!combo) continue;
       const moveIds = new Set<string>(move.map((c) => c.id));
       const remaining = hand.filter((c) => !moveIds.has(c.id));
+      const willAlexandreClear =
+        mySeat.skillState.kind === "alexandre" &&
+        mySeat.skillState.triggersLeft > 0 &&
+        checkAlexandreSacredCut(move) !== null;
 
-      if (remaining.length > 0 && combo.bombTier === 0 && !hasAnyBeatingMove(remaining, combo, ruleCtx)) {
+      if (
+        remaining.length > 0 &&
+        combo.bombTier === 0 &&
+        !willAlexandreClear &&
+        !hasAnyBeatingMove(remaining, baseCombo, ruleCtx)
+      ) {
         continue;
       }
 
@@ -650,7 +668,12 @@ export function decideCaesarReaction(
     return { action: "pass", hesitated: false, delayMs: 450 };
   }
 
-  const legalCuts = findLegalCaesarCuts(view.tableCards, pending.maxRemovable, 48);
+  const legalCuts = findLegalCaesarCuts(
+    view.tableCards,
+    pending.maxRemovable,
+    48,
+    buildCaesarRuleContext(view.activeDecrees),
+  );
   if (legalCuts.length === 0) {
     return { action: "pass", hesitated: false, delayMs: 450 };
   }
@@ -684,7 +707,10 @@ export function decideCaesarReaction(
 
     if (nextAfterSource === view.viewerSeat) {
       const couldBeatBefore = hasAnyBeatingMove(view.myHand, tableCombo, ruleCtx);
-      const canBeatAfter = hasAnyBeatingMove(view.myHand, cut.remainingCombo, ruleCtx);
+      const cutCtx = ruleCtx.lockedColorPattern
+        ? { ...ruleCtx, lockedColorPattern: classifyColorPattern(cut.remainingCards) }
+        : ruleCtx;
+      const canBeatAfter = hasAnyBeatingMove(view.myHand, cut.remainingCombo, cutCtx);
       if (!couldBeatBefore && canBeatAfter) score += 32;
       else if (couldBeatBefore && tableCombo.bombTier === 0) score -= 22;
     } else if (nextIsFriendly) {

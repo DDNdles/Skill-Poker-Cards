@@ -15,9 +15,11 @@ import {
 } from "./cards.js";
 import {
   analyzeCombo,
+  boostRankInOrder,
   buildComboFromBluffClaim,
   canBeat,
   checkTableRuleConstraints,
+  classifyColorPattern,
   effectiveCompareRank,
   findMovesContainingAllCards,
   generateLegalMoves,
@@ -26,12 +28,19 @@ import {
 } from "./combos.js";
 import { createInitialSkillState, getCharacterDefinition, getCharlesDecreeInfo } from "./characters.js";
 import { GameCommandSchema } from "./schemas.js";
-import { assignArgineMission, checkAlexandreSacredCut, triggerSkillHook } from "./skills.js";
+import {
+  assignArgineMission,
+  checkAlexandreSacredCut,
+  nextAvailableGenSeq,
+  triggerSkillHook,
+} from "./skills.js";
 import type {
   BidValue,
   Card,
   CharacterId,
   CharacterSkillState,
+  CharlesDecreeId,
+  Combo,
   DispatchError,
   DispatchResult,
   DoubleFactor,
@@ -198,7 +207,18 @@ function cloneState(state: GameState): GameState {
     lastPlaySeat: state.lastPlaySeat,
     passCount: state.passCount,
     discardPile: state.discardPile.slice(),
-    doubleReceive: state.doubleReceive ? { ...state.doubleReceive } : null,
+    doubleReceive: state.doubleReceive
+      ? {
+          ...state.doubleReceive,
+          baseCombo: { ...state.doubleReceive.baseCombo },
+          firstPlayCards: state.doubleReceive.firstPlayCards
+            ? state.doubleReceive.firstPlayCards.slice()
+            : null,
+          firstPlayCombo: state.doubleReceive.firstPlayCombo
+            ? { ...state.doubleReceive.firstPlayCombo }
+            : null,
+        }
+      : null,
     pendingResolve: state.pendingResolve
       ? { ...state.pendingResolve, queue: state.pendingResolve.queue.slice() }
       : null,
@@ -220,6 +240,12 @@ function cloneState(state: GameState): GameState {
           realCards: state.tableBluff.realCards.slice(),
           claimedCombo: { ...state.tableBluff.claimedCombo },
           previousTableCardIds: state.tableBluff.previousTableCardIds.slice(),
+          previousTrap: state.tableBluff.previousTrap
+            ? {
+                ownerSeat: state.tableBluff.previousTrap.ownerSeat,
+                trapCardIds: state.tableBluff.previousTrap.trapCardIds.slice(),
+              }
+            : null,
         }
       : null,
     lastBeatenCards: state.lastBeatenCards.slice(),
@@ -280,23 +306,31 @@ export function buildComboRuleContextFromView(view: PlayerViewState): ComboRuleC
   };
 }
 
-function nextAvailableGenSeq(state: GameState): number {
-  let maxSeq = state.generatedCardsCount;
-  const check = (cards: readonly Card[]): void => {
-    for (const c of cards) {
-      if (!c.isGenerated) continue;
-      const parts = c.id.split("-");
-      const seq = Number(parts[2]);
-      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
-    }
-  };
-  for (const s of state.seats) {
-    check(s.hand);
-    if (s.skillState.kind === "rachel") check(s.skillState.draftPool);
+/**
+ * Returns the target combo `seatIndex` must beat on their turn:
+ * - During La Hire double-receive 2nd response (`completed === 1`), the responder only needs to beat
+ *   `doubleReceive.baseCombo` (La Hire's original play, NOT their own 1st response).
+ * - Otherwise returns `tableCombo`.
+ */
+export function getActiveBeatTarget(
+  stateOrView: Pick<GameState, "tableCombo" | "doubleReceive">,
+  seatIndex: SeatIndex,
+): Combo | null {
+  if (
+    stateOrView.doubleReceive !== null &&
+    stateOrView.doubleReceive.targetSeat === seatIndex &&
+    stateOrView.doubleReceive.completed === 1
+  ) {
+    return stateOrView.doubleReceive.baseCombo;
   }
-  check(state.tableCards);
-  check(state.discardPile);
-  return maxSeq + 1;
+  return stateOrView.tableCombo;
+}
+
+export function buildCaesarRuleContext(activeDecrees: readonly CharlesDecreeId[]): ComboRuleContext {
+  return {
+    allowShortStraight: activeDecrees.includes("short_straight"),
+    allowTwoPairChain: activeDecrees.includes("two_pair_chain"),
+  };
 }
 
 export function computeMultiplier(
@@ -653,6 +687,7 @@ function findEligibleCaesarResponders(state: GameState, sourceSeat: SeatIndex): 
   const order: SeatIndex[] = [s1, s2, sourceSeat];
   const eligible: SeatIndex[] = [];
 
+  const caesarCtx = buildCaesarRuleContext(state.activeDecrees);
   for (const candidateSeat of order) {
     const seatState = state.seats[candidateSeat];
     if (seatState.skillState.kind !== "caesar") continue;
@@ -661,7 +696,7 @@ function findEligibleCaesarResponders(state: GameState, sourceSeat: SeatIndex): 
     if (seatState.reactionMode === "AUTO" && candidateSeat === sourceSeat) continue;
 
     const maxRemovable = Math.min(3, seatState.skillState.quota, state.tableCards.length - 1);
-    if (maxRemovable < 1 || !hasAnyLegalCaesarCut(state.tableCards, maxRemovable)) continue;
+    if (maxRemovable < 1 || !hasAnyLegalCaesarCut(state.tableCards, maxRemovable, caesarCtx)) continue;
 
     eligible.push(candidateSeat);
   }
@@ -680,10 +715,11 @@ function openCaesarResolveForSeat(
   const responder = state.seats[responderSeat];
   if (responder.skillState.kind !== "caesar") return false;
   const maxRemovable = Math.min(3, responder.skillState.quota, state.tableCards.length - 1);
+  const caesarCtx = buildCaesarRuleContext(state.activeDecrees);
   if (
     responder.skillState.charges <= 0 ||
     maxRemovable < 1 ||
-    !hasAnyLegalCaesarCut(state.tableCards, maxRemovable)
+    !hasAnyLegalCaesarCut(state.tableCards, maxRemovable, caesarCtx)
   ) {
     return false;
   }
@@ -811,6 +847,138 @@ function openCaesarOrAdvance(
     }
   }
   advanceTurn(state, events);
+}
+
+function resolveStandingBluff(
+  state: GameState,
+  events: GameEvent[],
+): SeatIndex {
+  const bluff = state.tableBluff!;
+  let effectiveOwnerSeat: SeatIndex = bluff.ownerSeat;
+
+  // Trigger Pallas trap if this bluff beat a trapped table play
+  const trapTriggered =
+    bluff.previousTrap !== null && bluff.previousTrap.ownerSeat !== bluff.ownerSeat;
+  if (trapTriggered && bluff.previousTrap) {
+    effectiveOwnerSeat = bluff.previousTrap.ownerSeat;
+    state.lastPlaySeat = effectiveOwnerSeat;
+    const trapOwner = state.seats[effectiveOwnerSeat];
+    if (trapOwner.skillState.kind === "pallas") {
+      trapOwner.skillState.triggeredCount += 1;
+    }
+    events.push({
+      type: "PALLAS_TRAP_TRIGGERED",
+      ownerSeat: effectiveOwnerSeat,
+      victimSeat: bluff.ownerSeat,
+      cards: bluff.realCards.slice(),
+      combo: bluff.claimedCombo,
+    });
+  }
+
+  if (bluff.claimedCombo.kind === "bomb" || bluff.claimedCombo.kind === "rocket") {
+    if (bluff.claimedCombo.kind === "bomb") state.bombCount += 1;
+    else state.rocketCount += 1;
+    state.tableRuleState.lockedColorPattern = null;
+    state.multiplier = computeMultiplier(
+      Math.max(1, state.highestBid),
+      state.bombCount,
+      state.rocketCount,
+      1,
+      state.config.maxMultiplier,
+      state.longComboSurgeCount,
+    ).multiplier;
+    events.push({
+      type: "BOMB_TRIGGERED",
+      seat: effectiveOwnerSeat,
+      kind: bluff.claimedCombo.kind,
+      multiplier: state.multiplier,
+      bombCount: state.bombCount,
+      rocketCount: state.rocketCount,
+    });
+  }
+
+  if (trapTriggered && state.doubleReceive !== null) {
+    const dr = state.doubleReceive;
+    state.doubleReceive = null;
+    events.push({
+      type: "DOUBLE_RECEIVE_UPDATED",
+      status: "cleared_by_trap",
+      sourceSeat: dr.sourceSeat,
+      targetSeat: dr.targetSeat,
+      completed: dr.completed,
+      required: 2,
+    });
+  } else if (state.doubleReceive !== null && state.doubleReceive.targetSeat === bluff.ownerSeat) {
+    const dr = state.doubleReceive;
+    if (dr.completed === 0) {
+      if (bluff.claimedCombo.bombTier >= 1) {
+        state.doubleReceive = null;
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "broken_by_bomb",
+          sourceSeat: dr.sourceSeat,
+          targetSeat: dr.targetSeat,
+          completed: 1,
+          required: 2,
+        });
+      } else {
+        dr.completed = 1;
+        dr.firstPlayCards = bluff.realCards.slice();
+        dr.firstPlayCombo = { ...bluff.claimedCombo };
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "progressed",
+          sourceSeat: dr.sourceSeat,
+          targetSeat: dr.targetSeat,
+          completed: 1,
+          required: 2,
+        });
+      }
+    } else {
+      // Completed 2nd response: retain the larger of (1st response, 2nd bluff response) on table
+      const revCtx: ComboRuleContext = { revolutionActive: state.tableRuleState.revolutionActive };
+      if (
+        dr.firstPlayCombo !== null &&
+        dr.firstPlayCards !== null &&
+        canBeat(dr.firstPlayCombo, bluff.claimedCombo, revCtx)
+      ) {
+        const firstIdSet = new Set(dr.firstPlayCards.map((c) => c.id));
+        const restoredFirst: Card[] = [];
+        const remainingDiscard: Card[] = [];
+        for (const c of state.discardPile) {
+          if (firstIdSet.has(c.id)) {
+            restoredFirst.push(c);
+            firstIdSet.delete(c.id);
+          } else {
+            remainingDiscard.push(c);
+          }
+        }
+        if (restoredFirst.length === dr.firstPlayCards.length) {
+          state.discardPile = [...remainingDiscard, ...state.tableCards];
+          state.tableCards = sortCardsDesc(restoredFirst);
+          state.tableCombo = { ...dr.firstPlayCombo };
+          state.tableBluff = null;
+        }
+      }
+      state.doubleReceive = null;
+      events.push({
+        type: "DOUBLE_RECEIVE_UPDATED",
+        status: "completed",
+        sourceSeat: dr.sourceSeat,
+        targetSeat: dr.targetSeat,
+        completed: 2,
+        required: 2,
+      });
+    }
+  }
+
+  // Keep La Hire farmer-team card counter & any global onAnyPlay hooks in sync
+  triggerSkillHook(state, "onAnyPlay", effectiveOwnerSeat, events, {
+    cards: bluff.realCards,
+    combo: bluff.claimedCombo,
+  });
+
+  return effectiveOwnerSeat;
 }
 
 function closeCaesarQueueOrAdvance(
@@ -1298,8 +1466,9 @@ export function dispatch(
         }
 
         const ruleCtx = buildComboRuleContext(state, command.seat, isLead);
-        if (!isLead && !canBeat(claimedCombo, state.tableCombo, ruleCtx)) {
-          return fail(currentState, "BLUFF_CANNOT_BEAT", "所宣言的牌型必须能压过当前桌面牌型");
+        const beatTarget = getActiveBeatTarget(state, command.seat);
+        if (!isLead && !canBeat(claimedCombo, beatTarget, ruleCtx)) {
+          return fail(currentState, "BLUFF_CANNOT_BEAT", "所宣言的牌型必须能压过当前目标牌型");
         }
 
         const realCombo = analyzeCombo(playedCards, ruleCtx);
@@ -1312,6 +1481,13 @@ export function dispatch(
           (isLead || checkTableRuleConstraints(playedCards, realCombo, false, ruleCtx).ok);
 
         const prevTableIds = state.tableCards.map((c) => c.id);
+        const prevTrap =
+          !isLead && state.activeTableTrap
+            ? {
+                ownerSeat: state.activeTableTrap.ownerSeat,
+                trapCardIds: state.activeTableTrap.trapCardIds.slice(),
+              }
+            : null;
         if (state.tableCards.length > 0) {
           state.discardPile.push(...state.tableCards);
         }
@@ -1336,6 +1512,7 @@ export function dispatch(
           revealed: false,
           previousTableCardIds: prevTableIds,
           hadPreviousTable: !isLead,
+          previousTrap: prevTrap,
         };
 
         events.push({
@@ -1401,16 +1578,16 @@ export function dispatch(
         return fail(currentState, "INVALID_COMBO", "不是合法牌型");
       }
 
-      // Apply Hector burn rank boost (+2 per burned card, capped at rank 15 ("2"), does not alter Jokers)
+      // Apply Hector burn rank boost (+2 per burned card in active order, capped at 2 / 3 under Revolution; never alters Jokers)
       let combo =
         burnedCards.length > 0 && baseCombo.mainRank < 16
           ? {
               ...baseCombo,
-              mainRank: Math.min(15, baseCombo.mainRank + burnedCards.length * 2),
+              mainRank: boostRankInOrder(baseCombo.mainRank, burnedCards.length * 2, effectiveRev),
             }
           : baseCombo;
 
-      // Charles decree `heavy_combo_double` owner bonus: Charles leading straight / double_straight / airplane gets +1 rank
+      // Charles decree `heavy_combo_double` owner bonus: Charles leading straight / double_straight / airplane gets +1 rank in active order
       if (
         isLead &&
         seatState.characterId === "h_k_charles" &&
@@ -1420,14 +1597,24 @@ export function dispatch(
           combo.kind === "airplane" ||
           combo.kind === "airplane_single" ||
           combo.kind === "airplane_pair") &&
-        combo.mainRank < 15
+        combo.mainRank < 16
       ) {
-        combo = { ...combo, mainRank: Math.min(15, combo.mainRank + 1) };
+        combo = { ...combo, mainRank: boostRankInOrder(combo.mainRank, 1, effectiveRev) };
       }
 
+      const isDoubleReceiveFirst =
+        state.doubleReceive !== null &&
+        state.doubleReceive.targetSeat === command.seat &&
+        state.doubleReceive.completed === 0;
+      const isDoubleReceiveSecond =
+        state.doubleReceive !== null &&
+        state.doubleReceive.targetSeat === command.seat &&
+        state.doubleReceive.completed === 1;
+      const beatTarget = getActiveBeatTarget(state, command.seat);
+
       if (!isLead) {
-        if (!canBeat(combo, state.tableCombo, ruleCtx)) {
-          return fail(currentState, "CANNOT_BEAT", "无法压过桌面牌型");
+        if (!canBeat(combo, beatTarget, ruleCtx)) {
+          return fail(currentState, "CANNOT_BEAT", "无法压过目标牌型");
         }
         const ruleCheck = checkTableRuleConstraints(playedCards, combo, false, ruleCtx);
         if (!ruleCheck.ok) {
@@ -1458,21 +1645,29 @@ export function dispatch(
         (card) => !playedIdSet.has(card.id) && !burnIdSet.has(card.id),
       );
 
-      const isDoubleReceiveFirst =
-        state.doubleReceive !== null &&
-        state.doubleReceive.targetSeat === command.seat &&
-        state.doubleReceive.completed === 0;
-      const isDoubleReceiveSecond =
-        state.doubleReceive !== null &&
-        state.doubleReceive.targetSeat === command.seat &&
-        state.doubleReceive.completed === 1;
+      const incomingTrap = !isLead ? state.activeTableTrap : null;
+      const trapTriggered =
+        incomingTrap !== null &&
+        incomingTrap.ownerSeat !== command.seat &&
+        remainingHand.length > 0;
+      const willAlexandreClear =
+        !trapTriggered &&
+        seatState.skillState.kind === "alexandre" &&
+        seatState.skillState.triggersLeft > 0 &&
+        checkAlexandreSacredCut(playedCards) !== null;
 
-      if (isDoubleReceiveFirst && combo.bombTier === 0 && remainingHand.length > 0) {
-        if (!hasAnyBeatingMove(remainingHand, combo, ruleCtx)) {
+      if (
+        isDoubleReceiveFirst &&
+        state.doubleReceive !== null &&
+        combo.bombTier === 0 &&
+        remainingHand.length > 0 &&
+        !willAlexandreClear
+      ) {
+        if (!hasAnyBeatingMove(remainingHand, state.doubleReceive.baseCombo, ruleCtx)) {
           return fail(
             currentState,
             "DOUBLE_RECEIVE_NO_FOLLOWUP",
-            "双接第 1 手后无合法后续压制牌，请重选、出炸弹或过牌",
+            "双接第 1 手后无合法第 2 手可压制拉海尔，请重选、出炸弹或过牌",
           );
         }
       }
@@ -1482,7 +1677,19 @@ export function dispatch(
       const prevTableCombo = state.tableCombo;
       const prevLastPlaySeat = state.lastPlaySeat;
 
-      if (state.tableCards.length > 0) {
+      const sortedPlayed = sortCardsDesc(playedCards);
+      // On La Hire double-receive 2nd play, compare 1st & 2nd plays and keep the larger one on table for next seat
+      const keepFirstOnTable =
+        isDoubleReceiveSecond &&
+        !trapTriggered &&
+        state.doubleReceive !== null &&
+        state.doubleReceive.firstPlayCombo !== null &&
+        state.doubleReceive.firstPlayCards !== null &&
+        canBeat(state.doubleReceive.firstPlayCombo, combo, ruleCtx);
+
+      if (keepFirstOnTable) {
+        state.discardPile.push(...sortedPlayed);
+      } else if (state.tableCards.length > 0) {
         state.discardPile.push(...state.tableCards);
       }
       if (burnedCards.length > 0) {
@@ -1491,11 +1698,6 @@ export function dispatch(
       state.lastBeatenCards = prevTableCards;
       state.tableBluff = null;
 
-      const incomingTrap = !isLead ? state.activeTableTrap : null;
-      const trapTriggered =
-        incomingTrap !== null &&
-        incomingTrap.ownerSeat !== command.seat &&
-        remainingHand.length > 0;
       const effectivePlaySeat: SeatIndex = trapTriggered ? incomingTrap.ownerSeat : command.seat;
 
       seatState.hand = remainingHand;
@@ -1521,8 +1723,6 @@ export function dispatch(
           chargesLeft: seatState.skillState.charges,
         });
       }
-
-      const sortedPlayed = sortCardsDesc(playedCards);
 
       if (burnedCards.length > 0 && seatState.skillState.kind === "hector") {
         seatState.skillState.charges -= 1;
@@ -1554,10 +1754,19 @@ export function dispatch(
         }
       }
 
-      state.tableCards = sortedPlayed;
-      state.tableCombo = combo;
+      if (keepFirstOnTable && state.doubleReceive?.firstPlayCards && state.doubleReceive.firstPlayCombo) {
+        state.tableCards = state.doubleReceive.firstPlayCards.slice();
+        state.tableCombo = { ...state.doubleReceive.firstPlayCombo };
+      } else {
+        state.tableCards = sortedPlayed;
+        state.tableCombo = combo;
+      }
       state.lastPlaySeat = effectivePlaySeat;
       state.passCount = 0;
+      if (combo.bombTier >= 1) {
+        // Bombs shatter any active Lancelot color lock for the current trick
+        state.tableRuleState.lockedColorPattern = null;
+      }
 
       // Update Pallas trap state
       if (trapTriggered && incomingTrap) {
@@ -1572,14 +1781,20 @@ export function dispatch(
           trapOwner.skillState.triggeredCount += 1;
         }
       } else {
-        state.activeTableTrap = null;
+        const preserveFirstPlayTrap =
+          keepFirstOnTable &&
+          state.activeTableTrap !== null &&
+          state.activeTableTrap.ownerSeat === command.seat;
+        if (!preserveFirstPlayTrap) {
+          state.activeTableTrap = null;
+        }
         if (seatState.skillState.kind === "pallas" && seatState.skillState.trappedCardIds.length > 0) {
           const playedTraps = seatState.skillState.trappedCardIds.filter((id) => playedIdSet.has(id));
           if (playedTraps.length > 0) {
             seatState.skillState.trappedCardIds = seatState.skillState.trappedCardIds.filter(
               (id) => !playedIdSet.has(id),
             );
-            if (remainingHand.length > 0) {
+            if (remainingHand.length > 0 && !keepFirstOnTable) {
               state.activeTableTrap = {
                 ownerSeat: command.seat,
                 trapCardIds: playedTraps,
@@ -1692,6 +1907,8 @@ export function dispatch(
           });
         } else {
           dr.completed = 1;
+          dr.firstPlayCards = sortedPlayed.slice();
+          dr.firstPlayCombo = { ...combo };
           events.push({
             type: "DOUBLE_RECEIVE_UPDATED",
             status: "progressed",
@@ -1714,8 +1931,11 @@ export function dispatch(
         });
       }
 
-      // Run global onAnyPlay hooks (La Hire progress/doubleReceive, Argine mission/letter, Red Joker direction flip)
+      // Run global onAnyPlay hooks (La Hire progress/doubleReceive, Argine mission/letter, Lancelot color lock)
       triggerSkillHook(state, "onAnyPlay", effectivePlaySeat, events, { cards: sortedPlayed, combo });
+      if (keepFirstOnTable && state.tableRuleState.lockedColorPattern !== null && state.tableCards.length > 0) {
+        state.tableRuleState.lockedColorPattern = classifyColorPattern(state.tableCards);
+      }
 
       // Endgame check (zero-deadlock & anti-resurrection protection)
       if (remainingHand.length === 0) {
@@ -1807,11 +2027,11 @@ export function dispatch(
       if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
         if (state.doubleReceive.completed === 1) {
           const ctx = buildComboRuleContext(state, command.seat, false);
-          if (hasAnyBeatingMove(seatState.hand, state.tableCombo, ctx)) {
+          if (hasAnyBeatingMove(seatState.hand, state.doubleReceive.baseCombo, ctx)) {
             return fail(
               currentState,
               "DOUBLE_RECEIVE_MUST_CONTINUE",
-              "双接第 2 手必须继续压制当前桌面牌型",
+              "双接第 2 手必须继续打出能压制拉海尔的牌",
             );
           }
         }
@@ -1828,6 +2048,9 @@ export function dispatch(
             required: 2,
             completed: 0,
             disruptedByCaesar: false,
+            baseCombo: { ...dr.baseCombo },
+            firstPlayCards: null,
+            firstPlayCombo: null,
           };
           events.push({
             type: "DOUBLE_RECEIVE_UPDATED",
@@ -1905,62 +2128,7 @@ export function dispatch(
         }
 
         // Unchallenged: claimed combo stands as reality!
-        if (bluff.claimedCombo.kind === "bomb" || bluff.claimedCombo.kind === "rocket") {
-          if (bluff.claimedCombo.kind === "bomb") state.bombCount += 1;
-          else state.rocketCount += 1;
-          state.multiplier = computeMultiplier(
-            Math.max(1, state.highestBid),
-            state.bombCount,
-            state.rocketCount,
-            1,
-            state.config.maxMultiplier,
-            state.longComboSurgeCount,
-          ).multiplier;
-          events.push({
-            type: "BOMB_TRIGGERED",
-            seat: bluff.ownerSeat,
-            kind: bluff.claimedCombo.kind,
-            multiplier: state.multiplier,
-            bombCount: state.bombCount,
-            rocketCount: state.rocketCount,
-          });
-        }
-        if (state.doubleReceive !== null && state.doubleReceive.targetSeat === bluff.ownerSeat) {
-          const dr = state.doubleReceive;
-          if (dr.completed === 0) {
-            if (bluff.claimedCombo.bombTier >= 1) {
-              state.doubleReceive = null;
-              events.push({
-                type: "DOUBLE_RECEIVE_UPDATED",
-                status: "broken_by_bomb",
-                sourceSeat: dr.sourceSeat,
-                targetSeat: dr.targetSeat,
-                completed: 1,
-                required: 2,
-              });
-            } else {
-              dr.completed = 1;
-              events.push({
-                type: "DOUBLE_RECEIVE_UPDATED",
-                status: "progressed",
-                sourceSeat: dr.sourceSeat,
-                targetSeat: dr.targetSeat,
-                completed: 1,
-                required: 2,
-              });
-            }
-          } else {
-            state.doubleReceive = null;
-            events.push({
-              type: "DOUBLE_RECEIVE_UPDATED",
-              status: "completed",
-              sourceSeat: dr.sourceSeat,
-              targetSeat: dr.targetSeat,
-              completed: 2,
-              required: 2,
-            });
-          }
-        }
+        resolveStandingBluff(state, events);
         advanceTurn(state, events);
         return { ok: true, state, events };
       }
@@ -2045,66 +2213,10 @@ export function dispatch(
         revealedChallengerCard,
       });
 
-      if (bluff.claimedCombo.kind === "bomb" || bluff.claimedCombo.kind === "rocket") {
-        if (bluff.claimedCombo.kind === "bomb") state.bombCount += 1;
-        else state.rocketCount += 1;
-        state.multiplier = computeMultiplier(
-          Math.max(1, state.highestBid),
-          state.bombCount,
-          state.rocketCount,
-          1,
-          state.config.maxMultiplier,
-          state.longComboSurgeCount,
-        ).multiplier;
-        events.push({
-          type: "BOMB_TRIGGERED",
-          seat: ownerSeat,
-          kind: bluff.claimedCombo.kind,
-          multiplier: state.multiplier,
-          bombCount: state.bombCount,
-          rocketCount: state.rocketCount,
-        });
-      }
-
-      if (state.doubleReceive !== null && state.doubleReceive.targetSeat === ownerSeat) {
-        const dr = state.doubleReceive;
-        if (dr.completed === 0) {
-          if (bluff.claimedCombo.bombTier >= 1) {
-            state.doubleReceive = null;
-            events.push({
-              type: "DOUBLE_RECEIVE_UPDATED",
-              status: "broken_by_bomb",
-              sourceSeat: dr.sourceSeat,
-              targetSeat: dr.targetSeat,
-              completed: 1,
-              required: 2,
-            });
-          } else {
-            dr.completed = 1;
-            events.push({
-              type: "DOUBLE_RECEIVE_UPDATED",
-              status: "progressed",
-              sourceSeat: dr.sourceSeat,
-              targetSeat: dr.targetSeat,
-              completed: 1,
-              required: 2,
-            });
-          }
-        } else {
-          state.doubleReceive = null;
-          events.push({
-            type: "DOUBLE_RECEIVE_UPDATED",
-            status: "completed",
-            sourceSeat: dr.sourceSeat,
-            targetSeat: dr.targetSeat,
-            completed: 2,
-            required: 2,
-          });
-        }
-      }
+      const effectiveOwnerSeat = resolveStandingBluff(state, events);
 
       // Now that the cards are revealed truth, Caesar may respond if eligible; otherwise advanceTurn (which skips locked-out challenger!)
-      openCaesarOrAdvance(state, ownerSeat, nowMs, events);
+      openCaesarOrAdvance(state, effectiveOwnerSeat, nowMs, events);
       return { ok: true, state, events };
     }
 
@@ -2136,6 +2248,11 @@ export function dispatch(
             const pickIdx = Math.floor(roll * beater.hand.length);
             const [stolen] = beater.hand.splice(pickIdx, 1);
             if (stolen) {
+              if (beater.skillState.kind === "pallas" && beater.skillState.trappedCardIds.length > 0) {
+                beater.skillState.trappedCardIds = beater.skillState.trappedCardIds.filter(
+                  (id) => id !== stolen.id,
+                );
+              }
               judith.hand = sortCardsDesc([...judith.hand, stolen]);
               judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
               judith.skillState.triggersCount += 1;
@@ -2251,6 +2368,7 @@ export function dispatch(
         state.tableCards,
         command.removeCardIds,
         Math.min(3, responder.skillState.quota, state.tableCards.length - 1),
+        buildCaesarRuleContext(state.activeDecrees),
       );
       if (!preview.legal || !preview.remainingCombo) {
         return fail(
@@ -2266,6 +2384,12 @@ export function dispatch(
       state.discardPile.push(...removedCards);
       state.tableCards = preview.remainingCards.slice();
       state.tableCombo = preview.remainingCombo;
+      state.tableBluff = null;
+
+      // Recalculate Lancelot color lock from remaining table cards (e.g. cutting ♥3♠3 -> ♥3 updates mixed -> all_red!)
+      if (state.tableRuleState.lockedColorPattern !== null && state.tableCards.length > 0) {
+        state.tableRuleState.lockedColorPattern = classifyColorPattern(state.tableCards);
+      }
 
       if (state.activeTableTrap !== null) {
         const remainingTraps = state.activeTableTrap.trapCardIds.filter((id) => !removeSet.has(id));
@@ -2288,8 +2412,14 @@ export function dispatch(
       responder.skillState.quota -= removedCards.length;
       responder.turnResponseCount += 1;
 
-      if (state.doubleReceive !== null && state.doubleReceive.completed === 1) {
-        state.doubleReceive.disruptedByCaesar = true;
+      if (state.doubleReceive !== null) {
+        if (state.doubleReceive.completed === 0) {
+          state.doubleReceive.baseCombo = { ...preview.remainingCombo };
+        } else {
+          state.doubleReceive.firstPlayCards = preview.remainingCards.slice();
+          state.doubleReceive.firstPlayCombo = { ...preview.remainingCombo };
+          state.doubleReceive.disruptedByCaesar = true;
+        }
       }
 
       events.push({

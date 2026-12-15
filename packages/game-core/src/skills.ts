@@ -75,6 +75,31 @@ export function checkAlexandreSacredCut(cards: readonly Card[]): "sum_mult3" | "
 /**
  * Assigns 3 distinct random decrees from CHARLES_DECREES for Charles to choose from at opening.
  */
+/**
+ * Finds a strictly monotonic sequence number for generated cards so Rachel's unpicked draftPool IDs
+ * can NEVER collide with subsequent Argine or Judith generated card IDs.
+ */
+export function nextAvailableGenSeq(state: GameState): number {
+  let maxSeq = state.generatedCardsCount;
+  const check = (cards: readonly Card[]): void => {
+    for (const c of cards) {
+      if (!c.isGenerated) continue;
+      const parts = c.id.split("-");
+      const seq = Number(parts[2]);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  };
+  for (const s of state.seats) {
+    check(s.hand);
+    if (s.skillState.kind === "rachel") check(s.skillState.draftPool);
+  }
+  check(state.tableCards);
+  check(state.discardPile);
+  check(state.lastBeatenCards);
+  if (state.doubleReceive?.firstPlayCards) check(state.doubleReceive.firstPlayCards);
+  return maxSeq + 1;
+}
+
 export function assignCharlesOfferedDecrees(state: GameState, seatIndex: SeatIndex): void {
   const seat = state.seats[seatIndex];
   if (seat.skillState.kind !== "charles") return;
@@ -103,7 +128,7 @@ const laHireHooks: CharacterSkillHooks = {
     seat.skillState.awakened = false;
   },
 
-  onAnyPlay({ state, ownerSeat, actorSeat, cards, events }) {
+  onAnyPlay({ state, ownerSeat, actorSeat, cards, combo, events }) {
     const owner = state.seats[ownerSeat];
     if (owner.skillState.kind !== "lahire" || !cards || cards.length === 0) return;
 
@@ -128,6 +153,7 @@ const laHireHooks: CharacterSkillHooks = {
     if (
       actorSeat === ownerSeat &&
       owner.skillState.awakened &&
+      combo &&
       state.seats[actorSeat].hand.length > 0
     ) {
       let targetSeat = stepSeat(ownerSeat, state.turnDirection);
@@ -144,6 +170,9 @@ const laHireHooks: CharacterSkillHooks = {
           required: 2,
           completed: 0,
           disruptedByCaesar: false,
+          baseCombo: { ...combo },
+          firstPlayCards: null,
+          firstPlayCombo: null,
         };
         events.push({
           type: "DOUBLE_RECEIVE_UPDATED",
@@ -272,8 +301,9 @@ const argineHooks: CharacterSkillHooks = {
     state.rngState = nextRng;
     const picked = existingLetters[Math.floor(roll * existingLetters.length)] ?? existingLetters[0]!;
 
+    const seq = nextAvailableGenSeq(state);
     state.generatedCardsCount += 1;
-    const generatedCard = createGeneratedLetterCard(picked, state.roundNumber, state.generatedCardsCount);
+    const generatedCard = createGeneratedLetterCard(picked, state.roundNumber, seq);
     owner.hand = sortCardsDesc([...owner.hand, generatedCard]);
     owner.skillState.chargesLeft -= 1;
     owner.skillState.generatedCount += 1;
@@ -336,12 +366,23 @@ const lancelotHooks: CharacterSkillHooks = {
       }
     }
 
-    if (owner.skillState.awakened && owner.hand.length > 0 && combo.bombTier === 0) {
-      state.tableRuleState.lockedColorPattern = pattern;
+    const midDoubleReceive =
+      state.doubleReceive !== null &&
+      state.doubleReceive.targetSeat === ownerSeat &&
+      state.doubleReceive.completed === 1;
+    if (
+      owner.skillState.awakened &&
+      owner.hand.length > 0 &&
+      combo.bombTier === 0 &&
+      !midDoubleReceive
+    ) {
+      const effectiveCards = state.tableCards.length > 0 ? state.tableCards : cards;
+      const lockPattern = classifyColorPattern(effectiveCards);
+      state.tableRuleState.lockedColorPattern = lockPattern;
       events.push({
         type: "LANCELOT_COLOR_LOCKED",
         seat: ownerSeat,
-        pattern,
+        pattern: lockPattern,
       });
     }
   },

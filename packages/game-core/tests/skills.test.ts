@@ -169,11 +169,21 @@ describe("La Hire (♥J) double-receive skill rules", () => {
     expect(tr.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
     tr = dispatch(tr.state, { type: "pass", seat: 1 });
     expect(tr.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 2, completed: 0 });
-    // Seat 2 cannot play C-2 as 1st hand because no follow-up beats 2!
-    const badSeat2 = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-2"] });
-    expect(badSeat2.ok).toBe(false);
-    expect(badSeat2.error?.code).toBe("DOUBLE_RECEIVE_NO_FOLLOWUP");
-    // Seat 2 plays C-7 (1st) -> stays on Seat 2 -> plays C-9 (2nd) -> completes!
+    // Seat 2 CAN play C-2 as 1st hand and C-7 as 2nd hand (both beat H-5), and larger C-2 stays on table!
+    const highThenLow = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-2"] });
+    expect(highThenLow.ok).toBe(true);
+    expect(highThenLow.state.currentSeat).toBe(2);
+    expect(highThenLow.state.doubleReceive).toMatchObject({ targetSeat: 2, completed: 1 });
+    const lowFollow = dispatch(highThenLow.state, { type: "play_cards", seat: 2, cardIds: ["C-7"] });
+    expect(lowFollow.ok).toBe(true);
+    expect(lowFollow.state.doubleReceive).toBeNull();
+    expect(lowFollow.state.currentSeat).toBe(0);
+    // Next seat must beat the LARGER of the two plays (C-2, rank 15)!
+    expect(lowFollow.state.tableCards.map((c) => c.id)).toEqual(["C-2"]);
+    expect(lowFollow.state.tableCombo?.mainRank).toBe(15);
+    expect(verifyDeckConservation(lowFollow.state)).toEqual({ ok: true });
+
+    // Seat 2 also works when playing smaller then larger (C-7 then C-9 -> C-9 stays on table!)
     tr = dispatch(tr.state, { type: "play_cards", seat: 2, cardIds: ["C-7"] });
     expect(tr.ok).toBe(true);
     expect(tr.state.currentSeat).toBe(2);
@@ -182,16 +192,33 @@ describe("La Hire (♥J) double-receive skill rules", () => {
     expect(tr.ok).toBe(true);
     expect(tr.state.doubleReceive).toBeNull();
     expect(tr.state.currentSeat).toBe(0);
+    expect(tr.state.tableCards.map((c) => c.id)).toEqual(["C-9"]);
+    expect(verifyDeckConservation(tr.state)).toEqual({ ok: true });
+
+    // Anti-deadlock check: if a seat only holds ONE card beating H-5 (plus a 3 that cannot beat H-5),
+    // playing that single beating card is rejected with DOUBLE_RECEIVE_NO_FOLLOWUP!
+    const deadState = setupControlledPlayState({
+      landlordSeat: 0,
+      characters: ["lahire", "h_q_judith", "c_j_lancelot"],
+      hands: [
+        ["H-5", "H-A"],
+        ["D-K", "D-3"],
+        ["C-7", "C-9"],
+      ],
+    });
+    if (deadState.seats[0].skillState.kind === "lahire") {
+      deadState.seats[0].skillState.progress = 10;
+      deadState.seats[0].skillState.awakened = true;
+    }
+    const deadLead = dispatch(deadState, { type: "play_cards", seat: 0, cardIds: ["H-5"] });
+    const badFirst = dispatch(deadLead.state, { type: "play_cards", seat: 1, cardIds: ["D-K"] });
+    expect(badFirst.ok).toBe(false);
+    expect(badFirst.error?.code).toBe("DOUBLE_RECEIVE_NO_FOLLOWUP");
 
     // Awakened La Hire leads single H-5 -> seat 1 gets doubleReceive!
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-5"] });
     expect(r.ok).toBe(true);
     expect(r.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
-
-    // Anti-deadlock check: seat 1 tries to play D-K as 1st hand (leaves D-6, D-8 -> neither beats K!) -> REJECTED!
-    const badFirst = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-K"] });
-    expect(badFirst.ok).toBe(false);
-    expect(badFirst.error?.code).toBe("DOUBLE_RECEIVE_NO_FOLLOWUP");
 
     // Seat 1 plays D-6 (1st hand) -> accepted, still seat 1's turn for 2nd hand!
     r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-6"] });
@@ -199,12 +226,12 @@ describe("La Hire (♥J) double-receive skill rules", () => {
     expect(r.state.currentSeat).toBe(1);
     expect(r.state.doubleReceive).toMatchObject({ targetSeat: 1, completed: 1 });
 
-    // Seat 1 cannot pass on 2nd hand when follow-up exists
+    // Seat 1 cannot pass on 2nd hand when follow-up beating H-5 exists
     const illegalPass = dispatch(r.state, { type: "pass", seat: 1 });
     expect(illegalPass.ok).toBe(false);
     expect(illegalPass.error?.code).toBe("DOUBLE_RECEIVE_MUST_CONTINUE");
 
-    // Seat 1 plays D-8 (beats own D-6!) -> completes doubleReceive and advances turn to seat 2
+    // Seat 1 plays D-8 -> completes doubleReceive and advances turn to seat 2
     r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["D-8"] });
     expect(r.ok).toBe(true);
     expect(r.state.doubleReceive).toBeNull();
