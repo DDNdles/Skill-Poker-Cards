@@ -21,6 +21,7 @@ import type {
   BluffClaimInput,
   Card,
   CardId,
+  CharacterId,
   CharlesDecreeId,
   Combo,
   DoubleFactor,
@@ -29,6 +30,33 @@ import type {
   PlayerViewState,
   SeatIndex,
 } from "../types.js";
+
+interface AIPersonality {
+  readonly ambition: number;
+  readonly risk: number;
+  readonly skillDrive: number;
+}
+
+const AI_PERSONALITIES: Readonly<Record<CharacterId, AIPersonality>> = {
+  lahire: { ambition: 0.75, risk: 0.65, skillDrive: 0.45 },
+  caesar: { ambition: 0.2, risk: 0.1, skillDrive: 0.85 },
+  s_k_david: { ambition: -0.2, risk: -0.2, skillDrive: 0.1 },
+  h_k_charles: { ambition: 0.05, risk: -0.1, skillDrive: 0.75 },
+  c_k_alexandre: { ambition: 0.25, risk: 0.05, skillDrive: 0.7 },
+  s_q_pallas: { ambition: -0.1, risk: -0.25, skillDrive: 0.8 },
+  h_q_judith: { ambition: 0.25, risk: 0.2, skillDrive: 0.7 },
+  d_q_rachel: { ambition: 0.35, risk: 0.45, skillDrive: 0.8 },
+  c_q_argine: { ambition: 0.05, risk: -0.1, skillDrive: 0.65 },
+  s_j_ogier: { ambition: 0.2, risk: 0.3, skillDrive: 0.85 },
+  d_j_hector: { ambition: 0.25, risk: 0.2, skillDrive: 0.7 },
+  c_j_lancelot: { ambition: -0.1, risk: -0.15, skillDrive: 0.55 },
+  joker_red: { ambition: 0.4, risk: 0.35, skillDrive: 0.7 },
+  joker_black: { ambition: 0.35, risk: 0.75, skillDrive: 0.9 },
+};
+
+function getPersonality(view: PlayerViewState): AIPersonality {
+  return AI_PERSONALITIES[view.seats[view.viewerSeat].characterId];
+}
 
 export type TurnDecision =
   | { readonly type: "play_cards"; readonly cardIds: readonly CardId[]; readonly options?: PlayCardsOptions }
@@ -166,7 +194,7 @@ function evaluateHandStrength(hand: readonly Card[]): number {
 }
 
 export function decideBid(view: PlayerViewState): BidValue {
-  const score = evaluateHandStrength(view.myHand);
+  const score = evaluateHandStrength(view.myHand) + getPersonality(view).ambition * 0.8;
   const desired: BidValue =
     score >= 14.5
       ? 6
@@ -193,10 +221,11 @@ export function decideBid(view: PlayerViewState): BidValue {
 }
 
 export function decideDouble(view: PlayerViewState): DoubleFactor {
-  const score = evaluateHandStrength(view.myHand);
+  const personality = getPersonality(view);
+  const score = evaluateHandStrength(view.myHand) + personality.ambition * 0.8;
   const isLandlord = view.landlordSeat === view.viewerSeat;
-  const thresholdSuper = isLandlord ? 14.5 : 13.0;
-  const thresholdDouble = isLandlord ? 10.0 : 8.8;
+  const thresholdSuper = (isLandlord ? 14.5 : 13.0) - personality.risk * 0.7;
+  const thresholdDouble = (isLandlord ? 10.0 : 8.8) - personality.risk * 0.7;
   if (score >= thresholdSuper) return 4;
   if (score >= thresholdDouble) return 2;
   return 1;
@@ -544,6 +573,9 @@ function scoreMove(
   isLead: boolean,
   conservative: boolean,
 ): number {
+  const personality = conservative
+    ? { ambition: 0, risk: 0, skillDrive: 0 }
+    : getPersonality(view);
   const moveIds = new Set<string>(move.map((c) => c.id));
   const remaining = hand.filter((c) => !moveIds.has(c.id));
 
@@ -559,6 +591,7 @@ function scoreMove(
   let value = turnGain * 24 + move.length * 4.5 - effRank * 1.65;
 
   if (isLead) {
+    value += personality.risk * move.length * 0.8;
     if (combo.kind === "straight" || combo.kind === "double_straight" || combo.kind.startsWith("airplane")) {
       value += 14 + move.length * 1.4;
     } else if (combo.kind === "triple_one" || combo.kind === "triple_pair") {
@@ -582,9 +615,9 @@ function scoreMove(
       if (conservative && !opponentDanger && remaining.length > 3) {
         value -= 80;
       } else if (!opponentDanger && !targetIsBomb && remaining.length > 5) {
-        value -= 45;
+        value -= 45 - personality.risk * 12;
       } else {
-        value += opponentDanger ? 25 : -10;
+        value += opponentDanger ? 25 : -10 + personality.risk * 8;
       }
       if (combo.bombTier === 2 && !opponentDanger && remaining.length > 4) {
         value -= 25;
@@ -720,7 +753,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     mySeat.skillState.charges > 0 &&
     mySeat.skillState.mandatoryCardIds.length === 0 &&
     hand.length >= 4 &&
-    rng() < 0.45
+    rng() < 0.45 + getPersonality(view).skillDrive * 0.15
   ) {
     return { type: "rachel_draw" };
   }
@@ -801,7 +834,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       }
     } else if (isLead && hand.length >= 3) {
       // Proactive flip when reversed order strongly dominates current hand (margin >= 3.2 prevents oscillation)
-      if (altCtrl >= curCtrl + 3.2) {
+      if (altCtrl >= curCtrl + 3.2 - getPersonality(view).skillDrive * 0.8) {
         return { type: "ogier_revolution" };
       }
     }
@@ -864,7 +897,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     beatTarget.bombTier === 0 &&
     (beatTarget.kind === "pair" || beatTarget.kind === "triple" || beatTarget.kind === "straight") &&
     hand.length >= beatTarget.length &&
-    rng() < 0.55
+    rng() < 0.55 + getPersonality(view).skillDrive * 0.15
   ) {
     const normalCards = sortCardsAsc(hand).filter((c) => c.suit !== "JOKER");
     const spare = normalCards[0];
@@ -899,7 +932,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     mySeat.skillState.kind === "charles" &&
     mySeat.skillState.switchesLeft > 0 &&
     hand.length >= 6 &&
-    rng() < 0.25
+    rng() < 0.25 + getPersonality(view).skillDrive * 0.15
   ) {
     const currentDecree = mySeat.skillState.chosenDecree;
     const altDecrees = CHARLES_DECREES.map((d) => d.id).filter((id) => id !== currentDecree);
@@ -926,7 +959,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
         bestAlt = d;
       }
     }
-    if (bestAlt && bestAltScore >= currentScore + 10) {
+    if (bestAlt && bestAltScore >= currentScore + 10 - getPersonality(view).skillDrive * 2) {
       return { type: "switch_decree", decreeId: bestAlt };
     }
   }
@@ -1013,7 +1046,9 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
 
   if (!isLead && !isDoubleReceiveSecond) {
     const opponentDanger = getOpponentMinHandCount(view) <= 2;
-    const passThreshold = conservative ? -12 : opponentDanger ? -65 : -24;
+    const passThreshold = conservative
+      ? -12
+      : (opponentDanger ? -65 : -24) + getPersonality(view).risk * 8;
     if (bestScore < passThreshold) {
       return { type: "pass" };
     }
@@ -1170,7 +1205,8 @@ export function decideBluffChallenge(
 
   // Otherwise challenge ~40% on high claims / low opponent hand count
   const suspicious = claim.bombTier >= 1 || claim.mainRank >= 14 || view.seats[pending.sourceSeat].handCount <= 4;
-  return { challenge: suspicious ? rng() < 0.45 : rng() < 0.22, delayMs };
+  const challengeChance = (suspicious ? 0.45 : 0.22) + getPersonality(view).risk * 0.12;
+  return { challenge: rng() < Math.max(0.05, Math.min(0.8, challengeChance)), delayMs };
 }
 
 export function decideJudithThorn(
@@ -1199,7 +1235,11 @@ export function decideJudithThorn(
       }
     }
     // Otherwise randomly steal a card from opponent (avoid gifting opponent a 0-card win!)
-    if (beaterCount >= 2 && view.myHand.length >= 3) {
+    if (
+      beaterCount >= 2 &&
+      view.myHand.length >= 3 &&
+      rng() < 0.8 + getPersonality(view).skillDrive * 0.15
+    ) {
       return { choice: "take_min", delayMs };
     }
     if (view.myHand.length > 0) {
@@ -1252,6 +1292,8 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   }
   const maxTraps = mySeat.skillState.maxTraps;
   if (maxTraps <= 0 || view.myHand.length === 0) return [];
+  const trapCount =
+    getPersonality(view).skillDrive < 0.2 ? Math.min(1, maxTraps) : maxTraps;
 
   const rankCounts = new Map<number, number>();
   for (const c of view.myHand) {
@@ -1275,13 +1317,13 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   const picked: CardId[] = [];
   const usedRanks = new Set<number>();
   for (const item of scored) {
-    if (picked.length >= maxTraps) break;
+    if (picked.length >= trapCount) break;
     if (usedRanks.has(item.card.rankValue)) continue;
     picked.push(item.card.id);
     usedRanks.add(item.card.rankValue);
   }
   for (const item of scored) {
-    if (picked.length >= maxTraps) break;
+    if (picked.length >= trapCount) break;
     if (!picked.includes(item.card.id)) picked.push(item.card.id);
   }
   return picked;
