@@ -14,9 +14,9 @@ const SEAT_PAN: Readonly<Record<AudioSeat, number>> = {
 };
 
 const TRACK_WET: Readonly<Record<AudioTrack, number>> = {
-  sfx: 0.06,
-  ui: 0.03,
-  stinger: 0.12,
+  sfx: 0.13,
+  ui: 0.08,
+  stinger: 0.22,
   bgm: 0.22,
 };
 
@@ -229,7 +229,7 @@ function createSoftLimiterCurve(): Float32Array<ArrayBuffer> {
 }
 
 function createTheatreImpulse(context: AudioContext): AudioBuffer {
-  const duration = 0.21;
+  const duration = 0.34;
   const length = Math.max(1, Math.floor(context.sampleRate * duration));
   const impulse = context.createBuffer(2, length, context.sampleRate);
   let seed = 0x27d4eb2d;
@@ -242,7 +242,7 @@ function createTheatreImpulse(context: AudioContext): AudioBuffer {
       seed = random.seed;
       const highDamping = Math.exp(-time * (channel === 0 ? 10.8 : 11.6));
       const lowDamping = Math.exp(-time * 6.2);
-      lowPass = lowPass * 0.94 + random.value * 0.06;
+      lowPass = lowPass * 0.86 + random.value * 0.14;
       const earlyReflection =
         index === Math.round(context.sampleRate * 0.007) ||
         index === Math.round(context.sampleRate * 0.013) ||

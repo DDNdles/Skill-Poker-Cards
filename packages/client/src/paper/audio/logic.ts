@@ -69,8 +69,10 @@ export function chooseArbitratedCue<TOptions>(
 }
 
 export function selectionPitchRatio(selectedCount: number, descending = false): number {
-  if (descending) return 0.89;
-  return Math.min(1.28, 1 + (Math.max(1, selectedCount) - 1) * 0.032);
+  const scaleSemitones = [0, 2, 4, 7, 9, 12, 14, 16] as const;
+  const index = Math.max(0, Math.min(scaleSemitones.length - 1, Math.trunc(selectedCount) - 1));
+  const semitones = scaleSemitones[index] ?? 0;
+  return 2 ** ((descending ? -semitones : semitones) / 12);
 }
 
 export function roundRobinIndex(
