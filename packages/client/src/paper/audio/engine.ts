@@ -1,7 +1,6 @@
 import type { CharacterId, ComboKind } from "@skill-poker/game-core";
 import { CueArbiter, type CueRequest } from "./arbiter.js";
 import { AudioBusSystem } from "./bus.js";
-import { BgmScheduler } from "./bgmScheduler.js";
 import {
   clampVolume,
   CUE_PRIORITY,
@@ -14,7 +13,6 @@ import {
 import { SampleLoader } from "./sampleLoader.js";
 import { SynthBank } from "./synthBank.js";
 import type {
-  AudioAssetKey,
   AudioEngineDiagnostics,
   AudioSeat,
   AudioTrack,
@@ -25,13 +23,6 @@ import type {
 } from "./types.js";
 
 type HeroCue = CharacterId;
-
-interface ExternalBgmVoice {
-  readonly buffer: AudioBuffer;
-  readonly mood: BgmMood;
-  readonly source: AudioBufferSourceNode;
-  readonly envelope: GainNode;
-}
 
 const HERO_CUES: Readonly<Record<HeroCue, true>> = {
   caesar: true,
@@ -56,14 +47,12 @@ export class PaperSoundEngine {
   private buses: AudioBusSystem | null = null;
   private synthBank: SynthBank | null = null;
   private sampleLoader: SampleLoader | null = null;
-  private bgmScheduler: BgmScheduler | null = null;
   private readonly arbiter = new CueArbiter<PaperSoundOptions>((request) =>
     this.dispatch(request),
   );
   private readonly lastVariant = new Map<PhysicalTexture, number>();
   private readonly externalLastVariant = new Map<PaperSoundName, number>();
   private readonly reversedBuffers = new WeakMap<AudioBuffer, AudioBuffer>();
-  private externalBgmVoice: ExternalBgmVoice | null = null;
   private mood: BgmMood = "lobby";
   private initialPreferences = loadAudioPreferences();
   private activeVoices = 0;
@@ -108,9 +97,6 @@ export class PaperSoundEngine {
     if (enabled) {
       this.onContextRunning();
       this.play("bell");
-    } else {
-      this.bgmScheduler?.stop();
-      this.stopExternalBgmLoop(0.025);
     }
     return enabled;
   }
@@ -147,74 +133,25 @@ export class PaperSoundEngine {
   }
 
   toggleBgmMuted(): boolean {
-    const muted = this.buses
-      ? this.buses.toggleTrackMuted("bgm")
-      : !this.initialPreferences.tracks.bgm.muted;
-    if (this.buses) {
-      this.initialPreferences = this.buses.currentPreferences;
-    } else {
-      this.initialPreferences = {
-        ...this.initialPreferences,
-        tracks: {
-          ...this.initialPreferences.tracks,
-          bgm: { ...this.initialPreferences.tracks.bgm, muted },
-        },
-      };
-      saveAudioPreferences(this.initialPreferences);
-    }
-    if (muted) {
-      this.bgmScheduler?.stop();
-      this.stopExternalBgmLoop(0.025);
-    } else {
-      this.syncBgmSource();
-    }
-    return muted;
+    return true;
   }
 
-  setBgmMuted(muted: boolean): void {
-    if (this.buses) {
-      this.buses.setTrackMuted("bgm", muted);
-      this.initialPreferences = this.buses.currentPreferences;
-    } else {
-      this.initialPreferences = {
-        ...this.initialPreferences,
-        tracks: {
-          ...this.initialPreferences.tracks,
-          bgm: { ...this.initialPreferences.tracks.bgm, muted },
-        },
-      };
-      saveAudioPreferences(this.initialPreferences);
-    }
-    if (muted) {
-      this.bgmScheduler?.stop();
-      this.stopExternalBgmLoop(0.025);
-    } else {
-      this.syncBgmSource();
-    }
+  setBgmMuted(_muted: boolean): void {
+    // Background music removed by design; only tabletop SFX remain active.
   }
 
   setBgmMood(mood: BgmMood): void {
     this.mood = mood;
-    this.bgmScheduler?.setMood(mood);
-    this.buses?.setBgmMood(mood);
-    this.syncBgmSource();
   }
 
-  updateGameState(state: {
+  updateGameState(_state: {
     readonly phase: string;
     readonly multiplier: number;
     readonly handCounts: readonly number[];
     readonly revolutionActive: boolean;
     readonly responseWindowActive: boolean;
   }): void {
-    const tense =
-      state.handCounts.some((count) => count <= 3) ||
-      state.multiplier >= 8 ||
-      state.revolutionActive ||
-      state.responseWindowActive;
-    const mood: BgmMood =
-      state.phase === "character_select" ? "lobby" : tense ? "tension" : "table";
-    if (mood !== this.mood) this.setBgmMood(mood);
+    // Background music removed by design.
   }
 
   playDealSequence(count = 10, seat: AudioSeat = "player"): void {
@@ -288,25 +225,14 @@ export class PaperSoundEngine {
       this.initialPreferences = this.buses.currentPreferences;
       this.synthBank = new SynthBank(context);
       this.sampleLoader = new SampleLoader(context);
-      this.bgmScheduler = new BgmScheduler(context, {
-        playBass: (frequency, time, mood) => this.playPluck(frequency, time, mood),
-        playChord: (frequencies, time, mood) => this.playBgmChord(frequencies, time, mood),
-        playBrush: (time, mood, accent) => this.playBgmBrush(time, mood, accent),
-      });
-      this.bgmScheduler.setMood(this.mood);
-      this.buses.setBgmMood(this.mood);
       void this.synthBank.prepare().catch(() => {});
-      void this.sampleLoader
-        .loadRegisteredSamples()
-        .then(() => this.syncBgmSource())
-        .catch(() => {});
+      void this.sampleLoader.loadRegisteredSamples().catch(() => {});
       this.bindVisibility();
     } catch {
       this.context = null;
       this.buses = null;
       this.synthBank = null;
       this.sampleLoader = null;
-      this.bgmScheduler = null;
     }
   }
 
@@ -318,113 +244,23 @@ export class PaperSoundEngine {
 
   private onVisibilityChange(): void {
     const context = this.context;
-    const buses = this.buses;
-    if (!context || !buses) return;
+    if (!context) return;
     if (this.visibilityTimer !== null) window.clearTimeout(this.visibilityTimer);
     this.visibilityTimer = null;
 
     if (document.hidden) {
-      buses.rampBgmVisibility(false, 0.3);
       this.visibilityTimer = window.setTimeout(() => {
-        this.bgmScheduler?.stop();
-        this.stopExternalBgmLoop(0.025);
         if (context.state === "running") void context.suspend().catch(() => {});
         this.visibilityTimer = null;
-      }, 300);
+      }, 200);
       return;
     }
 
-    void context.resume().then(() => {
-      buses.rampBgmVisibility(true, 0.72);
-      this.syncBgmSource();
-    }).catch(() => {});
+    void context.resume().catch(() => {});
   }
 
   private onContextRunning(): void {
-    if (!this.context || !this.buses) return;
-    if (
-      this.context.state === "running" &&
-      !this.buses.currentPreferences.masterMuted &&
-      !this.buses.currentPreferences.tracks.bgm.muted &&
-      !document.hidden
-    ) {
-      this.syncBgmSource();
-    }
-  }
-
-  private syncBgmSource(): void {
-    const context = this.context;
-    const buses = this.buses;
-    const loader = this.sampleLoader;
-    const scheduler = this.bgmScheduler;
-    if (!context || !buses || !loader || !scheduler) return;
-
-    const preferences = buses.currentPreferences;
-    if (
-      context.state !== "running" ||
-      document.hidden ||
-      preferences.masterMuted ||
-      preferences.tracks.bgm.muted
-    ) {
-      scheduler.stop();
-      this.stopExternalBgmLoop(0.025);
-      return;
-    }
-
-    const moodBuffer = loader.get(bgmAssetKey(this.mood))[0];
-    const sharedBuffer = loader.get("bgm_loop")[0];
-    const selectedBuffer = moodBuffer ?? sharedBuffer;
-    if (selectedBuffer) {
-      scheduler.stop();
-      if (this.externalBgmVoice?.buffer === selectedBuffer) return;
-      this.startExternalBgmLoop(selectedBuffer, this.mood);
-      return;
-    }
-
-    this.stopExternalBgmLoop(0.35);
-    scheduler.setMood(this.mood);
-    scheduler.start();
-  }
-
-  private startExternalBgmLoop(buffer: AudioBuffer, mood: BgmMood): void {
-    const context = this.context;
-    const buses = this.buses;
-    if (!context || !buses) return;
-    this.stopExternalBgmLoop(0.42);
-
-    const source = context.createBufferSource();
-    const envelope = context.createGain();
-    source.buffer = buffer;
-    source.loop = true;
-    envelope.gain.setValueAtTime(0.0001, context.currentTime);
-    envelope.gain.linearRampToValueAtTime(0.62, context.currentTime + 0.42);
-    source.connect(envelope);
-    const route = buses.createVoiceRoute("bgm", "center", 0.22);
-    envelope.connect(route.panner);
-
-    const voice: ExternalBgmVoice = { buffer, mood, source, envelope };
-    this.externalBgmVoice = voice;
-    this.trackVoice(source, [envelope], route, Number.POSITIVE_INFINITY, () => {
-      if (this.externalBgmVoice === voice) this.externalBgmVoice = null;
-    });
-    source.start(context.currentTime);
-  }
-
-  private stopExternalBgmLoop(duration: number): void {
-    const context = this.context;
-    const voice = this.externalBgmVoice;
-    if (!context || !voice) return;
-    this.externalBgmVoice = null;
-    const now = context.currentTime;
-    const fadeDuration = Math.max(0.008, duration);
-    voice.envelope.gain.cancelScheduledValues(now);
-    voice.envelope.gain.setValueAtTime(voice.envelope.gain.value, now);
-    voice.envelope.gain.linearRampToValueAtTime(0.0001, now + fadeDuration);
-    try {
-      voice.source.stop(now + fadeDuration + 0.01);
-    } catch {
-      // A loop may already have ended while its fade was being scheduled.
-    }
+    // Tabletop SFX play on demand; no background music loop.
   }
 
   private dispatch(request: CueRequest<PaperSoundOptions>): void {
@@ -751,16 +587,6 @@ export class PaperSoundEngine {
     }
   }
 
-  private playBgmChord(frequencies: readonly number[], time: number, mood: BgmMood): void {
-    const level = mood === "lobby" ? 0.028 : mood === "tension" ? 0.034 : 0.031;
-    this.playModal(frequencies, time, 0.34, level, "bgm", "center", 0.23);
-  }
-
-  private playBgmBrush(time: number, mood: BgmMood, accent: number): void {
-    const level = mood === "lobby" ? accent * 0.78 : mood === "tension" ? accent * 0.92 : accent;
-    this.playTexture("brushSnare", "bgm", "center", level, time, false, 0.22);
-  }
-
   private playPluck(
     frequency: number,
     time: number,
@@ -768,7 +594,7 @@ export class PaperSoundEngine {
     seat: AudioSeat = "center",
     level?: number,
     duration?: number,
-    track: AudioTrack = "bgm",
+    track: AudioTrack = "sfx",
   ): void {
     const volume = level ?? (mood === "lobby" ? 0.1 : mood === "tension" ? 0.145 : 0.125);
     this.playKarplusStrong(frequency, time, duration ?? 0.44, volume, track, seat, 0.22);
@@ -1077,19 +903,8 @@ export class PaperSoundEngine {
     if (this.context && endTime <= this.context.currentTime) disconnect();
   }
 
-  private duckBgm(duration = 0.38): void {
-    const context = this.context;
-    const buses = this.buses;
-    if (!context || !buses) return;
-    const preference = buses.currentPreferences.tracks.bgm;
-    const base = preference.muted || document.hidden ? 0 : preference.volume;
-    const param = buses.trackInputs.bgm.gain;
-    const now = context.currentTime;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(param.value, now);
-    param.linearRampToValueAtTime(base * 0.4467, now + 0.03);
-    param.setValueAtTime(base * 0.4467, now + duration);
-    param.linearRampToValueAtTime(base, now + duration + 0.24);
+  private duckBgm(_duration = 0.38): void {
+    // No background music track to duck.
   }
 
   private random(): number {
@@ -1139,17 +954,6 @@ function textureCueFor(texture: PhysicalTexture): PaperSoundName {
       return "slide";
     case "paperTear":
       return "cutin";
-  }
-}
-
-function bgmAssetKey(mood: BgmMood): AudioAssetKey {
-  switch (mood) {
-    case "lobby":
-      return "bgm_lobby";
-    case "table":
-      return "bgm_table";
-    case "tension":
-      return "bgm_tension";
   }
 }
 

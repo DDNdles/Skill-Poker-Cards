@@ -199,6 +199,15 @@
         <span class="caption">声音开</span>
       </button>
       <button
+        class="vfx-speed-toggle"
+        id="vfx-speed-toggle"
+        type="button"
+        aria-label="切换技能动画速度"
+        title="切换技能画面速度（1× 较慢观赏 / 2× 快速）"
+      >
+        <span>技能 1×</span>
+      </button>
+      <button
         class="audio-mixer-toggle"
         id="audio-mixer-toggle"
         type="button"
@@ -236,14 +245,6 @@
             <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" />
             <output data-audio-value="audio-sfx-volume">76%</output>
           </label>
-          <label class="audio-slider-row" for="audio-bgm-volume">
-            <span>剧场配乐</span>
-            <input id="audio-bgm-volume" type="range" min="0" max="1" step="0.01" />
-            <output data-audio-value="audio-bgm-volume">30%</output>
-          </label>
-          <button class="audio-bgm-toggle" id="audio-bgm-toggle" type="button" aria-pressed="false">
-            仅关配乐
-          </button>
         </div>
       </section>
 
@@ -547,6 +548,20 @@
           </span>
         </button>
       </nav>
+
+      <section class="phase-panel hero-intro-panel" id="hero-intro-panel" aria-labelledby="hero-intro-title" hidden>
+        <div class="sheet hero-intro-sheet">
+          <div class="phase-topline"><span id="hero-intro-round">本局登场</span></div>
+          <h2 id="hero-intro-title">三人角色一览</h2>
+          <div class="hero-intro-grid" id="hero-intro-grid"></div>
+          <div class="hero-intro-actions">
+            <button class="prop ribbon" id="hero-intro-continue" type="button" data-action="dismiss-hero-intro" title="进入抢地主" aria-label="进入抢地主">
+              <svg class="paper"><use href="#ribbon"/></svg>
+              <span id="hero-intro-btn-label">开始抢地主 ➜</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       <section class="phase-panel auction-panel" id="auction-panel" aria-labelledby="auction-title">
         <div class="sheet">

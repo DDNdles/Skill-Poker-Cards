@@ -11,6 +11,7 @@ import { PaperSound } from "./sound.js";
 
 export type VfxSeatSide = "player" | "left" | "right";
 export type ShakeTier = "micro" | "light" | "medium" | "heavy";
+export type SkillVfxSpeed = 1 | 2;
 type ImpactMode = "bomb" | "rocket" | "invert" | "cut";
 type ChipTone = "red" | "ink" | "card" | "blue" | "mint";
 type CutInTone = "red" | "blue" | "ink" | "mint";
@@ -67,6 +68,17 @@ interface HeroCutInSpec {
   readonly side?: VfxSeatSide;
   readonly motifSvg?: string;
   readonly holdMs?: number;
+  readonly scaleWithSkillSpeed?: boolean;
+}
+
+const VFX_SPEED_STORAGE_KEY = "skill-poker-vfx-speed";
+
+function loadStoredSkillSpeed(): SkillVfxSpeed {
+  try {
+    return window.localStorage.getItem(VFX_SPEED_STORAGE_KEY) === "2" ? 2 : 1;
+  } catch {
+    return 1;
+  }
 }
 
 const PALETTE = {
@@ -431,7 +443,7 @@ interface PaperParticle {
   points?: number;
 }
 
-const MAX_PARTICLES = 260;
+const MAX_PARTICLES = 180;
 
 class PaperCanvasEngine {
   private readonly canvas: HTMLCanvasElement;
@@ -456,7 +468,7 @@ class PaperCanvasEngine {
   resize(width: number, height: number): void {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
     this.canvas.style.width = `${this.width}px`;
@@ -945,6 +957,7 @@ export class PaperVfxEngine {
   private activePassBySide: Partial<Record<VfxSeatSide, HTMLElement>> = {};
   private rafId = 0;
   private lastTick = 0;
+  private skillSpeed: SkillVfxSpeed = loadStoredSkillSpeed();
 
   constructor(options: {
     readonly tableEl: HTMLElement;
@@ -969,6 +982,32 @@ export class PaperVfxEngine {
     this.onShockCards = options.onShockCards;
     this.shake = new TableShakeController(options.tableEl, options.seatEls, this.reduced);
     this.canvas = new PaperCanvasEngine(options.canvasEl, this.reduced);
+    this.applySkillSpeedCss();
+  }
+
+  getSkillSpeed(): SkillVfxSpeed {
+    return this.skillSpeed;
+  }
+
+  setSkillSpeed(speed: SkillVfxSpeed): void {
+    this.skillSpeed = speed;
+    try {
+      window.localStorage.setItem(VFX_SPEED_STORAGE_KEY, String(speed));
+    } catch {
+      // Ignore storage quota / private browsing errors
+    }
+    this.applySkillSpeedCss();
+  }
+
+  scaleSkillMs(ms: number): number {
+    return this.skillSpeed === 1 ? Math.round(ms * 2) : ms;
+  }
+
+  private applySkillSpeedCss(): void {
+    const scale = this.skillSpeed === 1 ? "2" : "1";
+    this.tableLayer.style.setProperty("--vfx-skill-scale", scale);
+    this.fxLayer.style.setProperty("--vfx-skill-scale", scale);
+    this.cutInLayer.style.setProperty("--vfx-skill-scale", scale);
   }
 
   resize(width: number, height: number): void {
@@ -1125,10 +1164,14 @@ export class PaperVfxEngine {
     const def = getCharacterDefinition(spec.characterId);
     const bustUrl = `${resolveAssetUrl(def.svgPath)}#bust`;
     const isSnap = spec.tier === "snap";
-    const hold = spec.holdMs ?? (isSnap ? 340 : 560);
-    const total = hold + (isSnap ? 175 : 220);
+    const useScale = spec.scaleWithSkillSpeed !== false;
+    const rawHold = spec.holdMs ?? (isSnap ? 340 : 560);
+    const hold = useScale ? this.scaleSkillMs(rawHold) : rawHold;
+    const rawTail = isSnap ? 175 : 220;
+    const total = hold + (useScale ? this.scaleSkillMs(rawTail) : rawTail);
 
     const el = document.createElement("div");
+    el.style.setProperty("--cutin-scale", useScale && this.skillSpeed === 1 ? "2" : "1");
     const sideClass =
       isSnap && spec.side === "left"
         ? " side-left"
@@ -1370,7 +1413,7 @@ export class PaperVfxEngine {
           <polygon points="0,82 950,74 965,90 950,106 0,98" fill="${PALETTE.red}" opacity="0.9"/>
         </svg>`;
     feltClip.append(track);
-    this.mountNode(this.tableLayer, feltClip, 860);
+    this.mountNode(this.tableLayer, feltClip, this.scaleSkillMs(860));
 
     // 2. Over-card domino rank step ladder + STRAIGHT / DOUBLE STRAIGHT ransom stamp
     const ladder = document.createElement("div");
@@ -1719,6 +1762,7 @@ export class PaperVfxEngine {
       ],
       side,
       holdMs: 460,
+      scaleWithSkillSpeed: false,
     });
 
     this.canvas.emitCardstockBurst(ax, ay, 24, {
@@ -1755,6 +1799,7 @@ export class PaperVfxEngine {
       subtitle: `${def.cardCode} ${def.nameZh} 执掌三张底牌`,
       motifSvg: `<svg viewBox="0 0 102 78" color="${PALETTE.card}" aria-hidden="true"><use href="#crown"/></svg>`,
       holdMs: 560,
+      scaleWithSkillSpeed: false,
     });
 
     // 2. Paper-fan confetti burst at center for the 3 bottom cards
@@ -1982,7 +2027,7 @@ export class PaperVfxEngine {
         </svg>
         <div class="vfx-caesar-slash-line"></div>
       `;
-      this.mountNode(this.fxLayer, sc, 620);
+      this.mountNode(this.fxLayer, sc, this.scaleSkillMs(620));
 
       this.playHeroCutIn({
         characterId: "caesar",
@@ -2065,7 +2110,7 @@ export class PaperVfxEngine {
     seal.style.setProperty("--dx", `${(targetX - anchors.centerX).toFixed(1)}px`);
     seal.style.setProperty("--dy", `${(targetY - anchors.centerY).toFixed(1)}px`);
     seal.textContent = letterRank;
-    this.mountNode(this.fxLayer, seal, 680);
+    this.mountNode(this.fxLayer, seal, this.scaleSkillMs(680));
 
     this.canvas.emitPaperTrail(anchors.centerX, anchors.centerY, targetX, targetY, 12, [
       PALETTE.mint,
@@ -2098,7 +2143,7 @@ export class PaperVfxEngine {
           fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="4"/>
       </svg>
     `;
-    this.mountNode(this.fxLayer, trap, 800);
+    this.mountNode(this.fxLayer, trap, this.scaleSkillMs(800));
 
     this.playHeroCutIn({
       characterId: "s_q_pallas",
@@ -2136,7 +2181,7 @@ export class PaperVfxEngine {
       <span class="vfx-disarm-half left">伏兵</span>
       <span class="vfx-disarm-half right">拆封 ✂</span>
     `;
-    this.mountNode(this.fxLayer, disarm, 580);
+    this.mountNode(this.fxLayer, disarm, this.scaleSkillMs(580));
 
     this.playHeroCutIn({
       characterId: "s_q_pallas",
@@ -2167,7 +2212,7 @@ export class PaperVfxEngine {
       const pulse = document.createElement("div");
       pulse.className = "vfx-felt-invert-pulse";
       feltClip.append(pulse);
-      this.mountNode(this.tableLayer, feltClip, 680);
+      this.mountNode(this.tableLayer, feltClip, this.scaleSkillMs(680));
 
       // Rotating giant 3 ⇄ 2 inversion badge on table center
       const emblem = document.createElement("div");
@@ -2181,7 +2226,7 @@ export class PaperVfxEngine {
         <text x="100" y="114" text-anchor="middle" fill="${PALETTE.mint}" font-size="36" font-weight="1000" font-family="Arial,sans-serif">⇄</text>
         <text x="142" y="156" text-anchor="middle" fill="${PALETTE.card}" font-size="52" font-weight="1000" font-family="Arial Black,sans-serif">2</text>
       </svg>`;
-      this.mountNode(this.fxLayer, emblem, 880);
+      this.mountNode(this.fxLayer, emblem, this.scaleSkillMs(880));
 
       this.playHeroCutIn({
         characterId: "s_j_ogier",
@@ -2231,7 +2276,7 @@ export class PaperVfxEngine {
         { text: "同色", tone: "red", tilt: 4 },
         { text: "觉醒!!", tone: "card", tilt: -3 },
       ],
-      subtitle: "三色齐备 · 此后每次出牌皆锁定全红/全黑/混色！",
+      subtitle: "红黑兼备 · 此后每次出牌皆锁定全红/全黑/混色！",
       side,
     });
 
@@ -2263,7 +2308,7 @@ export class PaperVfxEngine {
         : "♠ ♣ ALL BLACK · 全黑接牌";
     tape.innerHTML = `<span>${unit}</span><span>${unit}</span><span>${unit}</span>`;
     feltClip.append(tape);
-    this.mountNode(this.tableLayer, feltClip, 860);
+    this.mountNode(this.tableLayer, feltClip, this.scaleSkillMs(860));
 
     this.playHeroCutIn({
       characterId: "c_j_lancelot",
@@ -2294,7 +2339,11 @@ export class PaperVfxEngine {
   }
 
   // ♣K Alexandre
-  playAlexandreTrickCleared(side: VfxSeatSide, reason: "sum_mult3" | "contains8"): void {
+  playAlexandreTrickCleared(
+    side: VfxSeatSide,
+    reason: "sum_mult3" | "contains8",
+    playedLabels: readonly string[] = [],
+  ): void {
     PaperSound.play("cutin");
     PaperSound.play("cut");
     const anchors = this.getAnchors();
@@ -2310,9 +2359,10 @@ export class PaperVfxEngine {
         <polygon points="50,422 1170,256 1184,282 64,452" fill="${PALETTE.card}"/>
         <polygon points="80,432 1150,268 1156,278 86,442" fill="${PALETTE.red}"/>
       </svg>`;
-      this.mountNode(this.fxLayer, slash, 700);
+      this.mountNode(this.fxLayer, slash, this.scaleSkillMs(700));
 
       const numTag = reason === "sum_mult3" ? "3×" : "8";
+      const cardsPrefix = playedLabels.length > 0 ? `打出 [${playedLabels.join(" ")}] · ` : "";
       this.playHeroCutIn({
         characterId: "c_k_alexandre",
         tier: "ultimate",
@@ -2325,8 +2375,8 @@ export class PaperVfxEngine {
         ],
         subtitle:
           reason === "sum_mult3"
-            ? "面值和为 3 的倍数 · 清桌连出（下手禁单张）"
-            : "含 8 牌型触发 · 清桌连出（下手禁单张）",
+            ? `${cardsPrefix}面值和为 3 的倍数 · 清桌连出`
+            : `${cardsPrefix}含 8 牌型触发 · 清桌连出`,
         side,
       });
 
@@ -2353,7 +2403,7 @@ export class PaperVfxEngine {
           `<span class="vfx-collage-scrap" style="--d:${idx * 55}ms">${escapeHtml(txt)}</span>`,
       )
       .join("");
-    this.mountNode(this.fxLayer, collage, 780);
+    this.mountNode(this.fxLayer, collage, this.scaleSkillMs(780));
 
     this.playHeroCutIn({
       characterId: "d_q_rachel",
@@ -2390,7 +2440,7 @@ export class PaperVfxEngine {
       seal.style.setProperty("--dx", `${(targetX - anchors.centerX).toFixed(1)}px`);
       seal.style.setProperty("--dy", `${(targetY - anchors.centerY).toFixed(1)}px`);
       seal.textContent = "贴";
-      this.mountNode(this.fxLayer, seal, 660 + i * 50);
+      this.mountNode(this.fxLayer, seal, this.scaleSkillMs(660 + i * 50));
     }
 
     this.canvas.emitPaperTrail(anchors.centerX, anchors.centerY, targetX, targetY, 14, [
@@ -2418,7 +2468,7 @@ export class PaperVfxEngine {
     inferno.style.setProperty("--ax", `${anchors.centerX}px`);
     inferno.style.setProperty("--ay", `${anchors.centerY}px`);
     inferno.innerHTML = `<svg viewBox="0 0 420 230" aria-hidden="true">
-      <g filter="url(#die)">
+      <g>
         <!-- Geometric jagged paper flames -->
         <polygon points="34,210 66,118 98,162 128,84 166,154 206,72 246,150 286,88 320,162 356,112 386,210"
           fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="4"/>
@@ -2432,7 +2482,7 @@ export class PaperVfxEngine {
         <text x="210" y="114" text-anchor="middle" fill="${PALETTE.card}" font-size="24" font-weight="1000" font-family="Consolas,monospace">→ ${escapeHtml(boostedLabel)}</text>
       </g>
     </svg>`;
-    this.mountNode(this.fxLayer, inferno, 900);
+    this.mountNode(this.fxLayer, inferno, this.scaleSkillMs(900));
 
     this.playHeroCutIn({
       characterId: "d_j_hector",
@@ -2471,7 +2521,7 @@ export class PaperVfxEngine {
       <polygon points="${isCcw ? "178,164 144,186 152,142" : "42,164 76,186 68,142"}" fill="${PALETTE.mint}" stroke="${PALETTE.ink}" stroke-width="3.5"/>
       <text x="110" y="126" text-anchor="middle" fill="${PALETTE.card}" font-size="60" font-weight="1000">${isCcw ? "↺" : "↻"}</text>
     </svg>`;
-    this.mountNode(this.fxLayer, ring, 880);
+    this.mountNode(this.fxLayer, ring, this.scaleSkillMs(880));
 
     this.playHeroCutIn({
       characterId: "joker_red",
@@ -2501,7 +2551,7 @@ export class PaperVfxEngine {
     veil.style.setProperty("--ax", `${anchors.centerX}px`);
     veil.style.setProperty("--ay", `${anchors.centerY}px`);
     veil.innerHTML = `<span class="vfx-bluff-q">?</span><span>暗牌宣言 · ${escapeHtml(claimedLabel)}</span>`;
-    this.mountNode(this.fxLayer, veil, 960, 780);
+    this.mountNode(this.fxLayer, veil, this.scaleSkillMs(960), this.scaleSkillMs(780));
 
     this.playHeroCutIn({
       characterId: "joker_black",
@@ -2603,13 +2653,14 @@ export class PaperVfxEngine {
         fill="none" stroke="${PALETTE.red}" stroke-width="10" stroke-linecap="round"/>
       <path class="vfx-vine-path" d="M ${x1} ${y1} Q ${ctrlX} ${ctrlY} ${x2} ${y2}"
         fill="none" stroke="${PALETTE.mint}" stroke-width="5" stroke-dasharray="10 22"/>
-      <g transform="translate(${x2 - 36} ${y2 - 36})" filter="url(#die)">
+      <g transform="translate(${x2 - 36} ${y2 - 36})">
         <use href="#rose" width="72" height="72"/>
       </g>
     </svg>`;
-    this.mountNode(this.fxLayer, vine, 900);
+    this.mountNode(this.fxLayer, vine, this.scaleSkillMs(900));
 
     const def = getCharacterDefinition(characterId);
+    const isRedJoker = characterId === "joker_red";
     this.playHeroCutIn({
       characterId,
       tier: "snap",
@@ -2617,7 +2668,18 @@ export class PaperVfxEngine {
       kicker: `${def.nameEn} · THORNY ROSE`,
       titleTokens: [
         { text: "带刺蔷薇", tone: "card", tilt: -4 },
-        { text: choice === "take_min" ? `拿 ${cardLabel}` : `塞 ${cardLabel}`, tone: "ink", tilt: 5 },
+        {
+          text:
+            choice === "take_min"
+              ? isRedJoker
+                ? `随机抽 ${cardLabel}`
+                : `拿 ${cardLabel}`
+              : isRedJoker
+                ? `弃塞 ${cardLabel}`
+                : `塞 ${cardLabel}`,
+          tone: "ink",
+          tilt: 5,
+        },
       ],
       side: judithSide,
       holdMs: 380,
@@ -2655,7 +2717,7 @@ export class PaperVfxEngine {
       </svg>
       <span class="vfx-charles-seal-label">${escapeHtml(decreeLabel)}</span>
     `;
-    this.mountNode(this.fxLayer, seal, 1000);
+    this.mountNode(this.fxLayer, seal, this.scaleSkillMs(1000));
 
     this.playHeroCutIn({
       characterId: "h_k_charles",

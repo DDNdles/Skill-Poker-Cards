@@ -156,6 +156,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("judith_thorn"),
     seat: SeatIndexSchema,
     choice: JudithThornChoiceSchema,
+    cardId: CardIdSchema.optional(),
     timedOut: z.boolean().optional(),
   }),
   z.object({
@@ -218,6 +219,7 @@ export const ClientMessageSchemas = {
   }),
   judith_thorn: z.object({
     choice: JudithThornChoiceSchema,
+    cardId: CardIdSchema.optional(),
   }),
   reaction_pass: z.object({}).optional().default({}),
   set_reaction_mode: z.object({
@@ -250,7 +252,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("surrender") }),
   z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
   z.object({ type: z.literal("challenge_bluff"), challenge: z.boolean() }),
-  z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema }),
+  z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema, cardId: CardIdSchema.optional() }),
   z.object({ type: z.literal("reaction_pass") }),
   z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
   z.object({ type: z.literal("rematch") }),

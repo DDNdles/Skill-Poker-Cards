@@ -49,6 +49,7 @@ export interface BluffChallengeDecision {
 
 export interface JudithThornDecision {
   readonly choice: "take_min" | "give_prev" | "skip";
+  readonly cardId?: CardId;
   readonly delayMs: number;
 }
 
@@ -774,6 +775,27 @@ export function decideJudithThorn(
   }
   if (conservative || isSameTeam(view, view.viewerSeat, pending.sourceSeat)) {
     return { choice: "skip", delayMs: 400 };
+  }
+
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind === "joker_red") {
+    const beaterCount = view.seats[pending.sourceSeat].handCount;
+    // Prefer discarding a low single from own hand to slow down opponent AND shed a card!
+    if (view.myHand.length > 0) {
+      const lowest = sortCardsAsc(view.myHand)[0];
+      if (lowest && (beaterCount <= 6 || lowest.rankValue <= 10 || beaterCount <= 1)) {
+        return { choice: "give_prev", cardId: lowest.id, delayMs };
+      }
+    }
+    // Otherwise randomly steal a card from opponent (avoid gifting opponent a 0-card win!)
+    if (beaterCount >= 2 && view.myHand.length >= 3) {
+      return { choice: "take_min", delayMs };
+    }
+    if (view.myHand.length > 0) {
+      const lowest = sortCardsAsc(view.myHand)[0];
+      if (lowest) return { choice: "give_prev", cardId: lowest.id, delayMs };
+    }
+    return { choice: "skip", delayMs };
   }
 
   // If opponent is close to winning (<= 5 cards), shoving a card back into their hand is huge!

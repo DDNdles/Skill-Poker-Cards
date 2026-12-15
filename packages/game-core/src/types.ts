@@ -668,6 +668,7 @@ export type GameCommand =
       readonly type: "judith_thorn";
       readonly seat: SeatIndex;
       readonly choice: "take_min" | "give_prev" | "skip";
+      readonly cardId?: CardId;
       readonly timedOut?: boolean;
     }
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }

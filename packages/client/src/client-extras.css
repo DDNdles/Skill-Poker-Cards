@@ -898,6 +898,45 @@
   font-size: clamp(12px, 1.65vh, 16px);
 }
 
+.bid-actions-wide [data-bid="0"] {
+  color: var(--ink);
+  rotate: -3deg;
+}
+
+.bid-actions-wide [data-bid="1"] {
+  color: var(--mint);
+  rotate: -4deg;
+}
+
+.bid-actions-wide [data-bid="2"] {
+  color: var(--blue);
+  rotate: 3deg;
+}
+
+.bid-actions-wide [data-bid="3"] {
+  color: var(--red);
+  rotate: -2deg;
+}
+
+.bid-actions-wide [data-bid="4"] {
+  color: #d48c28;
+  rotate: 3deg;
+}
+
+.bid-actions-wide [data-bid="5"] {
+  color: #7b4fa0;
+  rotate: -3deg;
+}
+
+.bid-actions-wide [data-bid="6"] {
+  color: #b92424;
+  rotate: 4deg;
+}
+
+.bid-actions-wide [data-bid="6"] span {
+  color: #b92424;
+}
+
 .double-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1297,8 +1336,173 @@
   color: var(--card);
 }
 
+.card {
+  contain: layout style;
+}
+
 .card.generated-card .face {
   box-shadow: inset 0 0 0 2.5px var(--mint);
+}
+
+/* Pre-bid 3-Hero Cast Introduction */
+#app[data-intro="1"] .auction-panel {
+  display: none !important;
+}
+
+#app[data-intro="1"] .hero-intro-panel {
+  display: block;
+}
+
+.hero-intro-panel {
+  width: min(92vw, 940px);
+  z-index: 560;
+}
+
+.hero-intro-sheet {
+  padding: clamp(14px, 2.2vh, 22px) clamp(16px, 2.4vw, 26px);
+}
+
+.hero-intro-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.4vw, 16px);
+  margin: clamp(10px, 1.6vh, 16px) 0 clamp(12px, 1.8vh, 18px);
+  text-align: left;
+}
+
+.hero-intro-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px 11px;
+  background: var(--paper);
+  border: 2px solid var(--blue);
+  clip-path: polygon(1.5% 0, 100% 1.2%, 98.5% 100%, 0 98.8%);
+  box-shadow: 3px 4px 0 rgba(27, 28, 30, 0.22);
+}
+
+.hero-intro-card.is-self {
+  border-color: var(--red);
+  background: var(--card);
+}
+
+.hero-intro-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hero-intro-bust {
+  width: clamp(50px, 7.2vh, 68px);
+  height: clamp(44px, 6.4vh, 60px);
+  object-fit: contain;
+  flex: 0 0 auto;
+  filter: drop-shadow(1.5px 0 0 #fdfdfb) drop-shadow(-1.5px 0 0 #fdfdfb) drop-shadow(0 1.5px 0 #fdfdfb) drop-shadow(0 -1.5px 0 #fdfdfb) drop-shadow(2px 3px 0 rgba(27, 28, 30, 0.35));
+}
+
+.hero-intro-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hero-intro-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 800 11px/1.1 var(--mono);
+  color: var(--blue);
+}
+
+.hero-intro-card.is-self .hero-intro-seat {
+  color: var(--red);
+}
+
+.hero-intro-name {
+  font: 950 clamp(14px, 2vh, 17px)/1.15 var(--sans);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hero-intro-skill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1.5px dashed rgba(41, 78, 143, 0.35);
+}
+
+.hero-intro-skill-name {
+  font: 900 clamp(12px, 1.55vh, 13.5px)/1.2 var(--sans);
+  color: var(--blue);
+}
+
+.hero-intro-card.is-self .hero-intro-skill-name {
+  color: var(--red);
+}
+
+.hero-intro-skill-type {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  background: var(--mint);
+  color: var(--ink);
+  font: 800 10.5px/1.1 var(--sans);
+  clip-path: polygon(4% 0, 100% 6%, 96% 100%, 0 94%);
+}
+
+.hero-intro-desc {
+  margin: 0;
+  font: 600 clamp(11px, 1.45vh, 12.5px)/1.42 var(--sans);
+  color: var(--ink);
+}
+
+.hero-intro-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.hero-intro-actions .ribbon {
+  width: clamp(190px, 24vw, 240px);
+  color: var(--red);
+}
+
+.vfx-speed-toggle {
+  position: absolute;
+  top: 3.2%;
+  right: calc(3.5% + min(5.5vw, 8.5vh) + 52px);
+  z-index: 61;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--blue);
+  background: var(--card);
+  border: 2px solid var(--blue);
+  font: 900 12px/1 var(--sans);
+  letter-spacing: 0.03em;
+  clip-path: polygon(3% 0, 100% 4%, 97% 100%, 0 95%);
+  box-shadow: 2px 3px 0 rgba(27, 28, 30, 0.25);
+  transition: translate .16s ease, rotate .16s ease, background .16s ease, color .16s ease;
+}
+
+#app[data-screen="select"] > .vfx-speed-toggle {
+  display: inline-flex;
+}
+
+.vfx-speed-toggle:hover {
+  translate: 0 -2px;
+  rotate: -2deg;
+  background: var(--mint);
+}
+
+.vfx-speed-toggle[data-speed="2"] {
+  background: var(--blue);
+  color: var(--card);
 }
 
 .audio-mixer-toggle {
@@ -1315,7 +1519,7 @@
   background: var(--card);
   border: 2px solid var(--blue);
   clip-path: polygon(5% 0, 100% 4%, 95% 100%, 0 94%);
-  filter: url(#layer);
+  box-shadow: 2px 3px 0 rgba(27, 28, 30, 0.25);
   transition: translate .16s ease, rotate .16s ease, background .16s ease;
 }
 
@@ -1443,6 +1647,14 @@
 }
 
 @media (max-width: 700px) and (orientation: portrait) {
+  .vfx-speed-toggle {
+    top: 2.5%;
+    right: calc(6% + 10vw + 46px);
+    height: 31px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
   .audio-mixer-toggle {
     top: 2.5%;
     right: calc(6% + 10vw + 8px);
@@ -1453,5 +1665,10 @@
   .audio-mixer-card {
     gap: 8px;
     padding: 10px 11px;
+  }
+
+  .hero-intro-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
 }

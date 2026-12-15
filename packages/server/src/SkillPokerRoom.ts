@@ -272,6 +272,7 @@ export class SkillPokerRoom extends Room {
         type: "judith_thorn",
         seat,
         choice: payload.choice,
+        cardId: payload.cardId,
         timedOut: false,
       });
     });
@@ -474,8 +475,7 @@ export class SkillPokerRoom extends Room {
       phase: this.gameState.phase,
     });
     void this.lock();
-    this.broadcastState(res.events);
-    this.scheduleNextAction();
+    this.scheduleNextAction(res.events);
   }
 
   private resetRoundBudgets(): void {
@@ -532,8 +532,7 @@ export class SkillPokerRoom extends Room {
       }
     }
 
-    this.broadcastState(res.events);
-    this.scheduleNextAction();
+    this.scheduleNextAction(res.events);
   }
 
   private isSeatAutomated(seat: SeatIndex): boolean {
@@ -549,12 +548,15 @@ export class SkillPokerRoom extends Room {
     this.pendingWindowMeta = null;
   }
 
-  private scheduleNextAction(): void {
+  private scheduleNextAction(pendingEvents: readonly GameEvent[] = []): void {
     if (this.isDisposed) return;
     this.clearActiveTimer();
 
     const phase = this.gameState.phase;
-    if (phase === "character_select" || phase === "round_end") return;
+    if (phase === "character_select" || phase === "round_end") {
+      if (pendingEvents.length > 0) this.broadcastState(pendingEvents);
+      return;
+    }
 
     if (phase === "landlord_reveal") {
       const landlordSeat = this.gameState.landlordSeat ?? 0;
@@ -566,7 +568,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "landlord_reveal") return;
         this.applyGameCommand(null, { type: "confirm_landlord" });
@@ -586,7 +588,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "doubling" || this.gameState.currentSeat !== seat) return;
         const factor = automated && !isAutoPlay ? decideDouble(projectStateForSeat(this.gameState, seat)) : 1;
@@ -606,7 +608,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "decree_setup" || this.gameState.currentSeat !== seat) return;
         const view = projectStateForSeat(this.gameState, seat);
@@ -628,7 +630,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "trap_setup" || this.gameState.currentSeat !== seat) return;
         const cardIds =
@@ -652,7 +654,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "bidding" || this.gameState.currentSeat !== seat) return;
         const bid = automated && !isAutoPlay ? decideBid(projectStateForSeat(this.gameState, seat)) : 0;
@@ -673,7 +675,7 @@ export class SkillPokerRoom extends Room {
         durationMs,
         bufferMs: 0,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
         const view = projectStateForSeat(this.gameState, seat);
@@ -712,11 +714,13 @@ export class SkillPokerRoom extends Room {
       const matchRemaining = Math.max(0, this.roomConfig.matchResponseBudgetMs - meta.matchBudgetUsedMs);
 
       if (!automated && matchRemaining <= 0) {
+        if (pendingEvents.length > 0) this.broadcastState(pendingEvents);
         this.gameState = setSeatMatchResponseMuted(this.gameState, seat, true);
         this.applyGameCommand(null, { type: "reaction_pass", seat, timedOut: true });
         return;
       }
       if (!automated && turnRemaining <= 0) {
+        if (pendingEvents.length > 0) this.broadcastState(pendingEvents);
         this.applyGameCommand(null, { type: "reaction_pass", seat, timedOut: true });
         return;
       }
@@ -733,7 +737,7 @@ export class SkillPokerRoom extends Room {
             durationMs: delayMs,
             bufferMs: 0,
           };
-          this.broadcastState([]);
+          this.broadcastState(pendingEvents);
           this.activeTimer = setTimeout(() => {
             if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
             this.applyGameCommand(null, {
@@ -756,13 +760,14 @@ export class SkillPokerRoom extends Room {
             durationMs: delayMs,
             bufferMs: 0,
           };
-          this.broadcastState([]);
+          this.broadcastState(pendingEvents);
           this.activeTimer = setTimeout(() => {
             if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
             this.applyGameCommand(null, {
               type: "judith_thorn",
               seat,
               choice: decision.choice,
+              cardId: decision.cardId,
               timedOut: false,
             });
           }, delayMs);
@@ -778,7 +783,7 @@ export class SkillPokerRoom extends Room {
           durationMs: delayMs,
           bufferMs: 0,
         };
-        this.broadcastState([]);
+        this.broadcastState(pendingEvents);
         this.activeTimer = setTimeout(() => {
           if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
           if (decision.action === "cut") {
@@ -813,7 +818,7 @@ export class SkillPokerRoom extends Room {
         durationMs: effectiveMs,
         bufferMs,
       };
-      this.broadcastState([]);
+      this.broadcastState(pendingEvents);
 
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;

@@ -125,7 +125,24 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#4 Lancelot (♣J): passive unlimited awakening after playing all_black, all_red, and mixed, then enforces matching color pattern", () => {
+  it("#4 Lancelot (♣J): passive unlimited awakening after playing both red and black cards, then enforces matching color pattern", () => {
+    // Subcase A: single mixed pair (♥3 + ♠3) awakens immediately!
+    const instantState = setupPlay({
+      landlordSeat: 0,
+      characters: ["c_j_lancelot", "lahire", "s_k_david"],
+      hands: [
+        ["H-3", "S-3", "C-2"],
+        ["H-9", "D-9", "S-8", "H-8"],
+        ["C-K", "D-K", "S-A"],
+      ],
+    });
+    const instRes = dispatch(instantState, { type: "play_cards", seat: 0, cardIds: ["H-3", "S-3"] });
+    expect(instRes.ok).toBe(true);
+    expect(instRes.events.some((e) => e.type === "LANCELOT_AWAKENED" && e.seat === 0)).toBe(true);
+    expect(instRes.state.seats[0].skillState).toMatchObject({ seenBlack: true, seenRed: true, awakened: true });
+    expect(instRes.state.tableRuleState.lockedColorPattern).toBe("mixed");
+
+    // Subcase B: separate black single then red single awakens on the 2nd hand!
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["c_j_lancelot", "lahire", "s_k_david"],
@@ -143,30 +160,29 @@ describe("10 new Paris-pattern character skills", () => {
       kind: "lancelot",
       seenBlack: false,
       seenRed: false,
-      seenMixed: false,
       awakened: false,
     });
 
     // 1. Play black single S-3 -> seenBlack = true, NOT awakened yet
     let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
     expect(r.ok).toBe(true);
-    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, awakened: false });
+    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, seenRed: false, awakened: false });
     expect(r.state.tableRuleState.lockedColorPattern).toBeNull();
     r = dispatch(r.state, { type: "pass", seat: 1 });
     r = dispatch(r.state, { type: "pass", seat: 2 });
 
-    // 2. Play red single H-4 -> seenRed = true, NOT awakened yet
+    // 2. Play red single H-4 -> seenRed = true -> AWAKENS immediately & locks "all_red"!
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["H-4"] });
     expect(r.ok).toBe(true);
-    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, seenRed: true, awakened: false });
+    expect(r.events.some((e) => e.type === "LANCELOT_AWAKENED" && e.seat === 0)).toBe(true);
+    expect(r.state.seats[0].skillState).toMatchObject({ seenBlack: true, seenRed: true, awakened: true });
+    expect(r.state.tableRuleState.lockedColorPattern).toBe("all_red");
     r = dispatch(r.state, { type: "pass", seat: 1 });
     r = dispatch(r.state, { type: "pass", seat: 2 });
 
-    // 3. Play mixed pair S-5 + H-5 -> seenMixed = true -> AWAKENS & locks pattern = "mixed"!
+    // 3. Play mixed pair S-5 + H-5 -> locks pattern = "mixed"!
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-5", "H-5"] });
     expect(r.ok).toBe(true);
-    expect(r.events.some((e) => e.type === "LANCELOT_AWAKENED" && e.seat === 0)).toBe(true);
-    expect(r.state.seats[0].skillState).toMatchObject({ awakened: true });
     expect(r.state.tableRuleState.lockedColorPattern).toBe("mixed");
 
     // Seat 1 tries all-red pair H-9+D-9 against mixed lock -> REJECTED!
@@ -178,15 +194,13 @@ describe("10 new Paris-pattern character skills", () => {
     r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-8", "H-8"] });
     expect(r.ok).toBe(true);
 
-    // Clear trick back to Seat 0 and test all_red pair lock!
+    // Clear trick back to Seat 0 and test all_black single lock!
     r = dispatch(r.state, { type: "pass", seat: 2 });
     r = dispatch(r.state, { type: "pass", seat: 0 });
-    // Now Seat 1 leads S-9+C-9; wait Seat 1 won trick -> let's test all_red directly via fresh trick
     r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-4"] });
     r = dispatch(r.state, { type: "pass", seat: 2 });
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["C-2"] });
     expect(r.ok).toBe(true);
-    // Awakened Lancelot played black single C-2 -> locks "all_black"!
     expect(r.state.tableRuleState.lockedColorPattern).toBe("all_black");
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
@@ -373,13 +387,13 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#12 Red Joker (大王): Thorn Rose passive (3 charges) triggers when crushed by >=4 rank jump or bomb", () => {
+  it("#12 Red Joker (大王): Thorn Rose passive (3 charges) supports random steal from opponent hand and discarding chosen own hand card to opponent", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["joker_red", "lahire", "s_k_david"],
       hands: [
         ["S-5", "H-6", "D-9"],
-        ["S-A", "H-3"],
+        ["S-A", "H-3", "C-7"],
         ["C-2", "C-4"],
       ],
     });
@@ -393,17 +407,26 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.state.phase).toBe("pending_resolve");
     expect(r.state.pendingResolve?.kind).toBe("judith_thorn");
 
-    // Choose take_min -> copies S-A and spends 1 charge (3 -> 2)!
+    // Option 1: take_min randomly steals 1 card from Seat 1's hand (H-3 or C-7) into Seat 0's hand!
     const takeRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "take_min" });
     expect(takeRes.ok).toBe(true);
     expect(takeRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 2, triggersCount: 1 });
-    expect(takeRes.state.seats[0].hand.some((c) => c.isGenerated && c.rank === "A")).toBe(true);
+    expect(takeRes.state.seats[0].hand.length).toBe(3);
+    expect(takeRes.state.seats[1].hand.length).toBe(1);
+    expect(verifyDeckConservation(takeRes.state)).toEqual({ ok: true });
 
-    // Choose skip -> does NOT spend a charge (stays 3)!
+    // Option 2: give_prev discards a chosen card (D-9) from Red Joker's own hand into Seat 1's hand!
+    const giveRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "give_prev", cardId: "D-9" });
+    expect(giveRes.ok).toBe(true);
+    expect(giveRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 2, triggersCount: 1 });
+    expect(giveRes.state.seats[0].hand.map((c) => c.id)).toEqual(["H-6"]);
+    expect(giveRes.state.seats[1].hand.map((c) => c.id)).toContain("D-9");
+    expect(verifyDeckConservation(giveRes.state)).toEqual({ ok: true });
+
+    // Option 3: skip does NOT spend a charge (stays 3)!
     const skipRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "skip" });
     expect(skipRes.ok).toBe(true);
     expect(skipRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 3, triggersCount: 0 });
-    expect(verifyDeckConservation(takeRes.state)).toEqual({ ok: true });
   });
 
   it("#16 Black Joker (小王): supports face-down bluff with anti-cheat masking, lie penalty pickup, and truth lockout", () => {
@@ -477,6 +500,42 @@ describe("10 new Paris-pattern character skills", () => {
     expect(tr.state.tableRuleState.lockedOutSeats).toContain(1);
     expect(tr.state.currentSeat).toBe(2);
     expect(verifyDeckConservation(tr.state)).toEqual({ ok: true });
+
+    // Case C: Black Joker CAN use bluff while under awakened La Hire's doubleReceive!
+    const drState = setupPlay({
+      landlordSeat: 0,
+      characters: ["lahire", "joker_black", "s_k_david"],
+      hands: [
+        ["S-7", "H-3"],
+        ["D-4", "D-K", "C-A"],
+        ["H-A", "H-2"],
+      ],
+    });
+    if (drState.seats[0].skillState.kind === "lahire") {
+      drState.seats[0].skillState.awakened = true;
+      drState.seats[0].skillState.progress = 10;
+    }
+    let dr = dispatch(drState, { type: "play_cards", seat: 0, cardIds: ["S-7"] });
+    expect(dr.ok).toBe(true);
+    expect(dr.state.doubleReceive).toMatchObject({ sourceSeat: 0, targetSeat: 1, completed: 0 });
+
+    // Seat 1 (Black Joker) bluffs D-4 claiming single 9 during doubleReceive!
+    dr = dispatch(dr.state, {
+      type: "play_cards",
+      seat: 1,
+      cardIds: ["D-4"],
+      options: { bluffClaim: { kind: "single", mainRank: 9, length: 1, chainLength: 1 } },
+    });
+    expect(dr.ok).toBe(true);
+    expect(dr.state.pendingResolve?.kind).toBe("bluff_challenge");
+
+    // Both opponents pass challenge -> doubleReceive progresses to 1/2 and stays on Black Joker for 2nd hand!
+    dr = dispatch(dr.state, { type: "challenge_bluff", seat: 2, challenge: false });
+    dr = dispatch(dr.state, { type: "challenge_bluff", seat: 0, challenge: false });
+    expect(dr.ok).toBe(true);
+    expect(dr.state.doubleReceive).toMatchObject({ targetSeat: 1, completed: 1 });
+    expect(dr.state.currentSeat).toBe(1);
+    expect(verifyDeckConservation(dr.state)).toEqual({ ok: true });
   });
 
   it("#24 Judith (♥Q): opens thorn response when crushed by >=4 rank jump or bomb, supporting take_min copy and give_prev shove", () => {

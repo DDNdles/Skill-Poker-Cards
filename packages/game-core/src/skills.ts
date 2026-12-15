@@ -321,11 +321,13 @@ const lancelotHooks: CharacterSkillHooks = {
 
     const pattern = classifyColorPattern(cards);
     if (!owner.skillState.awakened) {
-      if (pattern === "all_red") owner.skillState.seenRed = true;
-      else if (pattern === "all_black") owner.skillState.seenBlack = true;
-      else owner.skillState.seenMixed = true;
+      for (const c of cards) {
+        if (c.isRed) owner.skillState.seenRed = true;
+        else owner.skillState.seenBlack = true;
+      }
+      if (pattern === "mixed") owner.skillState.seenMixed = true;
 
-      if (owner.skillState.seenRed && owner.skillState.seenBlack && owner.skillState.seenMixed) {
+      if (owner.skillState.seenRed && owner.skillState.seenBlack) {
         owner.skillState.awakened = true;
         events.push({
           type: "LANCELOT_AWAKENED",

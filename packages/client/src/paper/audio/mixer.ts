@@ -1,6 +1,6 @@
 import type { PaperSoundEngine } from "./engine.js";
 
-const SLIDER_IDS = ["audio-master-volume", "audio-sfx-volume", "audio-bgm-volume"] as const;
+const SLIDER_IDS = ["audio-master-volume", "audio-sfx-volume"] as const;
 
 export function bindAudioMixer(engine: PaperSoundEngine): void {
   const trigger = document.querySelector<HTMLButtonElement>("#audio-mixer-toggle");
@@ -19,12 +19,6 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
     const preferences = engine.getDiagnostics().preferences;
     syncSlider("audio-master-volume", preferences.masterVolume);
     syncSlider("audio-sfx-volume", preferences.tracks.sfx.volume);
-    syncSlider("audio-bgm-volume", preferences.tracks.bgm.volume);
-    const bgmToggle = panel.querySelector<HTMLButtonElement>("#audio-bgm-toggle");
-    if (bgmToggle) {
-      bgmToggle.setAttribute("aria-pressed", String(preferences.tracks.bgm.muted));
-      bgmToggle.textContent = preferences.tracks.bgm.muted ? "配乐已关" : "仅关配乐";
-    }
   };
 
   trigger.addEventListener("click", () => {
@@ -41,13 +35,6 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
   panel.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    const bgmToggle = target.closest<HTMLButtonElement>("#audio-bgm-toggle");
-    if (bgmToggle) {
-      engine.unlock();
-      engine.toggleBgmMuted();
-      engine.play("ui_tab");
-      syncControls();
-    }
     if (target.closest<HTMLButtonElement>("[data-audio-close]")) close();
   });
 
@@ -59,10 +46,8 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
       const value = Number(slider.value);
       if (id === "audio-master-volume") {
         engine.setVolume("master", value);
-      } else if (id === "audio-sfx-volume") {
-        engine.setEffectsVolume(value);
       } else {
-        engine.setVolume("bgm", value);
+        engine.setEffectsVolume(value);
       }
       syncControls();
     });

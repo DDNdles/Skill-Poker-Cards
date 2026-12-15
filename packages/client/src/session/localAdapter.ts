@@ -172,6 +172,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           type: "judith_thorn",
           seat: 0,
           choice: action.choice,
+          cardId: action.cardId,
           timedOut: false,
         });
         break;
@@ -421,6 +422,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             type: "judith_thorn",
             seat: responder,
             choice: decision.choice,
+            cardId: decision.cardId,
             timedOut: false,
           });
           if (res.ok) {

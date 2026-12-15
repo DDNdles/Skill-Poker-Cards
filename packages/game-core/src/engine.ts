@@ -1291,9 +1291,6 @@ export function dispatch(
         if (remainingHand.length === 0) {
           return fail(currentState, "BLUFF_CANNOT_WIN_LAST", "最后一手不可扣置暗牌，请明牌出完");
         }
-        if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
-          return fail(currentState, "BLUFF_NO_DOUBLE_RECEIVE", "处于双接压制状态时不可扣置暗牌");
-        }
 
         const claimedCombo = buildComboFromBluffClaim(opts.bluffClaim, playedCards.length);
         if (!claimedCombo) {
@@ -1928,6 +1925,42 @@ export function dispatch(
             rocketCount: state.rocketCount,
           });
         }
+        if (state.doubleReceive !== null && state.doubleReceive.targetSeat === bluff.ownerSeat) {
+          const dr = state.doubleReceive;
+          if (dr.completed === 0) {
+            if (bluff.claimedCombo.bombTier >= 1) {
+              state.doubleReceive = null;
+              events.push({
+                type: "DOUBLE_RECEIVE_UPDATED",
+                status: "broken_by_bomb",
+                sourceSeat: dr.sourceSeat,
+                targetSeat: dr.targetSeat,
+                completed: 1,
+                required: 2,
+              });
+            } else {
+              dr.completed = 1;
+              events.push({
+                type: "DOUBLE_RECEIVE_UPDATED",
+                status: "progressed",
+                sourceSeat: dr.sourceSeat,
+                targetSeat: dr.targetSeat,
+                completed: 1,
+                required: 2,
+              });
+            }
+          } else {
+            state.doubleReceive = null;
+            events.push({
+              type: "DOUBLE_RECEIVE_UPDATED",
+              status: "completed",
+              sourceSeat: dr.sourceSeat,
+              targetSeat: dr.targetSeat,
+              completed: 2,
+              required: 2,
+            });
+          }
+        }
         advanceTurn(state, events);
         return { ok: true, state, events };
       }
@@ -1962,6 +1995,18 @@ export function dispatch(
         state.activeTableTrap = null;
         state.tableBluff = null;
         state.lastBeatenCards = [];
+        if (state.doubleReceive !== null) {
+          const dr = state.doubleReceive;
+          state.doubleReceive = null;
+          events.push({
+            type: "DOUBLE_RECEIVE_UPDATED",
+            status: "cleared_by_pass",
+            sourceSeat: dr.sourceSeat,
+            targetSeat: dr.targetSeat,
+            completed: dr.completed,
+            required: 2,
+          });
+        }
         state.tableRuleState = createEmptyTableRuleState(state.tableRuleState.revolutionActive);
         state.pendingResolve = null;
         state.lastPlaySeat = command.seat;
@@ -2021,6 +2066,43 @@ export function dispatch(
         });
       }
 
+      if (state.doubleReceive !== null && state.doubleReceive.targetSeat === ownerSeat) {
+        const dr = state.doubleReceive;
+        if (dr.completed === 0) {
+          if (bluff.claimedCombo.bombTier >= 1) {
+            state.doubleReceive = null;
+            events.push({
+              type: "DOUBLE_RECEIVE_UPDATED",
+              status: "broken_by_bomb",
+              sourceSeat: dr.sourceSeat,
+              targetSeat: dr.targetSeat,
+              completed: 1,
+              required: 2,
+            });
+          } else {
+            dr.completed = 1;
+            events.push({
+              type: "DOUBLE_RECEIVE_UPDATED",
+              status: "progressed",
+              sourceSeat: dr.sourceSeat,
+              targetSeat: dr.targetSeat,
+              completed: 1,
+              required: 2,
+            });
+          }
+        } else {
+          state.doubleReceive = null;
+          events.push({
+            type: "DOUBLE_RECEIVE_UPDATED",
+            status: "completed",
+            sourceSeat: dr.sourceSeat,
+            targetSeat: dr.targetSeat,
+            completed: 2,
+            required: 2,
+          });
+        }
+      }
+
       // Now that the cards are revealed truth, Caesar may respond if eligible; otherwise advanceTurn (which skips locked-out challenger!)
       openCaesarOrAdvance(state, ownerSeat, nowMs, events);
       return { ok: true, state, events };
@@ -2046,15 +2128,53 @@ export function dispatch(
       let affectedCard: Card | null = null;
       let effectiveChoice = command.choice;
 
-      if (command.choice === "take_min") {
+      if (judith.skillState.kind === "joker_red") {
+        if (command.choice === "take_min") {
+          if (beater.hand.length > 0) {
+            const [nextRng, roll] = nextRandom(state.rngState);
+            state.rngState = nextRng;
+            const pickIdx = Math.floor(roll * beater.hand.length);
+            const [stolen] = beater.hand.splice(pickIdx, 1);
+            if (stolen) {
+              judith.hand = sortCardsDesc([...judith.hand, stolen]);
+              judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
+              judith.skillState.triggersCount += 1;
+              affectedCard = stolen;
+            } else {
+              effectiveChoice = "skip";
+            }
+          } else {
+            effectiveChoice = "skip";
+          }
+        } else if (command.choice === "give_prev") {
+          if (judith.hand.length > 0) {
+            const targetIdx = command.cardId
+              ? judith.hand.findIndex((c) => c.id === command.cardId)
+              : -1;
+            let giveIdx = targetIdx;
+            if (giveIdx < 0) {
+              const lowest = sortCardsAsc(judith.hand)[0];
+              giveIdx = lowest ? judith.hand.findIndex((c) => c.id === lowest.id) : 0;
+            }
+            const [given] = judith.hand.splice(Math.max(0, giveIdx), 1);
+            if (given) {
+              beater.hand = sortCardsDesc([...beater.hand, given]);
+              judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
+              judith.skillState.triggersCount += 1;
+              affectedCard = given;
+            } else {
+              effectiveChoice = "skip";
+            }
+          } else {
+            effectiveChoice = "skip";
+          }
+        }
+      } else if (command.choice === "take_min") {
         const seq = nextAvailableGenSeq(state);
         const copied = createGeneratedCardFromSource(pending.beaterMinCard, state.roundNumber, seq);
         judith.hand = sortCardsDesc([...judith.hand, copied]);
         state.generatedCardsCount += 1;
         if (judith.skillState.kind === "judith") {
-          judith.skillState.triggersCount += 1;
-        } else if (judith.skillState.kind === "joker_red") {
-          judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
           judith.skillState.triggersCount += 1;
         }
         affectedCard = copied;
@@ -2067,9 +2187,6 @@ export function dispatch(
             if (moved) {
               beater.hand = sortCardsDesc([...beater.hand, moved]);
               if (judith.skillState.kind === "judith") {
-                judith.skillState.triggersCount += 1;
-              } else if (judith.skillState.kind === "joker_red") {
-                judith.skillState.chargesLeft = Math.max(0, judith.skillState.chargesLeft - 1);
                 judith.skillState.triggersCount += 1;
               }
               affectedCard = moved;
@@ -2095,6 +2212,16 @@ export function dispatch(
         responderSeat: command.seat,
         reason: command.timedOut ? "timeout" : effectiveChoice === "skip" ? "pass" : "thorn",
       });
+
+      // Zero-deadlock protection if Red Joker's hand-transfer emptied either hand
+      if (judith.hand.length === 0) {
+        settleRound(state, command.seat, events);
+        return { ok: true, state, events };
+      }
+      if (beater.hand.length === 0) {
+        settleRound(state, pending.sourceSeat, events);
+        return { ok: true, state, events };
+      }
 
       openCaesarOrAdvance(state, pending.sourceSeat, nowMs, events);
       return { ok: true, state, events };

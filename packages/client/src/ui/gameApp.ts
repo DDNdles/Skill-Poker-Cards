@@ -16,9 +16,11 @@ import {
   hasAnyBeatingMove,
   isPlayableCharacterId,
   previewCaesarCut,
+  sortCardsAsc,
   type BidValue,
   type BluffClaimInput,
   type Card,
+  type CardId,
   type CharacterId,
   type CharlesDecreeId,
   type ComboKind,
@@ -202,6 +204,12 @@ export class SkillPokerApp {
   private readonly roomCodeInput = queryRequired<HTMLInputElement>("#room-code-input");
   private readonly lobbyPanel = queryRequired<HTMLElement>("#lobby-panel");
   private readonly startBtn = queryRequired<HTMLButtonElement>("#start-match");
+  private readonly vfxSpeedToggle = queryRequired<HTMLButtonElement>("#vfx-speed-toggle");
+  private readonly heroIntroPanel = queryRequired<HTMLElement>("#hero-intro-panel");
+  private readonly heroIntroGrid = queryRequired<HTMLElement>("#hero-intro-grid");
+  private readonly heroIntroRoundEl = queryRequired<HTMLElement>("#hero-intro-round");
+  private readonly heroIntroBtnLabel = queryRequired<HTMLElement>("#hero-intro-btn-label");
+  private readonly cornersEl = document.querySelector<HTMLElement>(".corners");
 
   private readonly cards: AnimatedCard[] = [];
   private readonly cardById = new Map<string, AnimatedCard>();
@@ -222,7 +230,16 @@ export class SkillPokerApp {
   private hectorBurnIds = new Set<string>();
   private ogierRevolutionArmed = false;
   private bluffDraft: BluffDraftState | null = null;
+  private judithGiveCardId: CardId | null = null;
   private pendingGeneratedIds = new Set<string>();
+  private alexandreHoldCards: readonly Card[] = [];
+  private alexandreHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  private heroIntroActive = false;
+  private heroIntroTimer: ReturnType<typeof setInterval> | null = null;
+  private heroIntroPendingShow = false;
+  private parallaxRafId = 0;
+  private pendingParallaxX = 0;
+  private pendingParallaxY = 0;
   private hintCursor = 0;
   private hintStateKey = "";
   private surrenderConfirmUntil = 0;
@@ -291,6 +308,7 @@ export class SkillPokerApp {
     this.measure();
     this.initCards();
     this.bindEvents();
+    this.syncVfxSpeedButton();
     bindAudioMixer(PaperSound);
     this.updateSelectScreenUI();
     this.layout();
@@ -391,7 +409,9 @@ export class SkillPokerApp {
       if (animated.zone === "played") {
         this.onTableCardClick(animated);
       } else if (animated.zone === "hand" && this.screen === "table" && !e.detail) {
-        if (this.isMyTrapSetup()) {
+        if (this.isMyRedJokerThornWindow()) {
+          this.selectRedJokerGiveCard(animated.id);
+        } else if (this.isMyTrapSetup()) {
           this.toggleTrapDraft(animated.id);
         } else if (this.hectorBurnMode) {
           this.toggleHectorBurnCard(animated.id);
@@ -444,7 +464,9 @@ export class SkillPokerApp {
     document.addEventListener("keydown", (e) => {
       PaperSound.unlock();
       if (e.key === "Escape") {
-        if (this.inspectedSeat) {
+        if (this.heroIntroActive) {
+          this.dismissHeroIntro();
+        } else if (this.inspectedSeat) {
           this.closeHeroInspector();
         } else if (this.isMyCaesarWindow()) {
           void this.dispatchAction({ type: "reaction_pass" });
@@ -541,9 +563,21 @@ export class SkillPokerApp {
       this.showToast(`已复制房号 ${code}`);
     });
 
+    this.vfxSpeedToggle.addEventListener("click", () => {
+      const nextSpeed = this.vfx.getSkillSpeed() === 1 ? 2 : 1;
+      this.vfx.setSkillSpeed(nextSpeed);
+      this.syncVfxSpeedButton();
+      PaperSound.play("ui_tab");
+      this.showToast(
+        nextSpeed === 1 ? "技能画面已切换为 1×（从容观赏）" : "技能画面已切换为 2×（快速节奏）",
+        1800,
+      );
+    });
+
     // Named actions
     const actionHandlers: Record<string, () => void> = {
       audio: () => this.toggleAudio(),
+      "dismiss-hero-intro": () => this.dismissHeroIntro(),
       "start-match": () => void this.startLocalMatch(),
       "create-room": () => void this.connectOnline("create"),
       "join-room": () => void this.connectOnline("join"),
@@ -574,7 +608,14 @@ export class SkillPokerApp {
       "challenge-yes": () => void this.dispatchAction({ type: "challenge_bluff", challenge: true }),
       "challenge-no": () => void this.dispatchAction({ type: "challenge_bluff", challenge: false }),
       "judith-take": () => void this.dispatchAction({ type: "judith_thorn", choice: "take_min" }),
-      "judith-give": () => void this.dispatchAction({ type: "judith_thorn", choice: "give_prev" }),
+      "judith-give": () => {
+        const cardId = this.getSelectedRedJokerGiveCardId();
+        void this.dispatchAction({
+          type: "judith_thorn",
+          choice: "give_prev",
+          ...(cardId ? { cardId } : {}),
+        });
+      },
       "judith-skip": () => void this.dispatchAction({ type: "judith_thorn", choice: "skip" }),
       rematch: () => void this.dispatchAction({ type: "rematch" }),
       "change-character": () => void this.returnToSelect(),
@@ -804,6 +845,8 @@ export class SkillPokerApp {
   }
 
   private async teardownSession(): Promise<void> {
+    this.clearAlexandreHold();
+    this.dismissHeroIntro();
     this.unsubscribeSession?.();
     this.unsubscribeSession = null;
     if (this.session) {
@@ -820,15 +863,20 @@ export class SkillPokerApp {
 
   private handleGameEvents(events: readonly GameEvent[]): void {
     const hasBombEvent = events.some((ev) => ev.type === "BOMB_TRIGGERED");
+    let lastPlayedInBatch: { seat: SeatIndex; cards: readonly Card[] } | null = null;
 
     for (const event of events) {
       switch (event.type) {
         case "DEALT":
+          this.clearAlexandreHold();
           this.vfx.interrupt();
           this.purgeEphemeralCards();
           this.resetLocalSkillDrafts();
           this.lastKnownAwakened = false;
           this.dealingAnimationActive = true;
+          if (event.redealCount === 0) {
+            this.heroIntroPendingShow = true;
+          }
           PaperSound.playDealSequence(10, "center");
           if (event.redealCount > 0) {
             this.showToast(`无人叫地主 · 第 ${event.redealCount} 次重新发牌`);
@@ -870,6 +918,8 @@ export class SkillPokerApp {
           break;
         }
         case "CARDS_PLAYED": {
+          this.clearAlexandreHold();
+          lastPlayedInBatch = { seat: event.seat, cards: event.cards };
           this.pendingPlayFly = {
             seat: event.seat,
             cardIds: new Set(event.cards.map((c) => c.id)),
@@ -1078,9 +1128,9 @@ export class SkillPokerApp {
         case "LANCELOT_AWAKENED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playLancelotAwakened(this.getRelativeSeatKey(event.seat));
-          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 三色觉醒！", 1900, true);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 红黑觉醒！", 1900, true);
           this.showToast(
-            `♣J ${label}三色齐备觉醒！此后每次出牌皆锁定全红/全黑/混色接牌！`,
+            `♣J ${label}红黑兼备觉醒！此后每次出牌皆锁定全红/全黑/混色接牌！`,
             3800,
           );
           break;
@@ -1107,9 +1157,30 @@ export class SkillPokerApp {
         case "ALEXANDRE_TRICK_CLEARED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           const reasonText = event.reason === "sum_mult3" ? "面值和为 3 的倍数" : "含 8 牌型";
-          this.vfx.playAlexandreTrickCleared(this.getRelativeSeatKey(event.seat), event.reason);
-          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 圣数斩墩！", 1800, true);
-          this.showToast(`♣K ${label}触发圣数斩墩（${reasonText}）· 清桌连出！（下手禁单张）`, 3400);
+          const playedCards =
+            lastPlayedInBatch && lastPlayedInBatch.seat === event.seat
+              ? lastPlayedInBatch.cards
+              : [];
+          const playedLabels = playedCards.map((c) => c.label);
+          if (playedCards.length > 0) {
+            this.startAlexandreHold(playedCards);
+          }
+          this.vfx.playAlexandreTrickCleared(
+            this.getRelativeSeatKey(event.seat),
+            event.reason,
+            playedLabels,
+          );
+          const cardsText = playedLabels.length > 0 ? `[${playedLabels.join(" ")}] ` : "";
+          this.showSeatBubbleByAbsoluteSeat(
+            event.seat,
+            playedLabels.length > 0 ? `⚔ ${playedLabels.join(" ")}` : "⚔ 圣数斩墩！",
+            2200,
+            true,
+          );
+          this.showToast(
+            `♣K ${label}打出 ${cardsText}触发圣数斩墩（${reasonText}）· 清桌连出！（下手禁单张）`,
+            3800,
+          );
           break;
         }
         case "CHARLES_KING_SKIPPED": {
@@ -1203,8 +1274,9 @@ export class SkillPokerApp {
           const tLabel = this.getRelativeLabelForSeat(event.targetSeat);
           const charId = this.getSeatCharacterId(event.seat);
           const def = getCharacterDefinition(charId);
+          const isRedJoker = charId === "joker_red";
           if (event.choice === "take_min" && event.card) {
-            if (this.roomInfo && event.seat === this.roomInfo.mySeat) {
+            if (!isRedJoker && this.roomInfo && event.seat === this.roomInfo.mySeat) {
               this.pendingGeneratedIds.add(event.card.id);
             }
             this.vfx.playJudithThorn(
@@ -1214,9 +1286,16 @@ export class SkillPokerApp {
               event.card.label,
               charId,
             );
-            this.showSeatBubbleByAbsoluteSeat(event.seat, `拿刺 ${event.card.label}`, 1600, true);
+            this.showSeatBubbleByAbsoluteSeat(
+              event.seat,
+              isRedJoker ? `抽牌 ${event.card.label}` : `拿刺 ${event.card.label}`,
+              1600,
+              true,
+            );
             this.showToast(
-              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 拿走对手最小 ${event.card.label} 入手！`,
+              isRedJoker
+                ? `${def.cardCode} ${jLabel}发动带刺蔷薇 · 随机抽走${tLabel}手牌 ${event.card.label}！`
+                : `${def.cardCode} ${jLabel}发动带刺蔷薇 · 拿走对手最小 ${event.card.label} 入手！`,
               3200,
             );
           } else if (event.choice === "give_prev" && event.card) {
@@ -1227,9 +1306,16 @@ export class SkillPokerApp {
               event.card.label,
               charId,
             );
-            this.showSeatBubbleByAbsoluteSeat(event.seat, `塞刺 ${event.card.label}`, 1600, true);
+            this.showSeatBubbleByAbsoluteSeat(
+              event.seat,
+              isRedJoker ? `弃塞 ${event.card.label}` : `塞刺 ${event.card.label}`,
+              1600,
+              true,
+            );
             this.showToast(
-              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 反塞 ${event.card.label} 进${tLabel}手牌！`,
+              isRedJoker
+                ? `${def.cardCode} ${jLabel}发动带刺蔷薇 · 弃手牌 ${event.card.label} 塞进${tLabel}手牌！`
+                : `${def.cardCode} ${jLabel}发动带刺蔷薇 · 反塞 ${event.card.label} 进${tLabel}手牌！`,
               3200,
             );
           }
@@ -1243,6 +1329,8 @@ export class SkillPokerApp {
           break;
         }
         case "ROUND_SETTLED": {
+          this.clearAlexandreHold();
+          this.dismissHeroIntro();
           const viewerSeat = this.snapshot?.viewerSeat ?? 0;
           const myRole = this.snapshot?.landlordSeat === viewerSeat ? "landlord" : "farmers";
           const won = event.settlement.winnerSide === myRole;
@@ -1328,6 +1416,18 @@ export class SkillPokerApp {
       if (!tableIdSet.has(id)) this.cutTargetIds.delete(id);
     }
     if (!this.isMyCaesarWindow()) this.cutTargetIds.clear();
+    if (!this.isMyJudithWindow()) {
+      this.judithGiveCardId = null;
+    } else if (this.judithGiveCardId && !myHandIdSet.has(this.judithGiveCardId)) {
+      this.judithGiveCardId = null;
+    }
+
+    if (this.heroIntroPendingShow && (snapshot.phase === "dealing" || snapshot.phase === "bidding")) {
+      this.heroIntroPendingShow = false;
+      this.showHeroIntro(snapshot);
+    } else if (this.heroIntroActive && snapshot.phase !== "dealing" && snapshot.phase !== "bidding") {
+      this.dismissHeroIntro();
+    }
 
     // Auto-select Rachel's mandatory picked cards in hand for effortless play!
     if (
@@ -1353,9 +1453,11 @@ export class SkillPokerApp {
     const handHost = queryRequired<HTMLElement>("#hand");
     const rel = getRelativeSeats(snapshot.viewerSeat);
     const openHands = this.roomInfo?.openHands;
+    const effectiveTableCards =
+      snapshot.tableCards.length > 0 ? snapshot.tableCards : this.alexandreHoldCards;
     const cardsToRegister: Card[] = [
       ...snapshot.myHand,
-      ...snapshot.tableCards,
+      ...effectiveTableCards,
       ...snapshot.discardCards,
       ...snapshot.revealedBottomCards,
     ];
@@ -1369,7 +1471,7 @@ export class SkillPokerApp {
     }
 
     const handIds = snapshot.myHand.map((c) => c.id);
-    const playedIds = snapshot.tableCards.map((c) => c.id);
+    const playedIds = effectiveTableCards.map((c) => c.id);
     const allocated = new Set<string>([...handIds, ...playedIds]);
 
     let leftCards: AnimatedCard[];
@@ -1622,7 +1724,8 @@ export class SkillPokerApp {
       const raised =
         this.selectedIds.has(card.id) ||
         this.trapDraftIds.has(card.id) ||
-        this.hectorBurnIds.has(card.id);
+        this.hectorBurnIds.has(card.id) ||
+        (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id);
       const lift = raised ? size * (mobile ? 0.2 : 0.275) : focus ? size * 0.115 : 0;
       const x = (handStart + handEnd) / 2 + position * step;
       const y = height * (mobile ? (rows ? 0.66 + row * 0.12 : 0.72) : 0.83);
@@ -2063,15 +2166,15 @@ export class SkillPokerApp {
         this.cutButton.title = `逆转革命（全局）· 剩余 ${sk.charges} 次（点击切换全局大小倒转）`;
         break;
       case "lancelot": {
-        const doneCount = Number(sk.seenBlack) + Number(sk.seenRed) + Number(sk.seenMixed);
-        labelEl.textContent = sk.awakened ? "同色觉醒" : "TRICOLOR";
+        const doneCount = Number(sk.seenBlack) + Number(sk.seenRed);
+        labelEl.textContent = sk.awakened ? "同色觉醒" : "DUOCOLOR";
         countEl.textContent = sk.awakened
           ? "无限次"
-          : `${sk.seenBlack ? "黑" : "·"}${sk.seenRed ? "红" : "·"}${sk.seenMixed ? "混" : "·"} ${doneCount}/3`;
+          : `${sk.seenBlack ? "黑" : "·"}${sk.seenRed ? "红" : "·"} ${doneCount}/2`;
         awakened = sk.awakened;
         this.cutButton.title = sk.awakened
           ? "纹章同色已觉醒（无限次）：出牌后他人接牌须匹配全红/全黑/混色"
-          : `纹章同色未觉醒（${doneCount}/3）：依次出过全黑、全红、红黑混色后觉醒`;
+          : `纹章同色未觉醒（${doneCount}/2）：打出过黑牌和红牌即可觉醒`;
         break;
       }
       case "alexandre":
@@ -2103,7 +2206,7 @@ export class SkillPokerApp {
         labelEl.textContent = "THORN";
         countEl.textContent = `${pad2(sk.chargesLeft)}/${pad2(sk.maxCharges)}`;
         awakened = this.isMyJudithWindow();
-        this.cutButton.title = `带刺蔷薇（被动 3 次）· 剩余 ${sk.chargesLeft} 次：被高 ≥4 阶或炸弹压死时拿走对手最小 1 张或反塞 1 张`;
+        this.cutButton.title = `带刺蔷薇（被动 3 次）· 剩余 ${sk.chargesLeft} 次：被高 ≥4 阶或炸弹压死时随机抽对手 1 张手牌或弃手牌 1 张塞给对手`;
         break;
       case "joker_black":
         labelEl.textContent = this.bluffDraft ? "暗牌中" : "BLUFF";
@@ -2166,7 +2269,7 @@ export class SkillPokerApp {
         pills.push({ text: "⚔ 纹章同色已觉醒：出牌锁定全红/全黑/混色", tone: "alert" });
       } else {
         pills.push({
-          text: `纹章觉醒进度：${sk.seenBlack ? "✓黑" : "○黑"} ${sk.seenRed ? "✓红" : "○红"} ${sk.seenMixed ? "✓混" : "○混"}`,
+          text: `纹章觉醒进度：${sk.seenBlack ? "✓黑牌" : "○黑牌"} ${sk.seenRed ? "✓红牌" : "○红牌"}`,
         });
       }
     }
@@ -2493,15 +2596,28 @@ export class SkillPokerApp {
       this.judithBar.hidden = false;
       const pr = snapshot.pendingResolve;
       const myDef = getCharacterDefinition(mySeat.characterId);
+      const isRedJoker = mySeat.skillState.kind === "joker_red";
       const chargesSuffix =
         mySeat.skillState.kind === "joker_red" ? `（剩余 ${mySeat.skillState.chargesLeft} 次）` : "";
-      this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！二选一反咬对手`;
-      this.judithTakeBtn.textContent = `① 拿走对手最小 ${pr.beaterMinCard.label}`;
-      if (pr.judithPrevCard) {
-        this.judithGiveBtn.hidden = false;
-        this.judithGiveBtn.textContent = `② 反塞 ${pr.judithPrevCard.label} 给对手`;
+      if (isRedJoker) {
+        const giveCard = this.getSelectedRedJokerGiveCard();
+        this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！点选手牌可换弃牌目标`;
+        this.judithTakeBtn.textContent = "① 随机抽对手 1 张手牌";
+        if (giveCard) {
+          this.judithGiveBtn.hidden = false;
+          this.judithGiveBtn.textContent = `② 弃手牌 ${giveCard.label} 塞给对手`;
+        } else {
+          this.judithGiveBtn.hidden = true;
+        }
       } else {
-        this.judithGiveBtn.hidden = true;
+        this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！二选一反咬对手`;
+        this.judithTakeBtn.textContent = `① 拿走对手最小 ${pr.beaterMinCard.label}`;
+        if (pr.judithPrevCard) {
+          this.judithGiveBtn.hidden = false;
+          this.judithGiveBtn.textContent = `② 反塞 ${pr.judithPrevCard.label} 给对手`;
+        } else {
+          this.judithGiveBtn.hidden = true;
+        }
       }
     } else {
       this.judithBar.hidden = true;
@@ -2766,6 +2882,145 @@ export class SkillPokerApp {
       this.snapshot.pendingResolve?.kind === "judith_thorn" &&
       this.snapshot.pendingResolve.canAct
     );
+  }
+
+  private isMyRedJokerThornWindow(): boolean {
+    if (!this.isMyJudithWindow() || !this.snapshot) return false;
+    return this.snapshot.seats[this.snapshot.viewerSeat].skillState.kind === "joker_red";
+  }
+
+  private getSelectedRedJokerGiveCard(): Card | null {
+    if (!this.snapshot || !this.isMyRedJokerThornWindow() || this.snapshot.myHand.length === 0) {
+      return null;
+    }
+    if (this.judithGiveCardId) {
+      const found = this.snapshot.myHand.find((c) => c.id === this.judithGiveCardId);
+      if (found) return found;
+    }
+    return sortCardsAsc(this.snapshot.myHand)[0] ?? null;
+  }
+
+  private getSelectedRedJokerGiveCardId(): CardId | null {
+    return this.getSelectedRedJokerGiveCard()?.id ?? null;
+  }
+
+  private selectRedJokerGiveCard(id: CardId): void {
+    this.judithGiveCardId = id;
+    PaperSound.play("card_select", { selectedCount: 1, seat: "player" });
+    if (this.snapshot && this.roomInfo) {
+      this.syncInteractionControls(this.snapshot);
+    }
+  }
+
+  private syncVfxSpeedButton(): void {
+    const speed = this.vfx.getSkillSpeed();
+    this.vfxSpeedToggle.dataset.speed = String(speed);
+    const label = this.vfxSpeedToggle.querySelector("span");
+    if (label) label.textContent = `技能 ${speed}×`;
+  }
+
+  private showHeroIntro(snapshot: PlayerViewState): void {
+    this.dismissHeroIntro();
+    const rel = getRelativeSeats(snapshot.viewerSeat);
+    const entries: ReadonlyArray<{ readonly seat: SeatIndex; readonly tag: string; readonly isSelf: boolean }> = [
+      { seat: rel.left, tag: "左家", isSelf: false },
+      { seat: rel.self, tag: "我方", isSelf: true },
+      { seat: rel.right, tag: "右家", isSelf: false },
+    ];
+
+    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 三人登场`;
+    this.heroIntroGrid.replaceChildren(
+      ...entries.map(({ seat, tag, isSelf }) => {
+        const seatView = snapshot.seats[seat];
+        const def = getCharacterDefinition(seatView.characterId);
+        const card = document.createElement("article");
+        card.className = `hero-intro-card${isSelf ? " is-self" : ""}`;
+
+        const head = document.createElement("div");
+        head.className = "hero-intro-card-head";
+        const img = document.createElement("img");
+        img.className = "hero-intro-bust";
+        img.alt = def.nameZh;
+        applyCharacterBustImage(img, def.id);
+        const meta = document.createElement("div");
+        meta.className = "hero-intro-meta";
+        const seatLine = document.createElement("span");
+        seatLine.className = "hero-intro-seat";
+        seatLine.textContent = `${tag} · ${def.cardCode}`;
+        const nameLine = document.createElement("strong");
+        nameLine.className = "hero-intro-name";
+        nameLine.textContent = def.nameZh;
+        meta.append(seatLine, nameLine);
+        head.append(img, meta);
+
+        const skillRow = document.createElement("div");
+        skillRow.className = "hero-intro-skill-row";
+        const skillName = document.createElement("span");
+        skillName.className = "hero-intro-skill-name";
+        skillName.textContent = def.skillNameZh;
+        const skillType = document.createElement("span");
+        skillType.className = "hero-intro-skill-type";
+        skillType.textContent = def.skillType === "active" ? "主动" : "被动";
+        skillRow.append(skillName, skillType);
+
+        const desc = document.createElement("p");
+        desc.className = "hero-intro-desc";
+        desc.textContent = def.summary;
+
+        card.append(head, skillRow, desc);
+        return card;
+      }),
+    );
+
+    this.heroIntroActive = true;
+    this.heroIntroPanel.hidden = false;
+    this.app.dataset.intro = "1";
+
+    let remainingSec = this.spectateMode ? 2 : 5;
+    this.heroIntroBtnLabel.textContent = `开始抢地主 (${remainingSec}s)`;
+    this.heroIntroTimer = setInterval(() => {
+      remainingSec -= 1;
+      if (remainingSec <= 0) {
+        this.dismissHeroIntro();
+        return;
+      }
+      this.heroIntroBtnLabel.textContent = `开始抢地主 (${remainingSec}s)`;
+    }, 1000);
+  }
+
+  private dismissHeroIntro(): void {
+    if (this.heroIntroTimer !== null) {
+      clearInterval(this.heroIntroTimer);
+      this.heroIntroTimer = null;
+    }
+    this.heroIntroActive = false;
+    this.heroIntroPanel.hidden = true;
+    delete this.app.dataset.intro;
+  }
+
+  private startAlexandreHold(cards: readonly Card[]): void {
+    this.clearAlexandreHold();
+    this.alexandreHoldCards = cards.slice();
+    const holdMs = Math.min(2800, this.vfx.scaleSkillMs(1550));
+    this.alexandreHoldTimer = setTimeout(() => {
+      this.alexandreHoldTimer = null;
+      if (this.alexandreHoldCards.length === 0) return;
+      this.alexandreHoldCards = [];
+      if (this.snapshot && this.snapshot.tableCards.length === 0) {
+        this.reconcileCardZones(this.snapshot);
+      }
+    }, holdMs);
+    if (this.snapshot && this.snapshot.tableCards.length === 0) {
+      this.reconcileCardZones(this.snapshot);
+    }
+  }
+
+  private clearAlexandreHold(): void {
+    if (this.alexandreHoldTimer !== null) {
+      clearTimeout(this.alexandreHoldTimer);
+      this.alexandreHoldTimer = null;
+    }
+    this.alexandreHoldCards = [];
   }
 
   private isMyDecreeSetup(): boolean {
@@ -3107,7 +3362,7 @@ export class SkillPokerApp {
       case "lancelot":
         return sk.awakened
           ? "当前状态：已觉醒（无限次）· 出牌自动锁定全红/全黑/混色"
-          : `当前状态：觉醒进度 ${sk.seenBlack ? "✓全黑" : "○全黑"} / ${sk.seenRed ? "✓全红" : "○全红"} / ${sk.seenMixed ? "✓混色" : "○混色"}`;
+          : `当前状态：觉醒进度 ${sk.seenBlack ? "✓黑牌" : "○黑牌"} / ${sk.seenRed ? "✓红牌" : "○红牌"}`;
       case "alexandre":
         return `当前状态：剩余 ${sk.triggersLeft}/${sk.maxTriggers} 次圣数斩墩${sk.noSingleNextLead ? "（本手先手禁单张）" : ""}`;
       case "rachel":
@@ -3259,11 +3514,11 @@ export class SkillPokerApp {
         this.syncHUD(this.snapshot, this.roomInfo!);
         return;
       case "lancelot": {
-        const prog = `${sk.seenBlack ? "✓全黑" : "○全黑"} / ${sk.seenRed ? "✓全红" : "○全红"} / ${sk.seenMixed ? "✓混色" : "○混色"}`;
+        const prog = `${sk.seenBlack ? "✓黑牌" : "○黑牌"} / ${sk.seenRed ? "✓红牌" : "○红牌"}`;
         this.showToast(
           sk.awakened
             ? "♣J 纹章同色已觉醒（无限次被动）· 你每次出牌，他人非炸弹接牌必须匹配相同红黑色型（全红/全黑/混色）"
-            : `♣J 纹章同色（无限次被动）· 依次出过全黑、全红、红黑混色后觉醒。当前进度：${prog}`,
+            : `♣J 纹章同色（无限次被动）· 打出过黑牌与红牌即觉醒（一手含红黑直接觉醒）。当前进度：${prog}`,
           SKILL_TOAST_MS,
         );
         return;
@@ -3327,7 +3582,7 @@ export class SkillPokerApp {
         return;
       case "joker_red":
         this.showToast(
-          `大王 带刺蔷薇（被动 3 次，剩 ${sk.chargesLeft} 次）· 被对手用高 ≥4 阶大牌或炸弹压死时，二选一拿走对手最小 1 张或反塞 1 张给对手`,
+          `大王 带刺蔷薇（被动 3 次，剩 ${sk.chargesLeft} 次）· 被对手用高 ≥4 阶大牌或炸弹压死时，二选一随机抽对手 1 张手牌或弃自己手牌 1 张塞给对手`,
           SKILL_TOAST_MS,
         );
         return;
@@ -3396,6 +3651,11 @@ export class SkillPokerApp {
       return;
     }
     event.preventDefault();
+    if (this.isMyRedJokerThornWindow()) {
+      this.selectRedJokerGiveCard(card.id);
+      this.layout();
+      return;
+    }
     if (this.isMyTrapSetup()) {
       this.toggleTrapDraft(card.id);
       this.layout();
@@ -3427,8 +3687,18 @@ export class SkillPokerApp {
   private onPointerMove(event: PointerEvent): void {
     const x = event.clientX;
     const y = event.clientY;
-    this.app.style.setProperty("--mx", `${(x / this.desk.width - 0.5) * 7}px`);
-    this.app.style.setProperty("--my", `${(y / this.desk.height - 0.5) * 7}px`);
+    if (this.cornersEl && this.screen !== "select") {
+      this.pendingParallaxX = (x / this.desk.width - 0.5) * 7;
+      this.pendingParallaxY = (y / this.desk.height - 0.5) * 7;
+      if (this.parallaxRafId === 0) {
+        this.parallaxRafId = requestAnimationFrame(() => {
+          this.parallaxRafId = 0;
+          if (!this.cornersEl) return;
+          this.cornersEl.style.setProperty("--mx", `${this.pendingParallaxX.toFixed(2)}px`);
+          this.cornersEl.style.setProperty("--my", `${this.pendingParallaxY.toFixed(2)}px`);
+        });
+      }
+    }
     if (!this.drag || event.pointerId !== this.drag.id) return;
 
     const dx = x - this.drag.x;
