@@ -117,7 +117,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "ARGINE",
     skillNameZh: "密文重铸",
     skillType: "passive",
-    summary: "每局随机指定牌型任务，打出后觉醒获 6 次重铸：每次出牌复制 1 张已有字母牌（J/Q/K/A）入手。",
+    summary: "每局从手牌已有的牌型或单牌中指定觉醒任务，打出后觉醒获 6 次重铸：每次出牌复制 1 张已有字母牌（J/Q/K/A）入手。",
     doubleEdgeNote: "复制入手会拖慢尾手清牌节奏，需把握爆发与收尾时机。",
     playable: true,
     accent: "mint",
@@ -181,7 +181,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "ALEXANDRE",
     skillNameZh: "圣数斩墩",
     skillType: "passive",
-    summary: "每局至多 3 次：打出面值和为 3 的倍数（A=1，不含王）或包含 8 的合法牌型时，立刻清桌并继续自由领出。",
+    summary: "每局至多 2 次：打出面值和为 3 的倍数（A=1，不含王）或包含 8 的合法牌型时，立刻清桌并继续自由领出。",
     doubleEdgeNote: "斩墩后的紧接领出禁止出单张（仅剩单张可出时豁免）。",
     playable: true,
     accent: "ink",
@@ -229,7 +229,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "OGIER",
     skillNameZh: "逆转革命",
     skillType: "active",
-    summary: "每局 2 次：出牌时宣言革命，本局全局普通牌大小倒转（3 最大、2 最小，双王不变）；再次发动可切回正常秩序。",
+    summary: "每局 2 次，任意时刻均可立即发动：宣言全局革命，本局普通牌大小倒转（3 最大、2 最小，双王不变）；再次发动可切回正常秩序。",
     doubleEdgeNote: "全局同步倒转，自己与队友的大牌同样会沦为垫底，需把握反转时机。",
     playable: true,
     accent: "ink",
@@ -349,7 +349,7 @@ export function createInitialSkillState(characterId: CharacterId): CharacterSkil
     case "c_j_lancelot":
       return { kind: "lancelot", seenRed: false, seenBlack: false, seenMixed: false, awakened: false };
     case "c_k_alexandre":
-      return { kind: "alexandre", triggersLeft: 3, maxTriggers: 3, noSingleNextLead: false };
+      return { kind: "alexandre", triggersLeft: 2, maxTriggers: 2, noSingleNextLead: false };
     case "d_q_rachel":
       return { kind: "rachel", charges: 2, maxCharges: 2, draftPool: [], mandatoryCardIds: [] };
     case "s_k_david":

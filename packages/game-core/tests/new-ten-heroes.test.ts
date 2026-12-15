@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   analyzeCombo,
   createGameState,
+  decideOgierInstantRevolution,
+  decideTurnAction,
   dispatch,
   getCardById,
   projectStateForSeat,
@@ -235,12 +237,18 @@ describe("10 new Paris-pattern character skills", () => {
     expect(badSingle.ok).toBe(false);
     expect(badSingle.error?.code).toBe("ALEXANDRE_NO_SINGLE_LEAD");
 
-    // Lead pair 88 (contains8) -> triggers second sacred clear!
+    // Lead pair 88 (contains8) -> triggers second (final) sacred clear!
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-8", "H-8"] });
     expect(r.ok).toBe(true);
     expect(r.events.some((e) => e.type === "ALEXANDRE_TRICK_CLEARED" && e.reason === "contains8")).toBe(true);
     expect(r.state.currentSeat).toBe(0);
-    expect(r.state.seats[0].skillState).toMatchObject({ kind: "alexandre", triggersLeft: 1 });
+    expect(r.state.seats[0].skillState).toMatchObject({ kind: "alexandre", triggersLeft: 0, maxTriggers: 2 });
+
+    // Third qualifying play (pair 99, sum=18 % 3 === 0) must NOT clear trick because maxTriggers is 2!
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-9", "H-9"] });
+    expect(r.ok).toBe(true);
+    expect(r.events.some((e) => e.type === "ALEXANDRE_TRICK_CLEARED")).toBe(false);
+    expect(r.state.currentSeat).toBe(1);
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
@@ -713,5 +721,89 @@ describe("10 new Paris-pattern character skills", () => {
     // Charles lead straight 3..7 (rank 7) boosted +1 to rank 8!
     expect(sr.state.tableCombo?.mainRank).toBe(8);
     expect(sr.events.some((e) => e.type === "LONG_COMBO_SURGED")).toBe(true);
+  });
+
+  it("Ogier anytime ogier_revolution command works off-turn & on-turn, and AI actively plays Ogier + Black Joker", () => {
+    // 1. Off-turn anytime Ogier revolution
+    const state = setupPlay({
+      landlordSeat: 0,
+      characters: ["lahire", "s_j_ogier", "s_k_david"],
+      hands: [
+        ["S-2", "H-A", "D-K"],
+        ["S-3", "H-3", "D-4", "C-4", "S-5", "H-5"],
+        ["D-2", "C-9", "C-10"],
+      ],
+    });
+    // Seat 0's turn -> Seat 1 (Ogier) fires ogier_revolution OFF-TURN!
+    let r = dispatch(state, { type: "ogier_revolution", seat: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.state.tableRuleState.revolutionActive).toBe(true);
+    expect(r.state.currentSeat).toBe(0); // Turn stays on Seat 0!
+    expect(r.state.seats[1].skillState).toMatchObject({ kind: "ogier", charges: 1 });
+
+    // Seat 1 fires ogier_revolution a second time off-turn -> restores normal order!
+    r = dispatch(r.state, { type: "ogier_revolution", seat: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.state.tableRuleState.revolutionActive).toBe(false);
+    expect(r.state.seats[1].skillState).toMatchObject({ kind: "ogier", charges: 0 });
+    // 3rd attempt rejected
+    expect(dispatch(r.state, { type: "ogier_revolution", seat: 1 }).ok).toBe(false);
+
+    // 2. Ogier AI proactive revolution on strong low-card hand + off-turn interrupt
+    const aiOgierLead = setupPlay({
+      landlordSeat: 1,
+      characters: ["lahire", "s_j_ogier", "s_k_david"],
+      hands: [
+        ["S-2", "H-A", "D-K"],
+        ["S-3", "H-3", "D-3", "C-4", "S-4", "H-5", "D-5"],
+        ["D-2", "C-9", "C-10"],
+      ],
+      currentSeat: 1,
+    });
+    const leadDec = decideTurnAction(projectStateForSeat(aiOgierLead, 1));
+    expect(leadDec.type).toBe("ogier_revolution");
+
+    // Off-turn interrupt when opponent slams S-2 while Ogier holds 3s/4s/5s
+    const offTurnState = setupPlay({
+      landlordSeat: 0,
+      characters: ["lahire", "s_k_david", "s_j_ogier"],
+      hands: [
+        ["S-2", "H-A", "D-K"],
+        ["D-2", "C-9", "C-10"],
+        ["S-3", "H-3", "D-4", "C-4", "S-5", "H-5"],
+      ],
+      currentSeat: 0,
+    });
+    const played2 = dispatch(offTurnState, { type: "play_cards", seat: 0, cardIds: ["S-2"] });
+    expect(played2.ok).toBe(true);
+    const instant = decideOgierInstantRevolution(projectStateForSeat(played2.state, 2), { rng: () => 0.1 });
+    expect(instant.trigger).toBe(true);
+
+    // 3. Black Joker AI actively bluffs when stuck against an opponent play
+    const aiBluffState = setupPlay({
+      landlordSeat: 0,
+      characters: ["lahire", "joker_black", "s_k_david"],
+      hands: [
+        ["S-K", "H-K", "D-3"],
+        ["S-4", "H-5", "D-7", "C-9", "S-10"],
+        ["D-2", "C-2", "S-A"],
+      ],
+      currentSeat: 0,
+    });
+    const playedPairK = dispatch(aiBluffState, { type: "play_cards", seat: 0, cardIds: ["S-K", "H-K"] });
+    expect(playedPairK.ok).toBe(true);
+    const bluffDec = decideTurnAction(projectStateForSeat(playedPairK.state, 1), { rng: () => 0.1 });
+    expect(bluffDec.type).toBe("play_cards");
+    if (bluffDec.type === "play_cards") {
+      expect(bluffDec.options?.bluffClaim).toBeDefined();
+      const applied = dispatch(playedPairK.state, {
+        type: "play_cards",
+        seat: 1,
+        cardIds: bluffDec.cardIds,
+        options: bluffDec.options,
+      });
+      expect(applied.ok).toBe(true);
+      expect(applied.events.some((e) => e.type === "BLUFF_PLAYED")).toBe(true);
+    }
   });
 });

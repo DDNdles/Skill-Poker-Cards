@@ -1849,3 +1849,211 @@
   font: 700 12px/1.4 var(--sans);
   color: var(--ink);
 }
+
+/* Layered Paper-Cut 30s Turn Clock */
+.turn-clock {
+  position: absolute;
+  z-index: 44;
+  top: -6.8%;
+  left: 16.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  rotate: -4deg;
+  filter: var(--object);
+  transition: transform 0.2s var(--spring), opacity 0.18s ease;
+}
+
+.turn-clock-face {
+  position: relative;
+  width: min(8.6vw, 9.8vh);
+  aspect-ratio: 112 / 118;
+  display: grid;
+  place-items: center;
+}
+
+.turn-clock-face svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.turn-clock-hand-group {
+  transform-origin: 56px 63px;
+  transition: transform 0.14s linear;
+}
+
+.turn-clock-sec {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 1px 5px;
+  background: rgb(253 253 251 / 92%);
+  color: var(--blue);
+  font: 1000 clamp(12px, 1.85vh, 19px)/1 var(--mono);
+  letter-spacing: -0.04em;
+  border-radius: 3px;
+  text-shadow: 0 1px 0 var(--card);
+}
+
+.turn-clock-label {
+  padding: 2px 9px;
+  background: var(--card);
+  color: var(--blue);
+  border-bottom: 2px solid var(--mint);
+  font: 900 clamp(10px, 1.28vh, 13px)/1.18 var(--sans);
+  white-space: nowrap;
+  clip-path: polygon(3% 0, 98% 4%, 97% 100%, 0 96%);
+  filter: url(#die) var(--surface);
+  rotate: 2deg;
+}
+
+.turn-clock.is-urgent .turn-clock-face {
+  animation: clock-urgent-ring 0.45s ease-in-out infinite;
+}
+
+.turn-clock.is-urgent .turn-clock-sec {
+  color: var(--red);
+}
+
+.turn-clock.is-urgent .turn-clock-label {
+  background: var(--red);
+  color: var(--card);
+  border-bottom-color: var(--card);
+}
+
+@keyframes clock-urgent-ring {
+  0%, 100% { transform: rotate(-4deg) scale(1.03); }
+  50% { transform: rotate(5deg) scale(1.09); }
+}
+
+/* Directional Card-Play Origin Indicator & Wind Trail */
+.play-origin-badge {
+  position: absolute;
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.24em 0.8em;
+  background: var(--card);
+  color: var(--blue);
+  border-bottom: 2.5px solid var(--red);
+  font: 900 clamp(11px, 1.4vh, 14px)/1.15 var(--sans);
+  white-space: nowrap;
+  pointer-events: none;
+  clip-path: polygon(3% 0, 98% 4%, 97% 100%, 0 96%);
+  filter: url(#die) var(--surface);
+}
+
+.play-origin-badge.from-left {
+  left: 5.5%;
+  top: 49%;
+  translate: 0 -50%;
+  rotate: -3deg;
+  animation: origin-enter-left 0.32s var(--spring);
+}
+
+.play-origin-badge.from-right {
+  right: 5.5%;
+  top: 49%;
+  translate: 0 -50%;
+  rotate: 3deg;
+  animation: origin-enter-right 0.32s var(--spring);
+}
+
+.play-origin-badge.from-player {
+  left: 50%;
+  bottom: 22.5%;
+  translate: -50% 0;
+  rotate: -1deg;
+  animation: origin-enter-player 0.32s var(--spring);
+}
+
+@keyframes origin-enter-left {
+  from { opacity: 0; transform: translateX(-28px) scale(0.86); }
+}
+
+@keyframes origin-enter-right {
+  from { opacity: 0; transform: translateX(28px) scale(0.86); }
+}
+
+@keyframes origin-enter-player {
+  from { opacity: 0; transform: translateY(22px) scale(0.86); }
+}
+
+.play-direction-streak {
+  position: absolute;
+  z-index: 25;
+  pointer-events: none;
+  height: 18px;
+  width: 28%;
+  top: 49%;
+  translate: 0 -50%;
+  background: linear-gradient(90deg, transparent, var(--mint), var(--card));
+  clip-path: polygon(0 45%, 86% 8%, 100% 50%, 86% 92%, 0 55%);
+  opacity: 0;
+}
+
+.play-direction-streak.from-left {
+  left: 6%;
+  animation: streak-from-left 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.play-direction-streak.from-right {
+  right: 6%;
+  transform: scaleX(-1);
+  animation: streak-from-right 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.play-direction-streak.from-player {
+  left: 50%;
+  top: auto;
+  bottom: 14%;
+  width: 18px;
+  height: 28%;
+  translate: -50% 0;
+  background: linear-gradient(0deg, transparent, var(--mint), var(--card));
+  clip-path: polygon(45% 100%, 8% 14%, 50% 0, 92% 14%, 55% 100%);
+  animation: streak-from-player 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes streak-from-left {
+  0% { opacity: 0; transform: translateX(-22%) scaleX(0.5); }
+  30% { opacity: 0.92; }
+  100% { opacity: 0; transform: translateX(78%) scaleX(1.1); }
+}
+
+@keyframes streak-from-right {
+  0% { opacity: 0; transform: scaleX(-0.5) translateX(-22%); }
+  30% { opacity: 0.92; }
+  100% { opacity: 0; transform: scaleX(-1.1) translateX(78%); }
+}
+
+@keyframes streak-from-player {
+  0% { opacity: 0; transform: translateY(25%) scaleY(0.5); }
+  30% { opacity: 0.92; }
+  100% { opacity: 0; transform: translateY(-72%) scaleY(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn-clock.is-urgent .turn-clock-face,
+  .play-origin-badge.from-left,
+  .play-origin-badge.from-right,
+  .play-origin-badge.from-player,
+  .play-direction-streak {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .turn-clock {
+    left: 6%;
+    top: -8.2%;
+  }
+  .turn-clock-face {
+    width: 48px;
+  }
+}

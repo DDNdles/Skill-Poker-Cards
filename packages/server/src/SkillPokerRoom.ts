@@ -9,6 +9,7 @@ import {
   decideCharlesDecree,
   decideDouble,
   decideJudithThorn,
+  decideOgierInstantRevolution,
   decidePallasTraps,
   decideRachelPick,
   decideTurnAction,
@@ -44,12 +45,12 @@ export interface SkillPokerRoomConfig {
 }
 
 export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
-  turnTimeoutMs: 20_000,
-  bidTimeoutMs: 35_000,
+  turnTimeoutMs: 30_000,
+  bidTimeoutMs: 30_000,
   landlordRevealMs: 3_000,
-  doubleTimeoutMs: 12_000,
-  decreeSetupTimeoutMs: 15_000,
-  trapSetupTimeoutMs: 15_000,
+  doubleTimeoutMs: 30_000,
+  decreeSetupTimeoutMs: 30_000,
+  trapSetupTimeoutMs: 30_000,
   responseScheduleMs: [6_000, 4_000, 3_000],
   animationBufferMs: 350,
   turnResponseBudgetMs: 20_000,
@@ -227,6 +228,10 @@ export class SkillPokerRoom extends Room {
 
     bind("switch_decree", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "switch_decree", seat, decreeId: payload.decreeId });
+    });
+
+    bind("ogier_revolution", (client, seat) => {
+      this.applyGameCommand(client, { type: "ogier_revolution", seat });
     });
 
     bind("confirm_traps", (client, seat, payload) => {
@@ -727,6 +732,24 @@ export class SkillPokerRoom extends Room {
     }
 
     if (phase === "turn_play") {
+      // Check if an automated off-turn Ogier seat wants to fire anytime 【逆转革命】
+      for (const ogierSeat of [0, 1, 2] as const) {
+        if (ogierSeat === this.gameState.currentSeat || !this.isSeatAutomated(ogierSeat)) continue;
+        const ogierView = projectStateForSeat(this.gameState, ogierSeat);
+        const instant = decideOgierInstantRevolution(ogierView, {
+          conservative: this.seatMeta[ogierSeat].autoPlay,
+        });
+        if (instant.trigger) {
+          const delayMs = Math.min(instant.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 0.7));
+          this.broadcastState(pendingEvents);
+          this.activeTimer = setTimeout(() => {
+            if (this.isDisposed || this.gameState.phase !== "turn_play") return;
+            this.applyGameCommand(null, { type: "ogier_revolution", seat: ogierSeat });
+          }, delayMs);
+          return;
+        }
+      }
+
       const seat = this.gameState.currentSeat;
       const automated = this.isSeatAutomated(seat);
       const conservative = this.seatMeta[seat].autoPlay;
@@ -754,6 +777,8 @@ export class SkillPokerRoom extends Room {
           this.applyGameCommand(null, { type: "rachel_pick", seat, cardIds: decision.cardIds });
         } else if (decision.type === "switch_decree") {
           this.applyGameCommand(null, { type: "switch_decree", seat, decreeId: decision.decreeId });
+        } else if (decision.type === "ogier_revolution") {
+          this.applyGameCommand(null, { type: "ogier_revolution", seat });
         } else if (decision.type === "play_cards") {
           this.applyGameCommand(null, {
             type: "play_cards",
@@ -921,15 +946,15 @@ export class SkillPokerRoom extends Room {
 
   private sendSnapshotToClient(client: Client, seat: SeatIndex, events: readonly GameEvent[]): void {
     const snapshot = projectStateForSeat(this.gameState, seat);
-    client.send("state_snapshot", {
-      snapshot,
-      roomInfo: this.buildRoomInfoForSeat(seat),
-    });
     if (events.length > 0) {
       client.send("game_events", {
         events: sanitizeEventsForSeat(events, seat),
       });
     }
+    client.send("state_snapshot", {
+      snapshot,
+      roomInfo: this.buildRoomInfoForSeat(seat),
+    });
   }
 
   private broadcastState(events: readonly GameEvent[]): void {

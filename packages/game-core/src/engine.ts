@@ -1392,6 +1392,35 @@ export function dispatch(
       return { ok: true, state, events };
     }
 
+    case "ogier_revolution": {
+      if (
+        state.landlordSeat === null ||
+        (state.phase !== "turn_play" &&
+          state.phase !== "pending_resolve" &&
+          state.phase !== "decree_setup" &&
+          state.phase !== "trap_setup")
+      ) {
+        return fail(currentState, "INVALID_PHASE", "牌局正式开打后任意时刻才可发动逆转革命");
+      }
+      const seatState = state.seats[command.seat];
+      if (seatState.skillState.kind !== "ogier") {
+        return fail(currentState, "NOT_OGIER", "仅奥吉尔可发动逆转革命");
+      }
+      if (seatState.skillState.charges <= 0) {
+        return fail(currentState, "NO_CHARGES", "逆转革命次数已用尽");
+      }
+
+      seatState.skillState.charges -= 1;
+      state.tableRuleState.revolutionActive = !state.tableRuleState.revolutionActive;
+      events.push({
+        type: "OGIER_REVOLUTION_TRIGGERED",
+        seat: command.seat,
+        active: state.tableRuleState.revolutionActive,
+        chargesLeft: seatState.skillState.charges,
+      });
+      return { ok: true, state, events };
+    }
+
     case "confirm_traps": {
       if (state.phase !== "trap_setup" || state.landlordSeat === null) {
         return fail(currentState, "INVALID_PHASE", "仅可在开局布设陷阱阶段标记陷阱牌");

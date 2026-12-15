@@ -165,6 +165,33 @@
           <path fill="var(--card)" filter="url(#layer)" d="M50 24 72 48 50 72 28 48Z"/>
           <use href="#glint" x="50" y="48" fill="var(--red)"/>
         </symbol>
+        <symbol id="paper-clock" viewBox="0 0 112 118">
+          <!-- Bottom angled cut-paper feet -->
+          <path fill="var(--blue)" d="M26 95 16 112 31 114 39 98Z"/>
+          <path fill="var(--blue)" d="M86 95 96 112 81 114 73 98Z"/>
+          <!-- Top crown stem & hammer -->
+          <path fill="var(--blue)" d="M51 11H61V24H51Z"/>
+          <path fill="var(--mint)" filter="url(#layer)" d="M40 7 72 7 69 16 43 16Z"/>
+          <!-- Twin paper-cut alarm bells -->
+          <g filter="url(#layer)">
+            <path fill="var(--red)" d="M13 33Q17 11 39 14L44 26 22 41Z"/>
+            <path fill="var(--mint)" d="M18 31Q22 18 36 19L39 24 23 35Z"/>
+            <path fill="var(--red)" d="M99 33Q95 11 73 14L68 26 90 41Z"/>
+            <path fill="var(--mint)" d="M94 31Q90 18 76 19L73 24 89 35Z"/>
+          </g>
+          <!-- Outer clock body with paper edge thickness -->
+          <circle cx="56" cy="67" r="43" fill="#101829" opacity=".32"/>
+          <circle cx="56" cy="63" r="43" fill="var(--blue)" filter="url(#layer)"/>
+          <circle cx="56" cy="63" r="36" fill="none" stroke="var(--mint)" stroke-width="5.5" stroke-dasharray="6 5"/>
+          <!-- Cream cardstock dial face -->
+          <circle cx="56" cy="63" r="31.5" fill="var(--card)" filter="url(#layer)"/>
+          <!-- 12 / 3 / 6 / 9 cardinal paper ticks -->
+          <path stroke="var(--red)" stroke-width="3.2" stroke-linecap="round" d="M56 36V42M56 84V90M29 63H35M77 63H83"/>
+          <!-- Subtle diagonal ticks -->
+          <path stroke="var(--blue)" stroke-width="2" stroke-linecap="round" opacity=".65" d="M37 44L41 48M75 44L71 48M37 82L41 78M75 82L71 78"/>
+          <!-- Short hour hand -->
+          <line x1="56" y1="63" x2="68" y2="54" stroke="var(--ink)" stroke-width="3.4" stroke-linecap="round"/>
+        </symbol>
       </defs>
     </svg>
     <main class="stage" id="app" data-screen="select" data-mode="select" data-hero="lahire" aria-label="Skill Poker Cards">
@@ -365,6 +392,20 @@
         <div class="multiplier" title="本局倍率" aria-label="本局倍率">
           <svg class="paper"><use href="#seal"/></svg><strong id="multiplier-value">×1</strong>
         </div>
+        <div class="turn-clock" id="turn-clock" role="timer" aria-live="off" title="操作倒计时（30秒）" hidden>
+          <div class="turn-clock-face">
+            <svg class="paper" viewBox="0 0 112 118" aria-hidden="true">
+              <use href="#paper-clock"/>
+              <g class="turn-clock-hand-group" id="turn-clock-hand">
+                <line x1="56" y1="63" x2="56" y2="39" stroke="var(--red)" stroke-width="3.6" stroke-linecap="round"/>
+              </g>
+              <circle cx="56" cy="63" r="4.5" fill="var(--red)"/>
+            </svg>
+            <strong class="turn-clock-sec" id="turn-clock-sec">30s</strong>
+          </div>
+          <span class="turn-clock-label" id="turn-clock-label">出牌 · 限30s</span>
+        </div>
+        <div id="play-origin-badge" class="play-origin-badge" aria-hidden="true" hidden></div>
         <div id="played" class="played" aria-label="出牌区">
           <svg viewBox="0 0 300 92" aria-hidden="true">
             <use href="#glint" x="17" y="46"/><use href="#S" x="48" y="27" width="38" height="38"/>

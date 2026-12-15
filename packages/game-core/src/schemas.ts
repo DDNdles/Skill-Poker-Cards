@@ -145,6 +145,10 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     decreeId: CharlesDecreeIdSchema,
   }),
   z.object({
+    type: z.literal("ogier_revolution"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
     type: z.literal("confirm_traps"),
     seat: SeatIndexSchema,
     cardIds: z.array(CardIdSchema).max(2),
@@ -233,6 +237,7 @@ export const ClientMessageSchemas = {
   switch_decree: z.object({
     decreeId: CharlesDecreeIdSchema,
   }),
+  ogier_revolution: z.object({}).optional().default({}),
   confirm_traps: z.object({
     cardIds: z.array(CardIdSchema).max(2),
   }),
@@ -277,6 +282,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("choose_double"), factor: DoubleFactorSchema }),
   z.object({ type: z.literal("choose_decree"), decreeId: CharlesDecreeIdSchema }),
   z.object({ type: z.literal("switch_decree"), decreeId: CharlesDecreeIdSchema }),
+  z.object({ type: z.literal("ogier_revolution") }),
   z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
   z.object({ type: z.literal("rachel_draw") }),
   z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).min(1).max(3) }),

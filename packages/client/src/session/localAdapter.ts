@@ -7,7 +7,9 @@ import {
   decideCharlesDecree,
   decideDouble,
   decideJudithThorn,
+  decideOgierInstantRevolution,
   decidePallasTraps,
+  decideRachelPick,
   decideTurnAction,
   dispatch as engineDispatch,
   getCharacterDefinition,
@@ -25,7 +27,10 @@ import type {
   SessionDispatchOutcome,
   SessionListener,
   SessionRoomInfo,
+  SessionTimerInfo,
 } from "./types.js";
+
+const LOCAL_ACTION_TIMEOUT_MS = 30_000;
 
 function pickDistinctOpponents(hero: PlayableCharacterId): readonly [PlayableCharacterId, PlayableCharacterId] {
   const pool = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
@@ -48,6 +53,8 @@ export class LocalSessionAdapter implements GameSessionAdapter {
   private state: GameState | null = null;
   private listeners = new Set<SessionListener>();
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
+  private humanTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeTimer: SessionTimerInfo | null = null;
   private disposed = false;
 
   async connect(options?: SessionConnectOptions): Promise<void> {
@@ -72,8 +79,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     const startRes = engineDispatch(this.state, { type: "start_round", seed, startingBidder: 0 });
     if (startRes.ok) {
       this.state = startRes.state;
-      this.emit(startRes.events);
-      this.scheduleAI();
+      this.scheduleAndEmit(startRes.events);
     }
   }
 
@@ -138,6 +144,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         break;
       case "switch_decree":
         result = engineDispatch(this.state, { type: "switch_decree", seat: 0, decreeId: action.decreeId });
+        break;
+      case "ogier_revolution":
+        result = engineDispatch(this.state, { type: "ogier_revolution", seat: 0 });
         break;
       case "confirm_traps":
         result = engineDispatch(this.state, { type: "confirm_traps", seat: 0, cardIds: action.cardIds });
@@ -236,8 +245,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     }
 
     this.state = result.state;
-    this.emit(result.events);
-    this.scheduleAI();
+    this.scheduleAndEmit(result.events);
     return { ok: true };
   }
 
@@ -274,8 +282,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     const res = engineDispatch(s, { type: "play_cards", seat: 1, cardIds: bombIds });
     if (res.ok) {
       this.state = res.state;
-      this.emit(res.events);
-      this.scheduleAI();
+      this.scheduleAndEmit(res.events);
     }
   }
 
@@ -290,6 +297,16 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       clearTimeout(this.aiTimer);
       this.aiTimer = null;
     }
+    if (this.humanTimer !== null) {
+      clearTimeout(this.humanTimer);
+      this.humanTimer = null;
+    }
+    this.activeTimer = null;
+  }
+
+  private scheduleAndEmit(events: readonly GameEvent[]): void {
+    this.scheduleAI();
+    this.emit(events);
   }
 
   private scheduleAI(): void {
@@ -305,8 +322,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           const res = engineDispatch(this.state, { type: "confirm_intro", seat: pendingAiSeat });
           if (res.ok) {
             this.state = res.state;
-            this.emit(res.events);
-            this.scheduleAI();
+            this.scheduleAndEmit(res.events);
           }
         }, 260);
       }
@@ -330,108 +346,266 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           const res = engineDispatch(this.state, { type: "place_bid", seat: pendingAiSeat, bid });
           if (res.ok) {
             this.state = res.state;
-            this.emit(res.events);
-            this.scheduleAI();
+            this.scheduleAndEmit(res.events);
           }
         }, 680);
+      }
+      if (st.bidEligibleSeats.includes(0) && st.bids[0] === null) {
+        const startedAt = Date.now();
+        this.activeTimer = {
+          kind: "bid",
+          seat: 0,
+          startedAt,
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "bidding" || this.state.bids[0] !== null) return;
+          const res = engineDispatch(this.state, { type: "place_bid", seat: 0, bid: 0 });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, LOCAL_ACTION_TIMEOUT_MS);
       }
       return;
     }
 
-    if (st.phase === "doubling" && st.currentSeat !== 0) {
+    if (st.phase === "doubling") {
       const seat = st.currentSeat;
-      this.aiTimer = setTimeout(() => {
-        if (this.disposed || !this.state || this.state.phase !== "doubling" || this.state.currentSeat !== seat) {
-          return;
-        }
-        const view = projectStateForSeat(this.state, seat);
-        const factor = decideDouble(view);
-        const res = engineDispatch(this.state, { type: "choose_double", seat, factor });
-        if (res.ok) {
-          this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
-        }
-      }, 1050);
+      if (seat !== 0) {
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "doubling" || this.state.currentSeat !== seat) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, seat);
+          const factor = decideDouble(view);
+          const res = engineDispatch(this.state, { type: "choose_double", seat, factor });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, 1050);
+      } else {
+        this.activeTimer = {
+          kind: "doubling",
+          seat: 0,
+          startedAt: Date.now(),
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "doubling" || this.state.currentSeat !== 0) return;
+          const res = engineDispatch(this.state, { type: "choose_double", seat: 0, factor: 1 });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, LOCAL_ACTION_TIMEOUT_MS);
+      }
       return;
     }
 
-    if (st.phase === "decree_setup" && st.currentSeat !== 0) {
+    if (st.phase === "decree_setup") {
       const seat = st.currentSeat;
-      this.aiTimer = setTimeout(() => {
-        if (this.disposed || !this.state || this.state.phase !== "decree_setup" || this.state.currentSeat !== seat) {
-          return;
-        }
-        const view = projectStateForSeat(this.state, seat);
-        const decreeId = decideCharlesDecree(view);
-        const res = engineDispatch(this.state, { type: "choose_decree", seat, decreeId });
-        if (res.ok) {
-          this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
-        }
-      }, 1150);
+      if (seat !== 0) {
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "decree_setup" || this.state.currentSeat !== seat) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, seat);
+          const decreeId = decideCharlesDecree(view);
+          const res = engineDispatch(this.state, { type: "choose_decree", seat, decreeId });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, 1150);
+      } else {
+        this.activeTimer = {
+          kind: "decree_setup",
+          seat: 0,
+          startedAt: Date.now(),
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "decree_setup" || this.state.currentSeat !== 0) {
+            return;
+          }
+          const decreeId = decideCharlesDecree(projectStateForSeat(this.state, 0));
+          const res = engineDispatch(this.state, { type: "choose_decree", seat: 0, decreeId });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, LOCAL_ACTION_TIMEOUT_MS);
+      }
       return;
     }
 
-    if (st.phase === "trap_setup" && st.currentSeat !== 0) {
+    if (st.phase === "trap_setup") {
       const seat = st.currentSeat;
-      this.aiTimer = setTimeout(() => {
-        if (this.disposed || !this.state || this.state.phase !== "trap_setup" || this.state.currentSeat !== seat) {
-          return;
-        }
-        const view = projectStateForSeat(this.state, seat);
-        const cardIds = decidePallasTraps(view);
-        const res = engineDispatch(this.state, { type: "confirm_traps", seat, cardIds });
-        if (res.ok) {
-          this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
-        }
-      }, 1150);
+      if (seat !== 0) {
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "trap_setup" || this.state.currentSeat !== seat) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, seat);
+          const cardIds = decidePallasTraps(view);
+          const res = engineDispatch(this.state, { type: "confirm_traps", seat, cardIds });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, 1150);
+      } else {
+        this.activeTimer = {
+          kind: "trap_setup",
+          seat: 0,
+          startedAt: Date.now(),
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "trap_setup" || this.state.currentSeat !== 0) return;
+          const res = engineDispatch(this.state, { type: "confirm_traps", seat: 0, cardIds: [] });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, LOCAL_ACTION_TIMEOUT_MS);
+      }
       return;
     }
 
-    if (st.phase === "turn_play" && st.currentSeat !== 0) {
-      const seat = st.currentSeat;
-      const delay = 1400 + Math.round(Math.random() * 600);
-      this.aiTimer = setTimeout(() => {
-        if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== seat) {
+    if (st.phase === "turn_play") {
+      // Check if an off-turn AI Ogier wants to trigger anytime 【逆转革命】
+      for (const ogierSeat of [1, 2] as const) {
+        if (ogierSeat === st.currentSeat) continue;
+        const ogierView = projectStateForSeat(st, ogierSeat);
+        const instant = decideOgierInstantRevolution(ogierView);
+        if (instant.trigger) {
+          this.aiTimer = setTimeout(() => {
+            if (this.disposed || !this.state || this.state.phase !== "turn_play") return;
+            const res = engineDispatch(this.state, { type: "ogier_revolution", seat: ogierSeat });
+            if (res.ok) {
+              this.state = res.state;
+              this.scheduleAndEmit(res.events);
+            }
+          }, instant.delayMs);
           return;
         }
-        const view = projectStateForSeat(this.state, seat);
-        const decision = decideTurnAction(view);
-        let res: ReturnType<typeof engineDispatch>;
-        if (decision.type === "rachel_draw") {
-          res = engineDispatch(this.state, { type: "rachel_draw", seat });
-        } else if (decision.type === "rachel_pick") {
-          res = engineDispatch(this.state, { type: "rachel_pick", seat, cardIds: decision.cardIds });
-        } else if (decision.type === "switch_decree") {
-          res = engineDispatch(this.state, { type: "switch_decree", seat, decreeId: decision.decreeId });
-        } else if (decision.type === "play_cards") {
-          res = engineDispatch(this.state, {
-            type: "play_cards",
-            seat,
-            cardIds: decision.cardIds,
-            options: decision.options,
-          });
-        } else {
-          res = engineDispatch(this.state, { type: "pass", seat });
-        }
-        if (res.ok) {
-          this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
-        }
-      }, delay);
+      }
+
+      const seat = st.currentSeat;
+      if (seat !== 0) {
+        const delay = 1400 + Math.round(Math.random() * 600);
+        this.activeTimer = {
+          kind: "turn",
+          seat,
+          startedAt: Date.now(),
+          durationMs: delay,
+          bufferMs: 0,
+        };
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== seat) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, seat);
+          const decision = decideTurnAction(view);
+          let res: ReturnType<typeof engineDispatch>;
+          if (decision.type === "rachel_draw") {
+            res = engineDispatch(this.state, { type: "rachel_draw", seat });
+          } else if (decision.type === "rachel_pick") {
+            res = engineDispatch(this.state, { type: "rachel_pick", seat, cardIds: decision.cardIds });
+          } else if (decision.type === "switch_decree") {
+            res = engineDispatch(this.state, { type: "switch_decree", seat, decreeId: decision.decreeId });
+          } else if (decision.type === "ogier_revolution") {
+            res = engineDispatch(this.state, { type: "ogier_revolution", seat });
+          } else if (decision.type === "play_cards") {
+            res = engineDispatch(this.state, {
+              type: "play_cards",
+              seat,
+              cardIds: decision.cardIds,
+              options: decision.options,
+            });
+          } else {
+            res = engineDispatch(this.state, { type: "pass", seat });
+          }
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, delay);
+      } else {
+        this.activeTimer = {
+          kind: "turn",
+          seat: 0,
+          startedAt: Date.now(),
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== 0) return;
+          const view = projectStateForSeat(this.state, 0);
+          const mySkill = view.seats[0].skillState;
+          let res: ReturnType<typeof engineDispatch>;
+          if (mySkill.kind === "rachel" && mySkill.draftPool.length > 0) {
+            res = engineDispatch(this.state, { type: "rachel_pick", seat: 0, cardIds: decideRachelPick(view) });
+          } else {
+            const decision = decideTurnAction(view, { conservative: true });
+            if (decision.type === "play_cards") {
+              res = engineDispatch(this.state, {
+                type: "play_cards",
+                seat: 0,
+                cardIds: decision.cardIds,
+                options: decision.options,
+              });
+            } else {
+              res = engineDispatch(this.state, { type: "pass", seat: 0 });
+            }
+          }
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, LOCAL_ACTION_TIMEOUT_MS);
+      }
       return;
     }
 
-    if (st.phase === "pending_resolve" && st.pendingResolve && st.pendingResolve.responderSeat !== 0) {
+    if (st.phase === "pending_resolve" && st.pendingResolve) {
       const pending = st.pendingResolve;
       const responder = pending.responderSeat;
-      const view = projectStateForSeat(st, responder);
+      if (responder === 0) {
+        const durationMs = pending.durationMs || 6000;
+        this.activeTimer = {
+          kind: "pending_resolve",
+          seat: 0,
+          startedAt: Date.now(),
+          durationMs,
+          bufferMs: 350,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
+          const cur = this.state.pendingResolve;
+          if (!cur || cur.responderSeat !== 0) return;
+          const res =
+            cur.kind === "bluff_challenge"
+              ? engineDispatch(this.state, { type: "challenge_bluff", seat: 0, challenge: false, timedOut: true })
+              : cur.kind === "judith_thorn"
+                ? engineDispatch(this.state, { type: "judith_thorn", seat: 0, choice: "skip", timedOut: true })
+                : engineDispatch(this.state, { type: "reaction_pass", seat: 0, timedOut: true });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, durationMs + 350);
+        return;
+      }
 
+      const view = projectStateForSeat(st, responder);
       if (pending.kind === "bluff_challenge") {
         const decision = decideBluffChallenge(view);
         this.aiTimer = setTimeout(() => {
@@ -444,8 +618,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           });
           if (res.ok) {
             this.state = res.state;
-            this.emit(res.events);
-            this.scheduleAI();
+            this.scheduleAndEmit(res.events);
           }
         }, decision.delayMs);
         return;
@@ -464,8 +637,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           });
           if (res.ok) {
             this.state = res.state;
-            this.emit(res.events);
-            this.scheduleAI();
+            this.scheduleAndEmit(res.events);
           }
         }, decision.delayMs);
         return;
@@ -489,8 +661,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
               });
         if (res.ok) {
           this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
+          this.scheduleAndEmit(res.events);
         }
       }, decision.delayMs);
     }
@@ -504,7 +675,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       connected: true,
       waitingForPlayers: false,
       humanCount: 1,
-      timer: null,
+      timer: this.activeTimer,
     };
   }
 

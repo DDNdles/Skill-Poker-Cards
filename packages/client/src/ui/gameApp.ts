@@ -119,7 +119,7 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function queryRequired<T extends HTMLElement>(selector: string): T {
+function queryRequired<T extends Element>(selector: string): T {
   const el = document.querySelector<T>(selector);
   if (!el) throw new Error(`Missing required DOM element: ${selector}`);
   return el;
@@ -231,6 +231,11 @@ export class SkillPokerApp {
   private readonly resultHeroSkillNoteEl = queryRequired<HTMLElement>("#result-hero-skill-note");
   private readonly rematchBtn = queryRequired<HTMLButtonElement>("#btn-rematch");
   private readonly rematchBtnLabel = queryRequired<HTMLElement>("#rematch-btn-label");
+  private readonly turnClockEl = queryRequired<HTMLElement>("#turn-clock");
+  private readonly turnClockSecEl = queryRequired<HTMLElement>("#turn-clock-sec");
+  private readonly turnClockLabelEl = queryRequired<HTMLElement>("#turn-clock-label");
+  private readonly turnClockHandEl = queryRequired<SVGGElement>("#turn-clock-hand");
+  private readonly playOriginBadgeEl = queryRequired<HTMLElement>("#play-origin-badge");
   private readonly cornersEl = document.querySelector<HTMLElement>(".corners");
 
   private readonly cards: AnimatedCard[] = [];
@@ -838,6 +843,8 @@ export class SkillPokerApp {
     this.hideAllInlineBars();
     this.rulesStripEl.hidden = true;
     this.doubleEl.hidden = true;
+    this.turnClockEl.hidden = true;
+    this.playOriginBadgeEl.hidden = true;
     this.statusEl.textContent = "";
     this.toastEl.hidden = true;
     this.reactionToggle.hidden = true;
@@ -992,6 +999,7 @@ export class SkillPokerApp {
           };
           const side = this.getRelativeSeatKey(event.seat);
           const charId = this.getSeatCharacterId(event.seat);
+          this.triggerDirectionalPlayCue(side, event.seat);
           if (!event.faceDown) {
             PaperSound.playCardPlay(
               event.combo.kind,
@@ -1677,44 +1685,79 @@ export class SkillPokerApp {
           );
         });
       });
-    } else if (this.pendingPlayFly) {
+    } else if (this.pendingPlayFly || (newPlayed.length > 0 && snapshot.lastPlaySeat !== null)) {
+      const prevPlayedSet = new Set(prevZones.played.map((c) => c.id));
       const flyInfo = this.pendingPlayFly;
       this.pendingPlayFly = null;
-      const originSide: RelativeSeatKey =
-        flyInfo.seat === rel.self ? "player" : flyInfo.seat === rel.left ? "left" : "right";
-      const isDomino =
-        flyInfo.comboKind === "straight" || flyInfo.comboKind === "double_straight";
-      const isHeavy =
-        flyInfo.comboKind === "bomb" ||
-        flyInfo.comboKind === "rocket" ||
-        flyInfo.comboKind === "four_two_singles" ||
-        flyInfo.comboKind === "four_two_pairs";
+      const incomingPlayed = newPlayed.filter((card) =>
+        flyInfo ? flyInfo.cardIds.has(card.id) || !prevPlayedSet.has(card.id) : !prevPlayedSet.has(card.id),
+      );
+      if (incomingPlayed.length > 0) {
+        const originSeat = flyInfo ? flyInfo.seat : snapshot.lastPlaySeat!;
+        const originSide: RelativeSeatKey =
+          originSeat === rel.self ? "player" : originSeat === rel.left ? "left" : "right";
+        const comboKind = flyInfo?.comboKind ?? snapshot.tableCombo?.kind ?? "single";
+        const isDomino = comboKind === "straight" || comboKind === "double_straight";
+        const isHeavy =
+          comboKind === "bomb" ||
+          comboKind === "rocket" ||
+          comboKind === "four_two_singles" ||
+          comboKind === "four_two_pairs";
+        const total = incomingPlayed.length;
 
-      newPlayed.forEach((card, idx) => {
-        if (!flyInfo.cardIds.has(card.id)) return;
-        motions.set(card, (item, goal) => {
-          if (originSide !== "player") {
-            const seatPose = this.desk.seats[originSide];
-            if (!prevZones[originSide].includes(item)) {
-              Motion.snap(item, { ...seatPose, flip: 180, alpha: 1 });
+        incomingPlayed.forEach((card, orderIdx) => {
+          const idx = newPlayed.indexOf(card);
+          const staggerIdx = originSide === "right" ? total - 1 - orderIdx : orderIdx;
+          motions.set(card, (item, goal) => {
+            let startX = item.pose.x;
+            if (originSide !== "player") {
+              const seatPose = this.desk.seats[originSide];
+              const edgeShift = originSide === "left" ? this.desk.mat.width * 0.04 : -this.desk.mat.width * 0.04;
+              const launchPose = createPose(
+                seatPose.x + edgeShift,
+                seatPose.y + (orderIdx - (total - 1) / 2) * 5,
+                Math.max(seatPose.size * 1.15, this.desk.middle.size * 0.56),
+                originSide === "left" ? -24 + orderIdx * 2.5 : 24 - orderIdx * 2.5,
+                115,
+                18,
+                1,
+              );
+              if (!prevZones[originSide].includes(item) || !this.roomInfo?.openHands) {
+                Motion.snap(item, launchPose);
+              }
+              startX = item.pose.x;
+            } else if (!prevZones.hand.includes(item)) {
+              const handCenterX = (this.desk.handStart + this.desk.handEnd) / 2;
+              const launchPose = createPose(
+                handCenterX + (orderIdx - (total - 1) / 2) * 24,
+                this.desk.height * 0.84,
+                this.desk.middle.size * 0.88,
+                (orderIdx - (total - 1) / 2) * 4,
+                0,
+                22,
+                1,
+              );
+              Motion.snap(item, launchPose);
+              startX = launchPose.x;
             }
-          }
-          item.element.style.zIndex = String(520 + idx);
-          if (isDomino) {
-            Motion.fly(item, goal, 198, idx * 24, 52, 28, "domino", {
-              x: this.desk.center + (goal.x - this.desk.center) * 0.62,
-            });
-          } else if (isHeavy) {
-            Motion.fly(item, goal, 212, idx * 14, 62, 40, "heavy", {
-              x: this.desk.center + (goal.x - this.desk.center) * 0.52,
-            });
-          } else {
-            Motion.fly(item, goal, 232, idx * 18, 40, 25, "slam", {
-              x: this.desk.center + (goal.x - this.desk.center) * 0.54,
-            });
-          }
+
+            // Bias curve slightly toward origin side so the directional sweep from left/right/bottom is unmistakable
+            const viaPoint =
+              originSide === "player"
+                ? null
+                : { x: startX + (goal.x - startX) * 0.34 };
+
+            item.element.style.zIndex = String(520 + (idx >= 0 ? idx : orderIdx));
+            if (isDomino) {
+              Motion.fly(item, goal, 300, staggerIdx * 28, 48, 28, "domino", viaPoint);
+            } else if (isHeavy) {
+              Motion.fly(item, goal, 340, staggerIdx * 18, 66, 42, "heavy", viaPoint);
+            } else {
+              Motion.fly(item, goal, 330, staggerIdx * 24, 44, 26, "slam", viaPoint);
+            }
+          });
         });
-      });
+      }
     }
 
     if (this.pendingGeneratedIds.size > 0) {
@@ -2086,6 +2129,7 @@ export class SkillPokerApp {
     }
 
     queryRequired<HTMLElement>("#played").hidden = snapshot.tableCards.length > 0;
+    this.syncPlayOriginBadge(snapshot);
 
     const stockFan = queryRequired<HTMLElement>("#stock-fan");
     const deckCap = queryRequired<HTMLElement>("#deck-caption");
@@ -2294,15 +2338,11 @@ export class SkillPokerApp {
         this.cutButton.title = `智计伏兵 · 手中剩余 ${sk.trappedCardIds.length} 张陷阱牌`;
         break;
       case "ogier":
-        labelEl.textContent = this.ogierRevolutionArmed
-          ? this.snapshot?.tableRuleState.revolutionActive
-            ? "复原就绪"
-            : "革命就绪"
-          : "REVOLT";
+        labelEl.textContent = this.snapshot?.tableRuleState.revolutionActive ? "复原秩序" : "逆转革命";
         countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
-        armed = this.ogierRevolutionArmed;
+        armed = false;
         awakened = Boolean(this.snapshot?.tableRuleState.revolutionActive);
-        this.cutButton.title = `逆转革命（全局）· 剩余 ${sk.charges} 次（点击切换全局大小倒转）`;
+        this.cutButton.title = `逆转革命（任意时刻立即发动）· 剩余 ${sk.charges} 次（点击立即切换全局 3 最大 / 2 最小）`;
         break;
       case "lancelot": {
         const doneCount = Number(sk.seenBlack) + Number(sk.seenRed);
@@ -2959,9 +2999,22 @@ export class SkillPokerApp {
         ? "双接第 2 手必须继续压制"
         : "过牌";
 
+    const isOgierAnytime =
+      mySeat.skillState.kind === "ogier" &&
+      mySeat.skillState.charges > 0 &&
+      (snapshot.phase === "turn_play" ||
+        snapshot.phase === "pending_resolve" ||
+        snapshot.phase === "decree_setup" ||
+        snapshot.phase === "trap_setup");
+
     this.cutButton.disabled =
       this.screen !== "table" ||
-      (!isCaesarWindow && !isMyTurn && !isTrapSetup && !isDecreeSetup && !isJudithWindow);
+      (!isCaesarWindow &&
+        !isMyTurn &&
+        !isTrapSetup &&
+        !isDecreeSetup &&
+        !isJudithWindow &&
+        !isOgierAnytime);
 
     // Table status hint
     if (this.screen === "table") {
@@ -3034,53 +3087,107 @@ export class SkillPokerApp {
   private syncCountdownTimer(roomInfo: SessionRoomInfo): void {
     this.clearCountdownInterval();
     const timer = roomInfo.timer;
-    if (!timer || timer.kind !== "pending_resolve" || timer.seat !== roomInfo.mySeat) {
+    const hideClock =
+      this.spectateMode ||
+      this.screen === "select" ||
+      this.screen === "result" ||
+      this.heroIntroActive ||
+      !timer ||
+      timer.kind === "landlord_reveal";
+
+    if (hideClock) {
+      this.turnClockEl.hidden = true;
+      this.turnClockEl.classList.remove("is-urgent");
       this.countdownTimerKey = "";
       this.lastCountdownSecond = -1;
       return;
     }
-    const timerKey = `${timer.startedAt}:${timer.durationMs}:${timer.seat}`;
+
+    const timerKey = `${timer.kind}:${timer.startedAt}:${timer.durationMs}:${timer.seat}`;
     if (timerKey !== this.countdownTimerKey) {
       this.countdownTimerKey = timerKey;
       this.lastCountdownSecond = -1;
     }
 
-    const ring = this.isMyCaesarWindow()
-      ? this.caesarTimerRing
-      : this.isMyChallengeWindow()
-        ? this.challengeTimerRing
-        : this.isMyJudithWindow()
-          ? this.judithTimerRing
-          : null;
-    const secEl = this.isMyCaesarWindow()
-      ? this.caesarTimerSec
-      : this.isMyChallengeWindow()
-        ? this.challengeTimerSec
-        : this.isMyJudithWindow()
-          ? this.judithTimerSec
-          : null;
-    if (!ring || !secEl) return;
+    const isPendingSelf = timer.kind === "pending_resolve" && timer.seat === roomInfo.mySeat;
+    const ring = isPendingSelf
+      ? this.isMyCaesarWindow()
+        ? this.caesarTimerRing
+        : this.isMyChallengeWindow()
+          ? this.challengeTimerRing
+          : this.isMyJudithWindow()
+            ? this.judithTimerRing
+            : null
+      : null;
+    const secEl = isPendingSelf
+      ? this.isMyCaesarWindow()
+        ? this.caesarTimerSec
+        : this.isMyChallengeWindow()
+          ? this.challengeTimerSec
+          : this.isMyJudithWindow()
+            ? this.judithTimerSec
+            : null
+      : null;
 
+    const totalSec = Math.max(1, Math.round(timer.durationMs / 1000));
+    const who = this.getRelativeLabelForSeat(timer.seat);
+    const kindTag =
+      timer.kind === "bid"
+        ? `抢地主 · 限${totalSec}s`
+        : timer.kind === "doubling"
+          ? `${who}加倍 · 限${totalSec}s`
+          : timer.kind === "decree_setup"
+            ? `${who}敕令 · 限${totalSec}s`
+            : timer.kind === "trap_setup"
+              ? `${who}布伏 · 限${totalSec}s`
+              : timer.kind === "pending_resolve"
+                ? `${who}响应 · ${totalSec}s`
+                : timer.seat === roomInfo.mySeat
+                  ? `你出牌 · 限${totalSec}s`
+                  : `${who}思考`;
+
+    this.turnClockLabelEl.textContent = kindTag;
+    this.turnClockEl.hidden = false;
+
+    const totalMs = Math.max(1000, timer.durationMs);
     const endTime = timer.startedAt + timer.bufferMs + timer.durationMs;
     const tick = (): void => {
-      const remainingMs = endTime - Date.now();
-      if (remainingMs <= 2000 && remainingMs > 0) {
-        ring.hidden = false;
-        const seconds = Math.ceil(remainingMs / 1000);
-        secEl.textContent = String(seconds);
-        if (seconds !== this.lastCountdownSecond) {
-          this.lastCountdownSecond = seconds;
-          PaperSound.play("countdown", { seat: this.getRelativeSeatKey(timer.seat) });
-        }
-      } else {
-        ring.hidden = true;
+      const remainingMs = Math.max(0, endTime - Date.now());
+      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      const elapsedRatio = Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
+      const sweepDeg = Math.round(elapsedRatio * 360);
+
+      this.turnClockSecEl.textContent = `${seconds}s`;
+      if (!this.reducedMotion.matches) {
+        this.turnClockHandEl.style.transform = `rotate(${sweepDeg}deg)`;
       }
+
+      const urgent =
+        remainingMs > 0 &&
+        ((timer.kind === "pending_resolve" && remainingMs <= 2000) ||
+          (timer.kind !== "pending_resolve" && timer.seat === roomInfo.mySeat && remainingMs <= 5000));
+      this.turnClockEl.classList.toggle("is-urgent", urgent);
+
+      if (ring && secEl) {
+        if (remainingMs <= 2000 && remainingMs > 0) {
+          ring.hidden = false;
+          secEl.textContent = String(seconds);
+        } else {
+          ring.hidden = true;
+        }
+      }
+
+      if (urgent && seconds !== this.lastCountdownSecond) {
+        this.lastCountdownSecond = seconds;
+        PaperSound.play("countdown", { seat: this.getRelativeSeatKey(timer.seat) });
+      }
+
       if (remainingMs <= 0) {
         this.clearCountdownInterval();
       }
     };
     tick();
-    this.countdownInterval = setInterval(tick, 120);
+    this.countdownInterval = setInterval(tick, 140);
   }
 
   private clearCountdownInterval(): void {
@@ -3088,9 +3195,65 @@ export class SkillPokerApp {
       clearInterval(this.countdownInterval);
       this.countdownInterval = null;
     }
+    this.turnClockEl.classList.remove("is-urgent");
     this.caesarTimerRing.hidden = true;
     this.challengeTimerRing.hidden = true;
     this.judithTimerRing.hidden = true;
+  }
+
+  private syncPlayOriginBadge(snapshot: PlayerViewState): void {
+    const hasTable = snapshot.tableCards.length > 0 || this.alexandreHoldCards.length > 0;
+    if (this.screen !== "table" || !hasTable || snapshot.lastPlaySeat === null) {
+      this.playOriginBadgeEl.hidden = true;
+      return;
+    }
+    const side = this.getRelativeSeatKey(snapshot.lastPlaySeat);
+    const label = this.getRelativeLabelForSeat(snapshot.lastPlaySeat);
+    const arrowText =
+      side === "left" ? `${label}出牌 ▸` : side === "right" ? `◂ ${label}出牌` : `▴ ${label}出牌`;
+    const nextClass = `play-origin-badge from-${side}`;
+    if (this.playOriginBadgeEl.textContent !== arrowText || this.playOriginBadgeEl.className !== nextClass) {
+      this.playOriginBadgeEl.className = nextClass;
+      this.playOriginBadgeEl.textContent = arrowText;
+    }
+    this.playOriginBadgeEl.hidden = false;
+  }
+
+  private triggerDirectionalPlayCue(side: RelativeSeatKey, absSeat: SeatIndex): void {
+    if (this.reducedMotion.matches) return;
+    // 1. Directional seat bust lunge toward the table
+    const bust = document.querySelector<HTMLElement>(`[data-seat="${side}"] .bust`);
+    if (bust) {
+      const dx = side === "left" ? 16 : side === "right" ? -16 : 0;
+      const dy = side === "player" ? -12 : 4;
+      bust.animate(
+        [
+          { transform: "translate(0, 0) scale(1)" },
+          { transform: `translate(${dx}px, ${dy}px) scale(1.045)`, offset: 0.32 },
+          { transform: "translate(0, 0) scale(1)" },
+        ],
+        { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+    }
+
+    // 2. Paper-cut directional wind streak sweeping from that seat into the felt center
+    const vfxLayer = document.querySelector<HTMLElement>("#table-vfx-layer");
+    if (vfxLayer) {
+      const streak = document.createElement("span");
+      streak.className = `play-direction-streak from-${side}`;
+      vfxLayer.append(streak);
+      setTimeout(() => streak.remove(), 460);
+    }
+
+    // 3. Re-trigger origin badge entrance animation immediately
+    const label = this.getRelativeLabelForSeat(absSeat);
+    const arrowText =
+      side === "left" ? `${label}出牌 ▸` : side === "right" ? `◂ ${label}出牌` : `▴ ${label}出牌`;
+    this.playOriginBadgeEl.hidden = false;
+    this.playOriginBadgeEl.textContent = arrowText;
+    this.playOriginBadgeEl.className = "play-origin-badge";
+    void this.playOriginBadgeEl.offsetWidth;
+    this.playOriginBadgeEl.className = `play-origin-badge from-${side}`;
   }
 
   private isMyCaesarWindow(): boolean {
@@ -3352,11 +3515,9 @@ export class SkillPokerApp {
       this.alexandreHoldCards = [];
       if (this.snapshot && this.snapshot.tableCards.length === 0) {
         this.reconcileCardZones(this.snapshot);
+        this.syncPlayOriginBadge(this.snapshot);
       }
     }, holdMs);
-    if (this.snapshot && this.snapshot.tableCards.length === 0) {
-      this.reconcileCardZones(this.snapshot);
-    }
   }
 
   private clearAlexandreHold(): void {
@@ -3855,30 +4016,27 @@ export class SkillPokerApp {
           );
         }
         return;
-      case "ogier":
-        if (!isMyTurn) {
-          this.showToast(
-            `♠J 逆转革命（全局，剩 ${sk.charges} 次）· 轮到你出牌时点击，可切换本局全局 3 最大 / 2 最小`,
-            SKILL_TOAST_MS,
-          );
-          return;
-        }
+      case "ogier": {
         if (sk.charges <= 0) {
           this.showToast("逆转革命次数已用尽", 3200);
           return;
         }
-        this.ogierRevolutionArmed = !this.ogierRevolutionArmed;
+        const canRevoltNow =
+          this.snapshot.phase === "turn_play" ||
+          this.snapshot.phase === "pending_resolve" ||
+          this.snapshot.phase === "decree_setup" ||
+          this.snapshot.phase === "trap_setup";
+        if (!canRevoltNow) {
+          this.showToast(
+            `♠J 逆转革命（剩 ${sk.charges} 次）· 牌局开打后任意时刻点击均可立即切换全局大小倒转！`,
+            SKILL_TOAST_MS,
+          );
+          return;
+        }
         PaperSound.play("ui_tab");
-        this.showToast(
-          this.ogierRevolutionArmed
-            ? this.snapshot.tableRuleState.revolutionActive
-              ? "⚡ 秩序复原已就绪 · 点击出牌即可结束全局革命，恢复 2 最大、3 最小！"
-              : "⚡ 全局革命已就绪 · 点击出牌即令本局全局 3 最大、2 最小（双王不变）！"
-            : "已取消逆转革命就绪",
-          3600,
-        );
-        this.syncHUD(this.snapshot, this.roomInfo!);
+        void this.dispatchAction({ type: "ogier_revolution" });
         return;
+      }
       case "lancelot": {
         const prog = `${sk.seenBlack ? "✓黑牌" : "○黑牌"} / ${sk.seenRed ? "✓红牌" : "○红牌"}`;
         this.showToast(

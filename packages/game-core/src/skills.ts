@@ -197,13 +197,6 @@ const caesarHooks: CharacterSkillHooks = {
   },
 };
 
-const ARGINE_MISSION_KINDS: readonly ArgineMissionKind[] = [
-  "specific_single",
-  "straight",
-  "triple_group",
-  "double_straight",
-] as const;
-
 export function matchesArgineMission(
   mission: ArgineMission,
   cards: readonly Card[],
@@ -212,6 +205,8 @@ export function matchesArgineMission(
   switch (mission.kind) {
     case "specific_single":
       return combo.kind === "single" && cards.length === 1 && cards[0]?.rank === mission.targetRank;
+    case "pair":
+      return combo.kind === "pair";
     case "straight":
       return combo.kind === "straight";
     case "triple_group":
@@ -219,6 +214,65 @@ export function matchesArgineMission(
     case "double_straight":
       return combo.kind === "double_straight";
   }
+}
+
+function detectArgineHandMissionKinds(hand: readonly Card[]): ArgineMissionKind[] {
+  const rankCounts = new Map<number, number>();
+  for (const c of hand) {
+    rankCounts.set(c.rankValue, (rankCounts.get(c.rankValue) ?? 0) + 1);
+  }
+
+  const eligible: ArgineMissionKind[] = [];
+
+  // Check straight (5+ consecutive ranks in 3..A)
+  let run = 0;
+  let hasStraight = false;
+  for (let r = 3; r <= 14; r += 1) {
+    if ((rankCounts.get(r) ?? 0) >= 1) {
+      run += 1;
+      if (run >= 5) {
+        hasStraight = true;
+        break;
+      }
+    } else {
+      run = 0;
+    }
+  }
+  if (hasStraight) eligible.push("straight");
+
+  // Check double_straight (3+ consecutive pairs in 3..A)
+  let pairRun = 0;
+  let hasDoubleStraight = false;
+  for (let r = 3; r <= 14; r += 1) {
+    if ((rankCounts.get(r) ?? 0) >= 2) {
+      pairRun += 1;
+      if (pairRun >= 3) {
+        hasDoubleStraight = true;
+        break;
+      }
+    } else {
+      pairRun = 0;
+    }
+  }
+  if (hasDoubleStraight) eligible.push("double_straight");
+
+  // Check triple (any rank 3..2 with count >= 3)
+  let hasTriple = false;
+  let hasPair = false;
+  for (let r = 3; r <= 15; r += 1) {
+    const cnt = rankCounts.get(r) ?? 0;
+    if (cnt >= 3) hasTriple = true;
+    if (cnt >= 2) hasPair = true;
+  }
+  if (hasTriple) eligible.push("triple_group");
+  if (hasPair) eligible.push("pair");
+
+  // Always allow a specific single card actually held in hand
+  if (hand.length > 0) {
+    eligible.push("specific_single");
+  }
+
+  return eligible;
 }
 
 export function assignArgineMission(
@@ -229,22 +283,29 @@ export function assignArgineMission(
   const seat = state.seats[seatIndex];
   if (seat.skillState.kind !== "argine") return;
 
+  const eligibleKinds = detectArgineHandMissionKinds(seat.hand);
   const [nextRng1, roll1] = nextRandom(state.rngState);
   state.rngState = nextRng1;
-  const kind = ARGINE_MISSION_KINDS[Math.floor(roll1 * ARGINE_MISSION_KINDS.length)] ?? "triple_group";
+  const kind = eligibleKinds[Math.floor(roll1 * eligibleKinds.length)] ?? "specific_single";
 
   let mission: ArgineMission;
   if (kind === "specific_single") {
     const normalCards = seat.hand.filter((c) => c.suit !== "JOKER");
-    const uniqueRanks = [...new Set((normalCards.length > 0 ? normalCards : seat.hand).map((c) => c.rank))];
+    const pool = normalCards.length > 0 ? normalCards : seat.hand;
+    const counts = new Map<Card["rank"], number>();
+    for (const c of pool) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+    const soloRanks = [...counts.entries()].filter(([, cnt]) => cnt === 1).map(([rank]) => rank);
+    const uniqueRanks = soloRanks.length > 0 ? soloRanks : [...counts.keys()];
     const [nextRng2, roll2] = nextRandom(state.rngState);
     state.rngState = nextRng2;
-    const targetRank = uniqueRanks[Math.floor(roll2 * uniqueRanks.length)] ?? "8";
+    const targetRank = uniqueRanks[Math.floor(roll2 * uniqueRanks.length)] ?? pool[0]?.rank ?? "8";
     mission = {
       kind: "specific_single",
       targetRank,
       label: `打出单张 ${targetRank}`,
     };
+  } else if (kind === "pair") {
+    mission = { kind: "pair", label: "打出任意对子" };
   } else if (kind === "straight") {
     mission = { kind: "straight", label: "打出任意顺子" };
   } else if (kind === "double_straight") {

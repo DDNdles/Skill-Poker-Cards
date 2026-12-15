@@ -271,6 +271,8 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
             res = dispatch(state, { type: "rachel_pick", seat, cardIds: action.cardIds });
           } else if (action.type === "switch_decree") {
             res = dispatch(state, { type: "switch_decree", seat, decreeId: action.decreeId });
+          } else if (action.type === "ogier_revolution") {
+            res = dispatch(state, { type: "ogier_revolution", seat });
           } else if (action.type === "play_cards") {
             res = dispatch(state, {
               type: "play_cards",
@@ -313,5 +315,7 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
     expect(eventCounts.get("LANCELOT_COLOR_LOCKED") ?? 0).toBeGreaterThan(0);
     expect(eventCounts.get("DOUBLE_CHOSEN") ?? 0).toBeGreaterThan(0);
     expect(eventCounts.get("JUDITH_THORN_TRIGGERED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("OGIER_REVOLUTION_TRIGGERED") ?? 0).toBeGreaterThan(0);
+    expect(eventCounts.get("BLUFF_PLAYED") ?? 0).toBeGreaterThan(0);
   });
 });

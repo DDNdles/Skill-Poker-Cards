@@ -4,9 +4,11 @@ import { CHARLES_DECREES } from "../characters.js";
 import {
   analyzeCombo,
   boostRankInOrder,
+  buildComboFromBluffClaim,
   canBeat,
   checkTableRuleConstraints,
   classifyColorPattern,
+  effectiveCompareRank,
   findMovesContainingAllCards,
   generateLegalMoves,
   hasAnyBeatingMove,
@@ -16,6 +18,7 @@ import { buildCaesarRuleContext, buildComboRuleContextFromView, getActiveBeatTar
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
 import type {
   BidValue,
+  BluffClaimInput,
   Card,
   CardId,
   CharlesDecreeId,
@@ -30,9 +33,15 @@ import type {
 export type TurnDecision =
   | { readonly type: "play_cards"; readonly cardIds: readonly CardId[]; readonly options?: PlayCardsOptions }
   | { readonly type: "switch_decree"; readonly decreeId: CharlesDecreeId }
+  | { readonly type: "ogier_revolution" }
   | { readonly type: "rachel_draw" }
   | { readonly type: "rachel_pick"; readonly cardIds: readonly CardId[] }
   | { readonly type: "pass" };
+
+export interface OgierInstantDecision {
+  readonly trigger: boolean;
+  readonly delayMs: number;
+}
 
 export type CaesarReactionDecision =
   | {
@@ -210,6 +219,320 @@ function getTeammateSeat(view: PlayerViewState): SeatIndex | null {
   return null;
 }
 
+function evaluateHandOrderControl(hand: readonly Card[], revolutionActive: boolean): number {
+  const counts = new Map<number, number>();
+  for (const c of hand) {
+    counts.set(c.rankValue, (counts.get(c.rankValue) ?? 0) + 1);
+  }
+  let score = 0;
+  for (const [rankValue, count] of counts) {
+    if (rankValue >= 16) continue; // Jokers invariant under revolution
+    const eff = effectiveCompareRank(rankValue, revolutionActive);
+    if (eff === 15) score += count * 3.4 + (count >= 2 ? 1.5 : 0);
+    else if (eff === 14) score += count * 2.4 + (count >= 2 ? 1.0 : 0);
+    else if (eff === 13) score += count * 1.4 + (count >= 2 ? 0.5 : 0);
+    else if (eff === 12) score += count * 0.6;
+    else if (eff <= 5 && count === 1) score -= 0.55;
+  }
+  return score;
+}
+
+function pickWeakestTrashCards(hand: readonly Card[], count: number, revolutionActive: boolean): Card[] {
+  const rankCounts = new Map<number, number>();
+  for (const c of hand) {
+    rankCounts.set(c.rankValue, (rankCounts.get(c.rankValue) ?? 0) + 1);
+  }
+  const scored = hand.map((card) => {
+    const cnt = rankCounts.get(card.rankValue) ?? 1;
+    const eff = effectiveCompareRank(card.rankValue, revolutionActive);
+    // Prefer dumping isolated low cards; strongly avoid breaking bombs or discarding Jokers/top cards
+    let keepCost = eff * 2;
+    if (card.suit === "JOKER") keepCost += 40;
+    if (cnt === 4) keepCost += 50;
+    else if (cnt === 3) keepCost += 18;
+    else if (cnt === 2) keepCost += 9;
+    return { card, keepCost };
+  });
+  scored.sort((a, b) => a.keepCost - b.keepCost);
+  return scored.slice(0, count).map((x) => x.card);
+}
+
+function tryBuildBlackJokerBluff(
+  view: PlayerViewState,
+  candidates: readonly Card[][],
+  beatTarget: Combo | null,
+  ruleCtx: ComboRuleContext,
+  isLead: boolean,
+  rng: () => number,
+): TurnDecision | null {
+  const hand = view.myHand;
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind !== "joker_black" || mySeat.skillState.charges <= 0) return null;
+  if (hand.length < 2) return null;
+
+  const rev = view.tableRuleState.revolutionActive;
+  const opponentDanger = getOpponentMinHandCount(view) <= 4;
+
+  const makeBluff = (cards: readonly Card[], claim: BluffClaimInput): TurnDecision | null => {
+    if (cards.length < 1 || cards.length > 5 || cards.length >= hand.length) return null;
+    const combo = buildComboFromBluffClaim(claim, cards.length);
+    if (!combo) return null;
+    if (!isLead && !canBeat(combo, beatTarget, ruleCtx)) return null;
+    return {
+      type: "play_cards",
+      cardIds: cards.map((c) => c.id),
+      options: { bluffClaim: claim },
+    };
+  };
+
+  if (!isLead && beatTarget) {
+    // Do not waste bluff on a teammate's play
+    if (view.lastPlaySeat !== null && isSameTeam(view, view.viewerSeat, view.lastPlaySeat)) {
+      return null;
+    }
+
+    const naturalNonBomb = candidates.filter((m) => (analyzeCombo(m, ruleCtx)?.bombTier ?? 1) === 0);
+
+    // 1) Truth Trap while following: lay down a REAL strong beating play (2..5 cards) face-down to bait a failed challenge!
+    if (naturalNonBomb.length > 0 && rng() < 0.42) {
+      const strongTruth = naturalNonBomb.find((m) => {
+        if (m.length < 2 || m.length > 5 || m.length >= hand.length) return false;
+        const c = analyzeCombo(m, ruleCtx);
+        if (!c) return false;
+        return (
+          c.kind === "triple" ||
+          c.kind === "triple_one" ||
+          c.kind === "triple_pair" ||
+          c.kind === "straight" ||
+          (c.kind === "pair" && effectiveCompareRank(c.mainRank, rev) >= 12)
+        );
+      });
+      if (strongTruth) {
+        const real = analyzeCombo(strongTruth, ruleCtx);
+        if (real) {
+          const decision = makeBluff(strongTruth, {
+            kind: real.kind,
+            mainRank: real.mainRank,
+            length: real.length,
+            chainLength: real.chainLength,
+          });
+          if (decision) return decision;
+        }
+      }
+    }
+
+    // 2) Smart Bluff when unable to beat naturally (or only holding bombs)
+    if (naturalNonBomb.length === 0 && rng() < (opponentDanger ? 0.85 : 0.7)) {
+      if (
+        beatTarget.bombTier === 0 &&
+        beatTarget.length >= 1 &&
+        beatTarget.length <= 5 &&
+        hand.length > beatTarget.length &&
+        (beatTarget.kind === "single" ||
+          beatTarget.kind === "pair" ||
+          beatTarget.kind === "triple" ||
+          beatTarget.kind === "triple_one" ||
+          beatTarget.kind === "triple_pair" ||
+          beatTarget.kind === "straight")
+      ) {
+        let claimRank: number | null = null;
+        if (beatTarget.kind === "single") {
+          if (beatTarget.mainRank === 16) {
+            claimRank = 17;
+          } else if (beatTarget.mainRank < 16) {
+            const eff = effectiveCompareRank(beatTarget.mainRank, rev);
+            if (eff >= 15) {
+              claimRank = rng() < 0.5 ? 16 : 17;
+            } else {
+              const step = eff <= 12 && rng() < 0.45 ? 2 : 1;
+              claimRank = boostRankInOrder(beatTarget.mainRank, step, rev);
+            }
+          }
+        } else if (beatTarget.kind === "straight") {
+          // 5-card straight only allows normal sequential top rank 7..14
+          if (beatTarget.length === 5 && beatTarget.mainRank < 14) {
+            claimRank = Math.min(14, beatTarget.mainRank + 1);
+          }
+        } else {
+          // pair / triple / triple_one / triple_pair (ranks 3..15)
+          const eff = effectiveCompareRank(beatTarget.mainRank, rev);
+          if (eff < 15) {
+            const step = eff <= 12 && rng() < 0.4 ? 2 : 1;
+            claimRank = boostRankInOrder(beatTarget.mainRank, step, rev);
+          }
+        }
+
+        if (claimRank !== null) {
+          const trash = pickWeakestTrashCards(hand, beatTarget.length, rev);
+          const decision = makeBluff(trash, {
+            kind: beatTarget.kind,
+            mainRank: claimRank,
+            length: beatTarget.length,
+            chainLength: beatTarget.kind === "straight" ? 5 : 1,
+          });
+          if (decision) return decision;
+        }
+      }
+
+      // Bluff a 4-card bomb when stuck against a big play or low-card opponent
+      if (beatTarget.bombTier <= 1 && hand.length >= 5 && (opponentDanger || rng() < 0.5)) {
+        const minBombEff = beatTarget.bombTier === 1 ? effectiveCompareRank(beatTarget.mainRank, rev) + 1 : 10;
+        const candidateRanks = [14, 15, 13, 12, 11, 3, 4, 5].filter((r) => {
+          const eff = effectiveCompareRank(r, rev);
+          if (eff < minBombEff) return false;
+          const discarded = view.discardCards.filter((c) => c.rankValue === r).length;
+          return discarded === 0;
+        });
+        const bombRank = candidateRanks[0];
+        if (bombRank !== undefined) {
+          const trash = pickWeakestTrashCards(hand, 4, rev);
+          const decision = makeBluff(trash, {
+            kind: "bomb",
+            mainRank: bombRank,
+            length: 4,
+            chainLength: 1,
+          });
+          if (decision) return decision;
+        }
+      }
+
+      // Bluff a rocket if opponent is about to win and neither Joker is visibly discarded
+      if (
+        beatTarget.bombTier <= 1 &&
+        hand.length >= 3 &&
+        opponentDanger &&
+        !view.discardCards.some((c) => c.suit === "JOKER")
+      ) {
+        const trash = pickWeakestTrashCards(hand, 2, rev);
+        const decision = makeBluff(trash, {
+          kind: "rocket",
+          mainRank: 17,
+          length: 2,
+          chainLength: 1,
+        });
+        if (decision) return decision;
+      }
+    }
+    return null;
+  }
+
+  // Leading with Black Joker: either Truth Trap OR Tempo Bluff!
+  if (isLead && hand.length >= 4) {
+    // 1) Truth Trap Lead (~38%): play a real strong 2..5 card combo face-down!
+    if (rng() < 0.38) {
+      const strongLeads = candidates.filter((m) => {
+        if (m.length < 2 || m.length > 5 || m.length >= hand.length) return false;
+        const c = analyzeCombo(m, ruleCtx);
+        if (!c || c.bombTier >= 1) return false;
+        return (
+          c.kind === "triple_one" ||
+          c.kind === "triple_pair" ||
+          c.kind === "straight" ||
+          (c.kind === "pair" && effectiveCompareRank(c.mainRank, rev) >= 13)
+        );
+      });
+      const picked = strongLeads[0];
+      if (picked) {
+        const real = analyzeCombo(picked, ruleCtx);
+        if (real) {
+          const decision = makeBluff(picked, {
+            kind: real.kind,
+            mainRank: real.mainRank,
+            length: real.length,
+            chainLength: real.chainLength,
+          });
+          if (decision) return decision;
+        }
+      }
+    }
+
+    // 2) Tempo Bluff Lead (~32% when holding >= 6 cards): shed 2..5 trash cards claiming a strong combo
+    if (hand.length >= 6 && rng() < 0.32) {
+      const roll = rng();
+      if (roll < 0.4 && hand.length >= 7) {
+        // Dump 4 trash cards as a Triple+1 of K or Q (or 5/4 under revolution)
+        const claimRank = rev ? 5 : 13;
+        const trash = pickWeakestTrashCards(hand, 4, rev);
+        const decision = makeBluff(trash, {
+          kind: "triple_one",
+          mainRank: claimRank,
+          length: 4,
+          chainLength: 1,
+        });
+        if (decision) return decision;
+      } else if (roll < 0.72 && hand.length >= 7) {
+        // Dump 5 trash cards as a 5-card straight (10-J-Q-K-A)
+        const trash = pickWeakestTrashCards(hand, 5, rev);
+        const decision = makeBluff(trash, {
+          kind: "straight",
+          mainRank: 14,
+          length: 5,
+          chainLength: 5,
+        });
+        if (decision) return decision;
+      } else {
+        // Dump 2 trash cards as a high pair (A or 4 under revolution)
+        const claimRank = rev ? 4 : 14;
+        const trash = pickWeakestTrashCards(hand, 2, rev);
+        const decision = makeBluff(trash, {
+          kind: "pair",
+          mainRank: claimRank,
+          length: 2,
+          chainLength: 1,
+        });
+        if (decision) return decision;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Evaluates whether an AI Ogier wants to trigger 【逆转革命】 instantaneously OFF-TURN
+ * (since Ogier can activate at any time during active play!).
+ */
+export function decideOgierInstantRevolution(
+  view: PlayerViewState,
+  options?: AIDecisionOptions,
+): OgierInstantDecision {
+  const rng = options?.rng ?? Math.random;
+  const conservative = options?.conservative ?? false;
+  if (conservative || view.phase !== "turn_play" || view.currentSeat === view.viewerSeat) {
+    return { trigger: false, delayMs: 0 };
+  }
+  const mySeat = view.seats[view.viewerSeat];
+  if (mySeat.skillState.kind !== "ogier" || mySeat.skillState.charges <= 0 || view.myHand.length < 2) {
+    return { trigger: false, delayMs: 0 };
+  }
+  if (
+    view.lastPlaySeat === null ||
+    isSameTeam(view, view.viewerSeat, view.lastPlaySeat) ||
+    !view.tableCombo ||
+    view.tableCombo.bombTier >= 1
+  ) {
+    return { trigger: false, delayMs: 0 };
+  }
+
+  const rev = view.tableRuleState.revolutionActive;
+  const playedEff = effectiveCompareRank(view.tableCombo.mainRank, rev);
+  // Only interrupt off-turn when an opponent just slammed a dominant normal card (K/A/2 in normal; 5/4/3 in rev)
+  if (playedEff < 13) return { trigger: false, delayMs: 0 };
+
+  const curCtrl = evaluateHandOrderControl(view.myHand, rev);
+  const altCtrl = evaluateHandOrderControl(view.myHand, !rev);
+  const oppLow = view.seats[view.lastPlaySeat].handCount <= 4;
+
+  // Flipping immediately demotes the opponent's K/A/2 into a tiny 5/4/3 (or vice versa)
+  const worthIt =
+    (oppLow && altCtrl >= curCtrl - 1.2) ||
+    (playedEff >= 14 && altCtrl >= curCtrl + 1.4) ||
+    altCtrl >= curCtrl + 3.0;
+
+  if (!worthIt) return { trigger: false, delayMs: 0 };
+  return { trigger: true, delayMs: Math.round(520 + rng() * 380) };
+}
+
 function scoreMove(
   hand: readonly Card[],
   move: readonly Card[],
@@ -223,29 +546,31 @@ function scoreMove(
 
   if (remaining.length === 0) return 100_000;
 
+  const rev = view.tableRuleState.revolutionActive;
+  const effRank = effectiveCompareRank(combo.mainRank, rev);
   const opponentDanger = getOpponentMinHandCount(view) <= 2;
   const beforeTurns = estimateHandTurns(hand);
   const afterTurns = estimateHandTurns(remaining);
   const turnGain = beforeTurns - afterTurns;
 
-  let value = turnGain * 24 + move.length * 4.5 - combo.mainRank * 1.65;
+  let value = turnGain * 24 + move.length * 4.5 - effRank * 1.65;
 
   if (isLead) {
     if (combo.kind === "straight" || combo.kind === "double_straight" || combo.kind.startsWith("airplane")) {
       value += 14 + move.length * 1.4;
     } else if (combo.kind === "triple_one" || combo.kind === "triple_pair") {
       value += 10;
-    } else if (combo.kind === "pair" && combo.mainRank <= 12) {
+    } else if (combo.kind === "pair" && effRank <= 12) {
       value += 4;
     }
-    if (combo.kind === "single" && combo.mainRank >= 15 && remaining.length > 2) {
+    if (combo.kind === "single" && effRank >= 15 && remaining.length > 2) {
       value -= 12;
     }
     const teammate = getTeammateSeat(view);
-    if (teammate !== null && view.seats[teammate].handCount === 1 && combo.kind === "single" && combo.mainRank <= 10) {
+    if (teammate !== null && view.seats[teammate].handCount === 1 && combo.kind === "single" && effRank <= 10) {
       value += 35;
     }
-    if (opponentDanger && combo.kind === "single" && combo.mainRank <= 11) {
+    if (opponentDanger && combo.kind === "single" && effRank <= 11) {
       value -= 30;
     }
   } else {
@@ -262,7 +587,7 @@ function scoreMove(
         value -= 25;
       }
     }
-    if (opponentDanger && combo.mainRank >= 14) {
+    if (opponentDanger && effRank >= 14) {
       value += 10;
     }
   }
@@ -288,7 +613,7 @@ function scoreMove(
     mySeat.skillState.trappedCardIds.length > 0 &&
     remaining.length >= 3 &&
     combo.bombTier === 0 &&
-    combo.mainRank <= 13
+    effRank <= 13
   ) {
     const trapSet = new Set(mySeat.skillState.trappedCardIds);
     if (move.some((c) => trapSet.has(c.id))) value += 10;
@@ -431,7 +756,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     if (
       beatTarget &&
       (beatTarget.bombTier >= 1 ||
-        beatTarget.mainRank >= 13 ||
+        effectiveCompareRank(beatTarget.mainRank, view.tableRuleState.revolutionActive) >= 13 ||
         teammate.handCount <= 3 ||
         isDoubleReceiveFirst)
     ) {
@@ -441,34 +766,41 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
 
   const candidates = generateLegalMoves(hand, beatTarget, { maxMoves: 96, ruleCtx });
 
-  // Ogier active 【逆转革命】(global toggle): if unable to beat normally, try flipping global revolution!
+  // Ogier active 【逆转革命】(anytime global toggle):
+  // 1) Tactical counter-beat when unable to beat opponent without a bomb
+  // 2) Proactive hand-control revolution on lead when reversed order dramatically boosts our hand control (or restoring normal order when only high cards remain!)
   if (
     !conservative &&
-    !isLead &&
     mySeat.skillState.kind === "ogier" &&
     mySeat.skillState.charges > 0 &&
-    beatTarget &&
-    beatTarget.bombTier === 0 &&
-    ((!view.tableRuleState.revolutionActive && beatTarget.mainRank >= 13) ||
-      (view.tableRuleState.revolutionActive && beatTarget.mainRank <= 5)) &&
-    candidates.length === 0
+    hand.length >= 2
   ) {
-    const nextRev = !view.tableRuleState.revolutionActive;
-    const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: nextRev };
-    const revMoves = generateLegalMoves(hand, beatTarget, { maxMoves: 24, ruleCtx: revCtx });
-    const nonBombRev = revMoves.find((m) => {
-      if ((analyzeCombo(m, revCtx)?.bombTier ?? 1) !== 0) return false;
-      if (!isDoubleReceiveFirst) return true;
-      const moveSet = new Set(m.map((c) => c.id));
-      const rem = hand.filter((c) => !moveSet.has(c.id));
-      return rem.length === 0 || hasAnyBeatingMove(rem, beatTarget, revCtx);
-    });
-    if (nonBombRev) {
-      return {
-        type: "play_cards",
-        cardIds: nonBombRev.map((c) => c.id),
-        options: { ogierRevolution: true },
-      };
+    const rev = view.tableRuleState.revolutionActive;
+    const curCtrl = evaluateHandOrderControl(hand, rev);
+    const altCtrl = evaluateHandOrderControl(hand, !rev);
+    const opponentDanger = getOpponentMinHandCount(view) <= 3;
+
+    if (!isLead && beatTarget && beatTarget.bombTier === 0) {
+      const nonBombCandidates = candidates.filter((m) => (analyzeCombo(m, ruleCtx)?.bombTier ?? 1) === 0);
+      if (nonBombCandidates.length === 0) {
+        const revCtx: ComboRuleContext = { ...ruleCtx, revolutionActive: !rev };
+        const revMoves = generateLegalMoves(hand, beatTarget, { maxMoves: 24, ruleCtx: revCtx });
+        const nonBombRev = revMoves.find((m) => {
+          if ((analyzeCombo(m, revCtx)?.bombTier ?? 1) !== 0) return false;
+          if (!isDoubleReceiveFirst) return true;
+          const moveSet = new Set(m.map((c) => c.id));
+          const rem = hand.filter((c) => !moveSet.has(c.id));
+          return rem.length === 0 || hasAnyBeatingMove(rem, beatTarget, revCtx);
+        });
+        if (nonBombRev && (altCtrl >= curCtrl - 1.5 || opponentDanger || hand.length <= 6)) {
+          return { type: "ogier_revolution" };
+        }
+      }
+    } else if (isLead && hand.length >= 3) {
+      // Proactive flip when reversed order strongly dominates current hand (margin >= 3.2 prevents oscillation)
+      if (altCtrl >= curCtrl + 3.2) {
+        return { type: "ogier_revolution" };
+      }
     }
   }
 
@@ -596,47 +928,10 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  // Black Joker active 【薛定谔的暗牌】: occasional smart bluff when unable to beat an opponent's single/pair
-  if (
-    !conservative &&
-    !isLead &&
-    !isDoubleReceiveFirst &&
-    !isDoubleReceiveSecond &&
-    mySeat.skillState.kind === "joker_black" &&
-    mySeat.skillState.charges > 0 &&
-    beatTarget &&
-    beatTarget.bombTier === 0 &&
-    (beatTarget.kind === "single" || beatTarget.kind === "pair") &&
-    beatTarget.mainRank <= 14 &&
-    hand.length > beatTarget.length + 1 &&
-    candidates.length === 0 &&
-    rng() < 0.35
-  ) {
-    const lowCards = sortCardsAsc(hand).slice(0, beatTarget.length);
-    const claimRank = view.tableRuleState.revolutionActive
-      ? Math.max(3, beatTarget.mainRank - 1)
-      : Math.min(15, beatTarget.mainRank + 1);
-    const claimed: Combo = {
-      kind: beatTarget.kind,
-      mainRank: claimRank,
-      length: beatTarget.length,
-      chainLength: 1,
-      bombTier: 0,
-    };
-    if (canBeat(claimed, beatTarget, ruleCtx)) {
-      return {
-        type: "play_cards",
-        cardIds: lowCards.map((c) => c.id),
-        options: {
-          bluffClaim: {
-            kind: claimed.kind,
-            mainRank: claimed.mainRank,
-            length: claimed.length,
-            chainLength: claimed.chainLength,
-          },
-        },
-      };
-    }
+  // Black Joker active 【薛定谔的暗牌】: truth traps + smart bluffs (lead or follow, 1-5 cards)
+  if (!conservative && !isDoubleReceiveFirst && !isDoubleReceiveSecond) {
+    const bluffDecision = tryBuildBlackJokerBluff(view, candidates, beatTarget, ruleCtx, isLead, rng);
+    if (bluffDecision) return bluffDecision;
   }
 
   if (candidates.length === 0) {

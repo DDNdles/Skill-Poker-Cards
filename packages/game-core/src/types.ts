@@ -133,6 +133,7 @@ export interface CaesarSkillState {
 
 export type ArgineMissionKind =
   | "specific_single"
+  | "pair"
   | "straight"
   | "triple_group"
   | "double_straight";
@@ -705,6 +706,7 @@ export type GameCommand =
   | { readonly type: "choose_double"; readonly seat: SeatIndex; readonly factor: DoubleFactor }
   | { readonly type: "choose_decree"; readonly seat: SeatIndex; readonly decreeId: CharlesDecreeId }
   | { readonly type: "switch_decree"; readonly seat: SeatIndex; readonly decreeId: CharlesDecreeId }
+  | { readonly type: "ogier_revolution"; readonly seat: SeatIndex }
   | { readonly type: "confirm_traps"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
   | { readonly type: "rachel_draw"; readonly seat: SeatIndex }
   | { readonly type: "rachel_pick"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }

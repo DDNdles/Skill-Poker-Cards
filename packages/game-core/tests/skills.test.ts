@@ -655,6 +655,52 @@ describe("Argine (♣Q) Anagram Letter Recast skill rules", () => {
     expect(r.state.seats[0].skillState).toMatchObject({ chargesLeft: 5, generatedCount: 1 });
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
+
+  it("guarantees Argine awakening mission always matches a combo or single card actually present in her dealt hand", () => {
+    for (let seed = 1000; seed < 1120; seed += 1) {
+      const base = createGameState({
+        seed,
+        seats: [
+          { characterId: "c_q_argine", isAI: false },
+          { characterId: "caesar", isAI: true },
+          { characterId: "lahire", isAI: true },
+        ],
+      });
+      const r = dispatch(base, { type: "start_round", seed });
+      expect(r.ok).toBe(true);
+      const seat = r.state.seats[0];
+      if (seat.skillState.kind !== "argine" || !seat.skillState.mission) {
+        throw new Error("Expected Argine mission");
+      }
+      const mission = seat.skillState.mission;
+      const counts = new Map<number, number>();
+      for (const c of seat.hand) counts.set(c.rankValue, (counts.get(c.rankValue) ?? 0) + 1);
+
+      if (mission.kind === "specific_single") {
+        expect(seat.hand.some((c) => c.rank === mission.targetRank)).toBe(true);
+      } else if (mission.kind === "pair") {
+        expect([...counts.values()].some((cnt) => cnt >= 2)).toBe(true);
+      } else if (mission.kind === "triple_group") {
+        expect([...counts.values()].some((cnt) => cnt >= 3)).toBe(true);
+      } else if (mission.kind === "straight") {
+        let run = 0;
+        let ok = false;
+        for (let rv = 3; rv <= 14; rv += 1) {
+          run = (counts.get(rv) ?? 0) >= 1 ? run + 1 : 0;
+          if (run >= 5) ok = true;
+        }
+        expect(ok).toBe(true);
+      } else if (mission.kind === "double_straight") {
+        let run = 0;
+        let ok = false;
+        for (let rv = 3; rv <= 14; rv += 1) {
+          run = (counts.get(rv) ?? 0) >= 2 ? run + 1 : 0;
+          if (run >= 3) ok = true;
+        }
+        expect(ok).toBe(true);
+      }
+    }
+  });
 });
 
 describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {

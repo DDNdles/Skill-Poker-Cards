@@ -177,10 +177,11 @@ function assertAllStateInvariants(state: GameState, contextLabel: string): void 
           expect(view.seats[other].skillState.mandatoryCardIds).toEqual([]);
         }
       }
-      // Unrevealed bluff cards never leak to non-owners
+      // Unrevealed bluff cards never leak to non-owners (exclude public opening revealedBottomCards history)
       if (state.tableBluff && !state.tableBluff.revealed && state.tableBluff.ownerSeat !== viewer) {
+        const bluffCheckSerialized = JSON.stringify({ ...view, revealedBottomCards: [] });
         for (const realCard of state.tableBluff.realCards) {
-          if (serialized.includes(`"${realCard.id}"`)) {
+          if (bluffCheckSerialized.includes(`"${realCard.id}"`)) {
             throw new Error(
               `[${contextLabel}] Unrevealed bluff card ${realCard.id} leaked to seat ${viewer}!`,
             );
@@ -774,6 +775,9 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
               res = dispatch(state, { type: "rachel_pick", seat, cardIds: dec.cardIds });
             } else if (dec.type === "switch_decree") {
               res = dispatch(state, { type: "switch_decree", seat, decreeId: dec.decreeId });
+            } else if (dec.type === "ogier_revolution") {
+              revolutionsTriggered += 1;
+              res = dispatch(state, { type: "ogier_revolution", seat });
             } else {
               res = dispatch(state, { type: "pass", seat });
             }
