@@ -23,7 +23,7 @@ export const CUE_PRIORITY: Readonly<Record<PaperSoundName, number>> = {
   landlord_fanfare: 88,
   multiplier_surge: 78,
   hero_stinger: 84,
-  cutin: 45,
+  cutin: 72,
   combo_airplane: 70,
   combo_straight: 68,
   harp: 68,

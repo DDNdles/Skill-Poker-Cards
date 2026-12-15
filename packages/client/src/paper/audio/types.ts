@@ -51,6 +51,7 @@ export type AudioAssetKey =
   | "card_slam"
   | "wood_knock"
   | "chip_clink"
+  | "tick_watch"
   | "scissors_snip"
   | "scissors_open"
   | "paper_rip"

@@ -1,8 +1,8 @@
 # Audio asset ledger
 
-The client bundles 35 local mono Ogg Vorbis recordings at 44.1 kHz. Vite copies
+The client bundles 41 local mono Ogg Vorbis recordings at 44.1 kHz. Vite copies
 `public/audio/` to the client output, and runtime URLs use
-`import.meta.env.BASE_URL`. Current files total 261,612 bytes.
+`import.meta.env.BASE_URL`. Current files total 320,531 bytes.
 
 ## Sources and processing
 
@@ -37,6 +37,10 @@ settings. Their target peak is -6 dBFS.
 | --- | --- | --- | ---: |
 | `sfx/wood-knock-01.ogg` | `wood_knock` first variation, claves strike | `Percussion/Claves1_Hit_v1_rr1_Sum.wav` | 220 ms |
 | `sfx/wood-knock-02.ogg` | `wood_knock` second variation, claves strike | `Percussion/Claves1_Hit_v1_rr2_Sum.wav` | 220 ms |
+| `sfx/bell-theatre-01.ogg` | `bell_theatre`, metallic theatre bell strike (-7 dBFS) | `Percussion/Glock/glock_medium_G5.wav` | 500 ms |
+| `sfx/snare-roll-01.ogg` | `snare_roll`, acoustic snare roll (-3 dBFS) | `Percussion/Snare2-rollSN_v3_rr1_Sum.wav` | 650 ms |
+| `sfx/bomb-impact-01.ogg` | `bomb_impact`, low orchestral timpani hit (-3 dBFS) | `Percussion/Timpani/Timpani1_Hit_v3_rr1_Sum.wav` | 700 ms |
+| `sfx/rocket-impact-01.ogg` | `rocket_impact`, timpani + short cymbal crash mix (-3 dBFS) | `Percussion/Timpani/Timpani2_Hit_v4_rr1_Sum.wav` + `Percussion/cymbal-crashshort_v1.wav` | 950 ms |
 | `instruments/harp/C3.ogg` | Harp C3 anchor | `Strings/Harp/KSHarp_C3_mf.wav` | 1.20 s |
 | `instruments/harp/E3.ogg` | Harp E3 anchor | `Strings/Harp/KSHarp_E3_mf.wav` | 1.20 s |
 | `instruments/harp/G3.ogg` | Harp G3 anchor | `Strings/Harp/KSHarp_G3_mf.wav` | 1.20 s |
@@ -47,6 +51,8 @@ settings. Their target peak is -6 dBFS.
 | `instruments/brass/F2.ogg` | French horn F2 anchor | `Brass/F Horn/stac/MOHorn_stac_F2_v1_rr1.wav` | 800 ms |
 | `instruments/brass/A2.ogg` | French horn A2 anchor | `Brass/F Horn/stac/MOHorn_stac_A2_v1_rr1.wav` | 800 ms |
 | `instruments/brass/C3.ogg` | French horn C3 anchor | `Brass/F Horn/stac/MOHorn_stac_C3_v1_rr1.wav` | 800 ms |
+| `instruments/brass/D4.ogg` | French horn D4 anchor | `Brass/F Horn/stac/MOHorn_stac_D4_v1_rr1.wav` | 800 ms |
+| `instruments/brass/F4.ogg` | French horn F4 anchor | `Brass/F Horn/stac/MOHorn_stac_F4_v1_rr1.wav` | 800 ms |
 | `instruments/pizzicato/C1.ogg` | Cello pizzicato C1 anchor | `Strings/Cello Section/pizzT/pizzT_C1_v1_RR1.wav` | 800 ms |
 | `instruments/pizzicato/C3.ogg` | Cello pizzicato C3 anchor | `Strings/Cello Section/pizzT/pizzT_C3_v1_RR1.wav` | 800 ms |
 | `instruments/pizzicato/D4.ogg` | Cello pizzicato D4 anchor | `Strings/Cello Section/pizzT/pizzT_D4_v1_RR1.wav` | 800 ms |
@@ -56,14 +62,16 @@ settings. Their target peak is -6 dBFS.
 ## Manifest and remaining Foley
 
 `manifest.ts` registers all hover, tap, card flick, card slide, card slam, chip
-clink, wood knock, and instrument files. The loader prefetches local bytes before
-audio unlock and decodes them after the first user gesture. `smplr` receives the
-decoded harp, horn, and pizzicato anchor buffers directly and routes its output
-through the stinger bus and seat panners. No preset URL or remote soundfont is
-used.
+clink, wood knock, theatre bell, snare roll, bomb/rocket impact, and instrument
+files. The loader prefetches local bytes before audio unlock and decodes them
+after the first user gesture. `smplr` receives the decoded harp, horn, and
+pizzicato anchor buffers directly and routes its output through the stinger bus
+and seat panners. No preset URL or remote soundfont is used. `SynthBank` stays
+as an offline sample-first fallback only for unregistered Foley textures so no
+gameplay cue goes silent while remaining physical recordings are prepared.
 
-These requested recordings were not present in the obtainable Kenney pack or
-the selected VSCO-2-CE folders and remain unregistered:
+These 6 remaining physical Foley groups were not present in Kenney or VSCO-2-CE
+and remain unregistered (drop-in ready in `engine.ts` once added to `manifest.ts`):
 
 | Required filename | Duration | Target peak | Freesound CC0 search terms |
 | --- | ---: | ---: | --- |
@@ -73,21 +81,14 @@ the selected VSCO-2-CE folders and remain unregistered:
 | `paper-rip-01..02.ogg` | 180–450 ms | -7 dBFS | `thick cardstock tear close dry` |
 | `wax-stamp-01..02.ogg` | 120–350 ms | -7 dBFS | `brass seal stamp wood desk impact` |
 | `latch-click-01..02.ogg` | 80–180 ms | -7 dBFS | `small metal latch click mechanism` |
-| `bell-theatre-01.ogg` | 250–550 ms | -7 dBFS | `small hand bell single strike warm` |
-| `snare-roll-01.ogg` | 400–900 ms | -3 dBFS | `acoustic snare drum brush roll short` |
-| `bomb-impact-01.ogg` | 450–900 ms | -3 dBFS | `low timpani hit short dry orchestral` |
-| `rocket-impact-01.ogg` | 500–1100 ms | -3 dBFS | `orchestral timpani impact cymbal short` |
 
-ElevenLabs prompts for the remaining physical recordings:
+ElevenLabs prompts for the remaining 6 physical recordings:
 
 - Pocket watch: `Isolated close-miked mechanical pocket watch tick, one warm small clockwork tick, 0.06 seconds, quiet background, no music or electronic beep.`
 - Scissors: `Close-miked dry recording of old iron scissors cutting one layer of thick cardstock, then opening once. Crisp metal hinge and paper cut, under 0.2 seconds, no voice, music, or added reverb.`
 - Torn paper: `Close-miked dry recording of a single thick cardstock sheet tearing by hand. One continuous fibrous rip lasting 0.35 seconds, no voice, music, synthesized tone, or added reverb.`
 - Wax seal: `Close-miked dry recording of a brass wax seal press striking a wooden desk once. Compact wood and metal impact with a short natural decay, 0.25 seconds, no voice, music, or added reverb.`
 - Latch: `Close-miked dry recording of a small antique brass latch clicking open and closed. Two short mechanical ticks with a 0.1 second gap, no voice, music, or added reverb.`
-- Theatre bell: `One gentle strike on a small warm brass handbell, close-miked and dry, natural decay under 0.5 seconds, no music or added reverb.`
-- Snare roll: `Short acoustic snare roll played with soft wire brushes, dry close-miked sound, 0.6 seconds, no cymbal wash, voice, music, or electronic tones.`
-- Timpani: `One acoustic low timpani stroke recorded dry in a small room, strong clear attack and short controlled decay under 0.8 seconds, no trailer boom, synth, voice, or music.`
 
 No background music assets or music playback are included. The existing master
 and effects volume controls remain the only audio mixer controls.

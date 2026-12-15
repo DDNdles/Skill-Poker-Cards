@@ -1621,7 +1621,7 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  playFourWithTwo(side: VfxSeatSide = "center"): void {
+  playFourWithTwo(side: VfxSeatSide | "center" = "center"): void {
     PaperSound.play("stamp", { seat: side });
     const anchors = this.getAnchors();
     this.kickShake("light", 1, 1);

@@ -8,8 +8,14 @@ type SeatSampler = ReturnType<typeof Sampler>;
 
 const MIDI_ANCHORS: Readonly<Record<LocalInstrument, readonly number[]>> = {
   harp: [48, 52, 55, 72, 76],
-  brass: [24, 38, 41, 45, 48],
+  brass: [24, 38, 41, 45, 48, 62, 65],
   pizzicato: [24, 48, 62, 52, 55],
+};
+
+const MIDI_BOUNDS: Readonly<Record<LocalInstrument, readonly [number, number]>> = {
+  harp: [36, 92],
+  brass: [20, 77],
+  pizzicato: [24, 76],
 };
 
 const SAMPLE_KEYS = {
@@ -78,10 +84,12 @@ export class InstrumentBank {
     const samplers = this.samplers.get(instrument);
     if (!samplers) return;
     const targetMidi = 69 + 12 * Math.log2(frequency / 440);
+    const [minMidi, maxMidi] = MIDI_BOUNDS[instrument];
+    const clampedMidi = Math.max(minMidi, Math.min(maxMidi, Math.round(targetMidi)));
     const seatSampler =
       seat === "left" ? samplers.left : seat === "right" ? samplers.right : samplers.player;
     seatSampler.start({
-      note: Math.round(targetMidi),
+      note: clampedMidi,
       time,
       duration,
       velocity: Math.max(1, Math.min(127, Math.round(Math.sqrt(level) * 127))),

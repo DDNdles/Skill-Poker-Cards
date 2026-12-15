@@ -30,6 +30,10 @@ export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readon
       "audio/sfx/chip-clink-02.ogg",
       "audio/sfx/chip-clink-03.ogg",
     ],
+    bell_theatre: ["audio/sfx/bell-theatre-01.ogg"],
+    snare_roll: ["audio/sfx/snare-roll-01.ogg"],
+    bomb_impact: ["audio/sfx/bomb-impact-01.ogg"],
+    rocket_impact: ["audio/sfx/rocket-impact-01.ogg"],
     harp_samples: [
       "audio/instruments/harp/C3.ogg",
       "audio/instruments/harp/E3.ogg",
@@ -43,6 +47,8 @@ export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readon
       "audio/instruments/brass/F2.ogg",
       "audio/instruments/brass/A2.ogg",
       "audio/instruments/brass/C3.ogg",
+      "audio/instruments/brass/D4.ogg",
+      "audio/instruments/brass/F4.ogg",
     ],
     pizzicato: [
       "audio/instruments/pizzicato/C1.ogg",
