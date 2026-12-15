@@ -1,4 +1,4 @@
-import { chooseArbitratedCue, CUE_PRIORITY } from "./logic.js";
+import { CUE_PRIORITY } from "./logic.js";
 import type { PaperSoundName } from "./types.js";
 
 export interface CueRequest<TOptions> {
@@ -8,7 +8,7 @@ export interface CueRequest<TOptions> {
 }
 
 export class CueArbiter<TOptions> {
-  private pending: CueRequest<TOptions> | null = null;
+  private pending: CueRequest<TOptions>[] = [];
   private timer: number | null = null;
 
   constructor(
@@ -18,7 +18,11 @@ export class CueArbiter<TOptions> {
 
   request(name: PaperSoundName, options: TOptions, priority = CUE_PRIORITY[name]): void {
     const incoming = { name, options, priority };
-    this.pending = chooseArbitratedCue(this.pending, incoming);
+    if (isImmediateCue(name)) {
+      this.dispatch(incoming);
+      return;
+    }
+    this.pending.push(incoming);
     if (priority >= CUE_PRIORITY.bomb) {
       this.flush();
       return;
@@ -31,14 +35,27 @@ export class CueArbiter<TOptions> {
   clear(): void {
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = null;
-    this.pending = null;
+    this.pending = [];
   }
 
   private flush(): void {
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = null;
-    const request = this.pending;
-    this.pending = null;
-    if (request) this.dispatch(request);
+    const requests = this.pending;
+    this.pending = [];
+    for (const request of requests.sort((left, right) => right.priority - left.priority)) {
+      this.dispatch(request);
+    }
   }
+}
+
+function isImmediateCue(name: PaperSoundName): boolean {
+  return name === "card_hover" ||
+    name === "card_select" ||
+    name === "card_deselect" ||
+    name === "ui_tap" ||
+    name === "ui_tab" ||
+    name === "ui_invalid" ||
+    name === "ui_warn" ||
+    name === "countdown";
 }

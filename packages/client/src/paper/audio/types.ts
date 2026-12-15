@@ -46,10 +46,25 @@ export type PaperSoundName =
 
 export type AudioAssetKey =
   | PaperSoundName
-  | "bgm_loop"
-  | "bgm_lobby"
-  | "bgm_table"
-  | "bgm_tension";
+  | "card_flick"
+  | "card_slide"
+  | "card_slam"
+  | "wood_knock"
+  | "chip_clink"
+  | "scissors_snip"
+  | "scissors_open"
+  | "paper_rip"
+  | "wax_stamp"
+  | "latch_click"
+  | "bell_theatre"
+  | "snare_roll"
+  | "harp_gliss"
+  | "bomb_impact"
+  | "rocket_impact"
+  | "fanfare_landlord"
+  | "pizzicato"
+  | "brass"
+  | "harp_samples";
 
 export interface PaperSoundOptions {
   readonly seat?: AudioSeat;

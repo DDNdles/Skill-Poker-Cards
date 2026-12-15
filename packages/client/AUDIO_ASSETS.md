@@ -1,85 +1,91 @@
-# Audio assets
+# Audio asset ledger
 
-The client ships with an offline procedural sound bank. `src/paper/audio/manifest.ts` starts with an empty manifest, so a clean checkout makes no audio fetch requests. Built-in sounds remain available until a matching local file is registered.
+The client bundles 35 local mono Ogg Vorbis recordings at 44.1 kHz. Vite copies
+`public/audio/` to the client output, and runtime URLs use
+`import.meta.env.BASE_URL`. Current files total 261,612 bytes.
 
-## Add a local sample
+## Sources and processing
 
-Put files under `packages/client/public/audio/`. Vite copies that directory into the production output. The manifest paths are relative to the Vite base path and support `.opus`, `.webm`, `.mp3`, and `.wav`.
+Card and chip recordings are from Kenney Casino Audio 1.1 by Kenney Vleugels.
+Its included `License.txt` identifies the pack as CC0 1.0. Individual source
+paths below refer to that pack's `Audio/` directory.
 
-```text
-packages/client/public/audio/
-  sfx/
-    card-hover-01.ogg
-    card-hover-02.ogg
-    card-hover-03.ogg
-    card-hover-04.ogg
-    wax-seal-01.ogg
-  bgm/
-    paris-lobby-loop.ogg
-    paris-table-loop.ogg
-    paris-tension-loop.ogg
-```
+Instrument and percussion recordings are from
+[VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE), licensed CC0 1.0 Universal.
+Only the named individual WAV files were fetched to a system temporary
+directory. No source WAVs or full source repositories are in the client.
 
-Register one or more paths for a cue in `src/paper/audio/manifest.ts`.
+FFmpeg from the existing `video/node_modules/ffmpeg-static` installation
+performed the conversions. All files were trimmed at the head with a -55 dB
+threshold, resampled to 44.1 kHz mono, faded over their final 15–20 ms, and
+encoded with libvorbis quality 4. Loudness normalization set approximate peaks
+to the targets below. Short Foley targets are:
 
-```ts
-export const AUDIO_ASSET_MANIFEST = Object.freeze({
-  card_hover: [
-    "audio/sfx/card-hover-01.ogg",
-    "audio/sfx/card-hover-02.ogg",
-    "audio/sfx/card-hover-03.ogg",
-    "audio/sfx/card-hover-04.ogg",
-  ],
-  stamp: ["audio/sfx/wax-seal-01.ogg"],
-  bgm_lobby: ["audio/bgm/paris-lobby-loop.ogg"],
-  bgm_table: ["audio/bgm/paris-table-loop.ogg"],
-  bgm_tension: ["audio/bgm/paris-tension-loop.ogg"],
-});
-```
+| Files | Duration | Target peak | Kenney Casino Audio source |
+| --- | ---: | ---: | --- |
+| `sfx/card-hover-01..03.ogg` | 85 ms | -18 dBFS | `Audio/card-fan-1.ogg`, `Audio/card-fan-2.ogg`, `Audio/card-slide-1.ogg` |
+| `sfx/ui-tap-01..02.ogg` | 65 ms | -18 dBFS | `Audio/card-place-2.ogg`, `Audio/card-place-4.ogg` |
+| `sfx/card-flick-01..04.ogg` | 160 ms | -11 dBFS | `Audio/card-place-1.ogg` through `Audio/card-place-4.ogg` |
+| `sfx/card-slide-01..03.ogg` | 260 ms | -11 dBFS | `Audio/card-slide-1.ogg`, `Audio/card-slide-3.ogg`, `Audio/card-slide-5.ogg` |
+| `sfx/card-slam-01..03.ogg` | 220 ms | -10 dBFS | `Audio/card-place-1.ogg`, `Audio/card-place-3.ogg`, `Audio/card-place-4.ogg` |
+| `sfx/chip-clink-01..03.ogg` | 220 ms | -7 dBFS | `Audio/chips-collide-1.ogg`, `Audio/chips-collide-2.ogg`, `Audio/chips-collide-4.ogg` |
 
-Use `satisfies Readonly<Partial<Record<AudioAssetKey, readonly string[]>>>` on the object if you want the compiler to check cue names while editing. Register only files that exist. The loader fetches registered paths after the first audio gesture, decodes what it can, and uses the procedural version when a file is absent or cannot be decoded. Registered one-shots use the same seat panning, small playback-rate and gain variation, bus gain, and theatre reverb as the built-in sounds.
+The VSCO-2-CE assets use the same trim, sample-rate, channel, fade, and Vorbis
+settings. Their target peak is -6 dBFS.
 
-`bgm_loop` registers one general seamless loop. Mood-specific `bgm_lobby`, `bgm_table`, and `bgm_tension` loops take precedence when present. The synth scheduler continues to provide any mood without a registered loop. Keep loop files free of leading silence and export them with a clean loop point.
+| Client file | Cue or instrument | Original VSCO-2-CE path | Duration |
+| --- | --- | --- | ---: |
+| `sfx/wood-knock-01.ogg` | `wood_knock` first variation, claves strike | `Percussion/Claves1_Hit_v1_rr1_Sum.wav` | 220 ms |
+| `sfx/wood-knock-02.ogg` | `wood_knock` second variation, claves strike | `Percussion/Claves1_Hit_v1_rr2_Sum.wav` | 220 ms |
+| `instruments/harp/C3.ogg` | Harp C3 anchor | `Strings/Harp/KSHarp_C3_mf.wav` | 1.20 s |
+| `instruments/harp/E3.ogg` | Harp E3 anchor | `Strings/Harp/KSHarp_E3_mf.wav` | 1.20 s |
+| `instruments/harp/G3.ogg` | Harp G3 anchor | `Strings/Harp/KSHarp_G3_mf.wav` | 1.20 s |
+| `instruments/harp/C5.ogg` | Harp C5 anchor | `Strings/Harp/KSHarp_C5_mf.wav` | 1.20 s |
+| `instruments/harp/E5.ogg` | Harp E5 anchor | `Strings/Harp/KSHarp_E5_mf.wav` | 1.20 s |
+| `instruments/brass/C1.ogg` | French horn C1 anchor | `Brass/F Horn/stac/MOHorn_stac_C1_v1_rr1.wav` | 800 ms |
+| `instruments/brass/D2.ogg` | French horn D2 anchor | `Brass/F Horn/stac/MOHorn_stac_D2_v1_rr1.wav` | 800 ms |
+| `instruments/brass/F2.ogg` | French horn F2 anchor | `Brass/F Horn/stac/MOHorn_stac_F2_v1_rr1.wav` | 800 ms |
+| `instruments/brass/A2.ogg` | French horn A2 anchor | `Brass/F Horn/stac/MOHorn_stac_A2_v1_rr1.wav` | 800 ms |
+| `instruments/brass/C3.ogg` | French horn C3 anchor | `Brass/F Horn/stac/MOHorn_stac_C3_v1_rr1.wav` | 800 ms |
+| `instruments/pizzicato/C1.ogg` | Cello pizzicato C1 anchor | `Strings/Cello Section/pizzT/pizzT_C1_v1_RR1.wav` | 800 ms |
+| `instruments/pizzicato/C3.ogg` | Cello pizzicato C3 anchor | `Strings/Cello Section/pizzT/pizzT_C3_v1_RR1.wav` | 800 ms |
+| `instruments/pizzicato/D4.ogg` | Cello pizzicato D4 anchor | `Strings/Cello Section/pizzT/pizzT_D4_v1_RR1.wav` | 800 ms |
+| `instruments/pizzicato/E3.ogg` | Cello pizzicato E3 anchor | `Strings/Cello Section/pizzT/pizzT_E3_v1_RR1.wav` | 800 ms |
+| `instruments/pizzicato/G3.ogg` | Cello pizzicato G3 anchor | `Strings/Cello Section/pizzT/pizzT_G3_v1_RR1.wav` | 800 ms |
 
-The client uses `import.meta.env.BASE_URL` when resolving paths. Check both the normal `/` base and `VITE_BASE_PATH="./"` production build when adding assets.
+## Manifest and remaining Foley
 
-## Cue names
+`manifest.ts` registers all hover, tap, card flick, card slide, card slam, chip
+clink, wood knock, and instrument files. The loader prefetches local bytes before
+audio unlock and decodes them after the first user gesture. Runtime sample
+requests use the configured Vite base path and do not contact a CDN.
 
-| Cue | Use |
-| --- | --- |
-| `card_hover` | Soft card-edge air flick, throttled to one sound per 55 ms |
-| `card_select`, `card_deselect` | Rising and falling hand-card lift |
-| `ui_tap`, `ui_tab`, `ui_invalid`, `ui_warn` | Buttons, tabs, rejected actions, and confirmation prompts |
-| `deal` | Short prelude and 8–12 staggered dealing flicks |
-| `card_play`, `paper_cover`, `slam` | Card placement, cover accent, and legacy impact |
-| `riffle`, `slide`, `pass`, `cut`, `stamp`, `bell` | Legacy-compatible table and interface cues |
-| `bid_0`–`bid_3` | Pass and rising bid responses |
-| `landlord_fanfare` | Landlord coronation |
-| `multiplier_surge` | Long-combo multiplier rise and chip accents |
-| `combo_straight`, `harp`, `combo_airplane` | Ascending card run, David's plucked harp, and airplane pass |
-| `bomb`, `combo_bomb`, `rocket`, `combo_rocket` | Bomb and rocket hit-stop impacts |
-| `low_card_alert`, `countdown` | One- or two-card warning and final two-second response pulse |
-| `round_win`, `round_loss` | Victory and defeat endings |
-| `hero_stinger` | Character-specific signature selected from the active VFX cut-in |
-| `bgm_loop`, `bgm_lobby`, `bgm_table`, `bgm_tension` | General and mood-specific background loops |
+These requested recordings were not present in the obtainable Kenney pack or
+the selected VSCO-2-CE folders and remain unregistered:
 
-The procedural signatures cover all 14 character IDs. Caesar uses scissors and cut paper, Charles uses a wax seal and brass, Alexandre uses a blade sweep and metallic release, Lahire uses a brush roll and short brass call, Hector uses burning paper and a low impact, Ogier uses a reversed paper sweep and descending chord, David uses Karplus–Strong plucks, Argine uses clockwork-like ceramic clicks and chimes, Rachel uses fan-like paper movement, Lancelot uses a three-note heraldic chime, Pallas uses a concealed mechanical click, Judith and the Red Joker use thorn-string plucks, and the Black Joker uses muted plucks and a whispered slide.
+| Required filename | Duration | Target peak | Freesound CC0 search terms |
+| --- | ---: | ---: | --- |
+| `tick-watch-01..02.ogg` | 45–90 ms | -19 dBFS | `mechanical pocket watch tick isolated` |
+| `scissors-snip-01..02.ogg` | 80–180 ms | -7 dBFS | `iron scissors cut thick paper close` |
+| `scissors-open-01.ogg` | 100–180 ms | -7 dBFS | `old metal scissors open close` |
+| `paper-rip-01..02.ogg` | 180–450 ms | -7 dBFS | `thick cardstock tear close dry` |
+| `wax-stamp-01..02.ogg` | 120–350 ms | -7 dBFS | `brass seal stamp wood desk impact` |
+| `latch-click-01..02.ogg` | 80–180 ms | -7 dBFS | `small metal latch click mechanism` |
+| `bell-theatre-01.ogg` | 250–550 ms | -7 dBFS | `small hand bell single strike warm` |
+| `snare-roll-01.ogg` | 400–900 ms | -3 dBFS | `acoustic snare drum brush roll short` |
+| `bomb-impact-01.ogg` | 450–900 ms | -3 dBFS | `low timpani hit short dry orchestral` |
+| `rocket-impact-01.ogg` | 500–1100 ms | -3 dBFS | `orchestral timpani impact cymbal short` |
 
-Keep short effects near 80–500 ms. Normalize recordings so their peaks leave headroom for overlapping sounds. The output compressor and soft limiter protect the shared output, while the 45 ms cue arbiter chooses the highest-priority event when several visual systems request a sound together.
+ElevenLabs prompts for the remaining physical recordings:
 
-## Free sound sources
+- Pocket watch: `Isolated close-miked mechanical pocket watch tick, one warm small clockwork tick, 0.06 seconds, quiet background, no music or electronic beep.`
+- Scissors: `Close-miked dry recording of old iron scissors cutting one layer of thick cardstock, then opening once. Crisp metal hinge and paper cut, under 0.2 seconds, no voice, music, or added reverb.`
+- Torn paper: `Close-miked dry recording of a single thick cardstock sheet tearing by hand. One continuous fibrous rip lasting 0.35 seconds, no voice, music, synthesized tone, or added reverb.`
+- Wax seal: `Close-miked dry recording of a brass wax seal press striking a wooden desk once. Compact wood and metal impact with a short natural decay, 0.25 seconds, no voice, music, or added reverb.`
+- Latch: `Close-miked dry recording of a small antique brass latch clicking open and closed. Two short mechanical ticks with a 0.1 second gap, no voice, music, or added reverb.`
+- Theatre bell: `One gentle strike on a small warm brass handbell, close-miked and dry, natural decay under 0.5 seconds, no music or added reverb.`
+- Snare roll: `Short acoustic snare roll played with soft wire brushes, dry close-miked sound, 0.6 seconds, no cymbal wash, voice, music, or electronic tones.`
+- Timpani: `One acoustic low timpani stroke recorded dry in a small room, strong clear attack and short controlled decay under 0.8 seconds, no trailer boom, synth, voice, or music.`
 
-- [Kenney Casino Audio](https://kenney.nl/assets/casino-audio) is a candidate source for card, dice, and chip foley. Kenney states that assets on its asset pages use CC0. Check the downloaded pack's included license file before shipping it.
-- [Freesound](https://freesound.org/) contains recordings under different Creative Commons licenses. Select CC0 and verify the license shown on each sound page before adding a file. See the [Freesound license FAQ](https://freesound.org/help/faq/).
-
-Keep a local note with each downloaded filename, source page, creator, and license. The runtime manifest stores paths only and does not fetch either source website.
-
-## Generation prompts
-
-### ElevenLabs sound effect prompt
-
-> Create a close-miked, dry studio recording of [one physical action: thick playing cards flicking onto wool felt / a small brass wax seal landing on oak / heavy iron scissors cutting layered cardstock]. The action lasts [duration] seconds and has one clear transient followed by a short natural material resonance. French salon theatre, tactile paper and wood detail, restrained dynamics, no speech, no music, no synthetic electronic beep, no white-noise hiss, no huge cinematic sub impact. Deliver a clean seamless tail with low background noise.
-
-### Suno background music prompt
-
-> Instrumental loop for a refined Paris tabletop card theatre. 108 BPM, warm pizzicato upright bass walking gently, very soft brushed snare and cymbal swishes, sparse harpsichord or celesta syncopations, occasional restrained French cornet color. Elegant, playful, intimate, matte and woody. Leave clear midrange space for card foley and dialogue. No vocals, no modern synth lead, no loud drums, no dramatic trailer hits. Create a seamless loop with a stable tempo and a clean loop point. Mood: [relaxed character-select lobby / buoyant turn-play table / lightly tense endgame].
+No background music assets or music playback are included. The existing master
+and effects volume controls remain the only audio mixer controls.

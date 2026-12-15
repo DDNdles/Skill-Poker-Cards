@@ -1621,8 +1621,8 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  playFourWithTwo(): void {
-    PaperSound.play("stamp");
+  playFourWithTwo(side: VfxSeatSide = "center"): void {
+    PaperSound.play("stamp", { seat: side });
     const anchors = this.getAnchors();
     this.kickShake("light", 1, 1);
 
@@ -1749,8 +1749,6 @@ export class PaperVfxEngine {
     }
 
     // bid === 5 or 6 -> P5 Snap Character Cut-In + Coral Red declaration + Light Table Shake
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
     this.kickShake("light", side === "right" ? -1 : 1, 1);
 
     this.playHeroCutIn({
@@ -1782,8 +1780,7 @@ export class PaperVfxEngine {
   }
 
   playLandlordDecided(side: VfxSeatSide, characterId: CharacterId, bid: number): void {
-    PaperSound.play("cutin");
-    PaperSound.play("bell");
+    // The landlord event already schedules its coronation cue in gameApp.
     const anchors = this.getAnchors();
     const def = getCharacterDefinition(characterId);
 
@@ -1846,7 +1843,7 @@ export class PaperVfxEngine {
      3. PASS STAMP (Anchored DIRECTLY ABOVE Seat Cards) & TRICK CLEAR WIND
      -------------------------------------------------------------------------- */
   playPass(side: VfxSeatSide, trickCleared: boolean): void {
-    PaperSound.play("pass");
+    PaperSound.play("pass", { seat: side });
     const anchors = this.getAnchors();
 
     // Evict any lingering pass stamp on the same side so stamps never stack messily
@@ -1908,7 +1905,7 @@ export class PaperVfxEngine {
 
   playTrickCleared(): void {
     const anchors = this.getAnchors();
-    PaperSound.play("slide");
+    PaperSound.play("slide", { seat: "center" });
 
     // Mint/white cardstock wind gust gliding across the felt
     const feltClip = document.createElement("div");
@@ -1952,8 +1949,6 @@ export class PaperVfxEngine {
 
   // ♥J La Hire
   playLaHireAwakened(side: VfxSeatSide): void {
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
     const anchors = this.getAnchors();
     const localCx = anchors.mat.width / 2;
     const localCy = anchors.mat.height * 0.5;
@@ -1997,7 +1992,7 @@ export class PaperVfxEngine {
         colors: [PALETTE.red, PALETTE.ink, PALETTE.card],
       });
     } else {
-      PaperSound.play("stamp");
+      PaperSound.play("stamp", { seat: targetSide });
       this.canvas.emitStarRing(cx, cy, 110, PALETTE.red, PALETTE.card, 0.34, 12);
       this.canvas.emitSpeedWedges(cx, cy, 8, [PALETTE.blue, PALETTE.red, PALETTE.card]);
     }
@@ -2006,8 +2001,7 @@ export class PaperVfxEngine {
 
   // ♦K Caesar
   playCaesarCut(side: VfxSeatSide, removedCount: number, remainingLabel: string): void {
-    PaperSound.play("cut");
-    PaperSound.play("cutin");
+    PaperSound.play("cut", { seat: side });
     const anchors = this.getAnchors();
 
     this.triggerImpactHitStop(55, "cut", () => {
@@ -2063,8 +2057,6 @@ export class PaperVfxEngine {
 
   // ♣Q Argine
   playArgineAwakened(side: VfxSeatSide, chargesLeft: number): void {
-    PaperSound.play("cutin");
-    PaperSound.play("bell");
     const anchors = this.getAnchors();
 
     this.playHeroCutIn({
@@ -2088,7 +2080,6 @@ export class PaperVfxEngine {
   }
 
   playArgineLetterAdded(side: VfxSeatSide, letterRank: string): void {
-    PaperSound.play("cutin");
     const anchors = this.getAnchors();
     const targetX =
       side === "player" ? anchors.handBand.centerX : anchors.seats[side].cardAnchorX;
@@ -2127,8 +2118,6 @@ export class PaperVfxEngine {
 
   // ♠Q Pallas
   playPallasTrapTriggered(ownerSide: VfxSeatSide, comboLabel: string): void {
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
     const anchors = this.getAnchors();
 
     this.kickShake("light", ownerSide === "right" ? -1 : 1, 1);
@@ -2176,7 +2165,7 @@ export class PaperVfxEngine {
   }
 
   playPallasTrapDisarmed(side: VfxSeatSide): void {
-    PaperSound.play("cut");
+    PaperSound.play("ui_tab", { seat: side });
     const anchors = this.getAnchors();
     const disarm = document.createElement("div");
     disarm.className = "vfx-trap-disarm";
@@ -2204,8 +2193,6 @@ export class PaperVfxEngine {
 
   // ♠J Ogier
   playOgierRevolution(side: VfxSeatSide, active = true): void {
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
     const anchors = this.getAnchors();
 
     this.triggerImpactHitStop(45, "invert", () => {
@@ -2266,8 +2253,6 @@ export class PaperVfxEngine {
 
   // ♣J Lancelot Awakening
   playLancelotAwakened(side: VfxSeatSide): void {
-    PaperSound.play("cutin");
-    PaperSound.play("bell");
     const anchors = this.getAnchors();
     this.kickShake("medium", 1, -1);
 
@@ -2295,8 +2280,7 @@ export class PaperVfxEngine {
 
   // ♣J Lancelot Color Pattern Lock
   playLancelotColorLock(side: VfxSeatSide, pattern: ColorPattern): void {
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
+    PaperSound.play("stamp", { seat: side });
     const anchors = this.getAnchors();
     this.kickShake("light", 1, 1);
 
@@ -2349,8 +2333,6 @@ export class PaperVfxEngine {
     reason: "sum_mult3" | "contains8",
     playedLabels: readonly string[] = [],
   ): void {
-    PaperSound.play("cutin");
-    PaperSound.play("cut");
     const anchors = this.getAnchors();
 
     this.triggerImpactHitStop(45, "cut", () => {
@@ -2393,8 +2375,6 @@ export class PaperVfxEngine {
 
   // ♦Q Rachel
   playRachelDrawn(side: VfxSeatSide, labels: readonly string[]): void {
-    PaperSound.play("cutin");
-    PaperSound.play("riffle");
     const anchors = this.getAnchors();
     const scraps = labels.length >= 3 ? labels.slice(0, 3) : ["♦", "♣", "♠"];
 
@@ -2430,7 +2410,7 @@ export class PaperVfxEngine {
   }
 
   playRachelPicked(side: VfxSeatSide, pickedCount: number): void {
-    PaperSound.play("slide");
+    PaperSound.play("card_play", { seat: side, cardCount: pickedCount });
     const anchors = this.getAnchors();
     const targetX =
       side === "player" ? anchors.handBand.centerX : anchors.seats[side].cardAnchorX;
@@ -2462,8 +2442,6 @@ export class PaperVfxEngine {
     burnedLabels: readonly string[],
     boostedLabel: string,
   ): void {
-    PaperSound.play("cutin");
-    PaperSound.play("bomb");
     const anchors = this.getAnchors();
     this.kickShake("light", 1, -1);
 
@@ -2509,8 +2487,6 @@ export class PaperVfxEngine {
 
   // Red Joker
   playDirectionReversed(side: VfxSeatSide, direction: 1 | -1): void {
-    PaperSound.play("cutin");
-    PaperSound.play("bell");
     const anchors = this.getAnchors();
     const isCcw = direction === -1;
 
@@ -2548,7 +2524,6 @@ export class PaperVfxEngine {
 
   // Black Joker
   playBluffPlayed(side: VfxSeatSide, claimedLabel: string): void {
-    PaperSound.play("stamp");
     const anchors = this.getAnchors();
 
     const veil = document.createElement("div");
@@ -2578,7 +2553,6 @@ export class PaperVfxEngine {
     side: VfxSeatSide,
     summary: string,
   ): void {
-    PaperSound.play("cutin");
     PaperSound.play(caughtLying ? "bomb" : "bell");
     const anchors = this.getAnchors();
 
@@ -2636,8 +2610,6 @@ export class PaperVfxEngine {
     cardLabel: string,
     characterId: CharacterId = "h_q_judith",
   ): void {
-    PaperSound.play("cutin");
-    PaperSound.play("slide");
     const anchors = this.getAnchors();
     const fromPt = anchors.seats[judithSide];
     const toPt = anchors.seats[targetSide];
@@ -2696,8 +2668,6 @@ export class PaperVfxEngine {
 
   // ♥K Charles
   playCharlesDecree(side: VfxSeatSide, decreeLabel: string): void {
-    PaperSound.play("cutin");
-    PaperSound.play("stamp");
     const anchors = this.getAnchors();
 
     this.schedule(180, () => {
@@ -2854,7 +2824,7 @@ export class PaperVfxEngine {
         break;
       case "four_two_singles":
       case "four_two_pairs":
-        this.playFourWithTwo();
+        this.playFourWithTwo(side);
         break;
       default:
         break;

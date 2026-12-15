@@ -1,12 +1,57 @@
 import type { AudioAssetKey } from "./types.js";
 
-/**
- * Add local recordings here when the matching files exist under public/audio.
- * Empty entries are intentionally omitted so development builds never fetch
- * unregistered files.
- */
 export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readonly string[]>>> =
-  Object.freeze({});
+  Object.freeze({
+    card_hover: [
+      "audio/sfx/card-hover-01.ogg",
+      "audio/sfx/card-hover-02.ogg",
+      "audio/sfx/card-hover-03.ogg",
+    ],
+    ui_tap: ["audio/sfx/ui-tap-01.ogg", "audio/sfx/ui-tap-02.ogg"],
+    card_flick: [
+      "audio/sfx/card-flick-01.ogg",
+      "audio/sfx/card-flick-02.ogg",
+      "audio/sfx/card-flick-03.ogg",
+      "audio/sfx/card-flick-04.ogg",
+    ],
+    card_slide: [
+      "audio/sfx/card-slide-01.ogg",
+      "audio/sfx/card-slide-02.ogg",
+      "audio/sfx/card-slide-03.ogg",
+    ],
+    card_slam: [
+      "audio/sfx/card-slam-01.ogg",
+      "audio/sfx/card-slam-02.ogg",
+      "audio/sfx/card-slam-03.ogg",
+    ],
+    wood_knock: ["audio/sfx/wood-knock-01.ogg", "audio/sfx/wood-knock-02.ogg"],
+    chip_clink: [
+      "audio/sfx/chip-clink-01.ogg",
+      "audio/sfx/chip-clink-02.ogg",
+      "audio/sfx/chip-clink-03.ogg",
+    ],
+    harp_samples: [
+      "audio/instruments/harp/C3.ogg",
+      "audio/instruments/harp/E3.ogg",
+      "audio/instruments/harp/G3.ogg",
+      "audio/instruments/harp/C5.ogg",
+      "audio/instruments/harp/E5.ogg",
+    ],
+    brass: [
+      "audio/instruments/brass/C1.ogg",
+      "audio/instruments/brass/D2.ogg",
+      "audio/instruments/brass/F2.ogg",
+      "audio/instruments/brass/A2.ogg",
+      "audio/instruments/brass/C3.ogg",
+    ],
+    pizzicato: [
+      "audio/instruments/pizzicato/C1.ogg",
+      "audio/instruments/pizzicato/C3.ogg",
+      "audio/instruments/pizzicato/D4.ogg",
+      "audio/instruments/pizzicato/E3.ogg",
+      "audio/instruments/pizzicato/G3.ogg",
+    ],
+  });
 
 export function resolveAudioAssetUrl(assetPath: string): string {
   const normalizedPath = assetPath.replace(/^\/+/, "");

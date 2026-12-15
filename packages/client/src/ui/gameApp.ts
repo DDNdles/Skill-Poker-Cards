@@ -314,6 +314,7 @@ export class SkillPokerApp {
     this.bindEvents();
     this.syncVfxSpeedButton();
     bindAudioMixer(PaperSound);
+    PaperSound.prefetchSamples();
     this.updateSelectScreenUI();
     this.layout();
     this.exposeDebugHandle();
@@ -908,10 +909,7 @@ export class SkillPokerApp {
         case "DOUBLE_CHOSEN": {
           const text =
             event.factor === 4 ? "超级加倍 ×4!!" : event.factor === 2 ? "加倍 ×2!" : "不加倍";
-          PaperSound.play(
-            event.factor === 4 ? "bid_3" : event.factor === 2 ? "bid_2" : "bid_0",
-            { seat: this.getRelativeSeatKey(event.seat) },
-          );
+          PaperSound.playBid(event.factor === 4 ? 6 : event.factor === 2 ? 4 : 0, this.getRelativeSeatKey(event.seat));
           this.showSeatBubbleByAbsoluteSeat(event.seat, text, 1800, event.factor > 1);
           break;
         }

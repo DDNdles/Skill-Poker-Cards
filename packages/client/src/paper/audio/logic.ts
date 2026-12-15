@@ -23,7 +23,7 @@ export const CUE_PRIORITY: Readonly<Record<PaperSoundName, number>> = {
   landlord_fanfare: 88,
   multiplier_surge: 78,
   hero_stinger: 84,
-  cutin: 72,
+  cutin: 45,
   combo_airplane: 70,
   combo_straight: 68,
   harp: 68,
@@ -69,10 +69,8 @@ export function chooseArbitratedCue<TOptions>(
 }
 
 export function selectionPitchRatio(selectedCount: number, descending = false): number {
-  const scaleSemitones = [0, 2, 4, 7, 9, 12, 14, 16] as const;
-  const index = Math.max(0, Math.min(scaleSemitones.length - 1, Math.trunc(selectedCount) - 1));
-  const semitones = scaleSemitones[index] ?? 0;
-  return 2 ** ((descending ? -semitones : semitones) / 12);
+  if (descending) return 0.89;
+  return Math.min(1.28, 1 + (Math.max(1, selectedCount) - 1) * 0.032);
 }
 
 export function roundRobinIndex(
