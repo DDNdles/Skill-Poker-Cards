@@ -138,20 +138,21 @@ jobs:
       - name: Build production bundles
         run: pnpm build
 
-      - name: Pack server and client release archive
+      - name: Stage release files
         run: |
-          tar -czf /tmp/skill-poker-deploy.tar.gz \
-            package.json \
-            pnpm-workspace.yaml \
-            pnpm-lock.yaml \
-            packages/game-core/package.json \
-            packages/game-core/dist \
-            packages/server/package.json \
-            packages/server/dist \
-            packages/client/package.json \
-            packages/client/dist
+          rm -rf /tmp/skill-poker-release
+          mkdir -p /tmp/skill-poker-release/packages/game-core \
+                   /tmp/skill-poker-release/packages/server \
+                   /tmp/skill-poker-release/packages/client
+          cp package.json pnpm-workspace.yaml pnpm-lock.yaml /tmp/skill-poker-release/
+          cp packages/game-core/package.json /tmp/skill-poker-release/packages/game-core/
+          cp -r packages/game-core/dist /tmp/skill-poker-release/packages/game-core/
+          cp packages/server/package.json /tmp/skill-poker-release/packages/server/
+          cp -r packages/server/dist /tmp/skill-poker-release/packages/server/
+          cp packages/client/package.json /tmp/skill-poker-release/packages/client/
+          cp -r packages/client/dist /tmp/skill-poker-release/packages/client/
 
-      - name: Deploy archive to Tencent Cloud Lighthouse
+      - name: Sync release to Tencent Cloud Lighthouse and restart
         shell: bash
         run: |
           set -euo pipefail
@@ -161,19 +162,18 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$TENCENT_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
-          trap 'rm -f ~/.ssh/id_ed25519 /tmp/skill-poker-deploy.tar.gz' EXIT
+          trap 'rm -rf ~/.ssh/id_ed25519 /tmp/skill-poker-release' EXIT
 
           SSH_OPTS="-i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
-          scp $SSH_OPTS /tmp/skill-poker-deploy.tar.gz "${TENCENT_USER}@${TENCENT_HOST}:/tmp/skill-poker-deploy.tar.gz"
+          ssh $SSH_OPTS "${TENCENT_USER}@${TENCENT_HOST}" "mkdir -p /opt/skill-poker-cards"
+
+          # Checksum-based incremental sync: skips unchanged portrait assets across fresh CI builds
+          rsync -azc --delete --exclude='node_modules' --stats \
+            -e "ssh $SSH_OPTS" \
+            /tmp/skill-poker-release/ "${TENCENT_USER}@${TENCENT_HOST}:/opt/skill-poker-cards/"
 
           HEALTH_OUTPUT=$(ssh $SSH_OPTS "${TENCENT_USER}@${TENCENT_HOST}" 'bash -s' << 'REMOTE'
             set -euo pipefail
-            mkdir -p /opt/skill-poker-cards
-            rm -rf /opt/skill-poker-cards/packages/game-core/dist \
-                   /opt/skill-poker-cards/packages/server/dist \
-                   /opt/skill-poker-cards/packages/client/dist
-            tar -xzf /tmp/skill-poker-deploy.tar.gz -C /opt/skill-poker-cards
-            rm -f /tmp/skill-poker-deploy.tar.gz
             cd /opt/skill-poker-cards
             pnpm install --prod --frozen-lockfile --registry=https://registry.npmmirror.com >&2
             sudo -n systemctl restart skill-poker-cards.service
