@@ -50,6 +50,17 @@ import type { GameSessionAdapter, SessionRoomInfo } from "../session/types.js";
 type RelativeSeatKey = "player" | "left" | "right";
 type ScreenState = "select" | "auction" | "landlord" | "doubling" | "table" | "result";
 
+export interface SkillPokerAppOptions {
+  readonly spectate?: boolean;
+  readonly externalSession?: GameSessionAdapter;
+}
+
+interface WingRect {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+}
+
 interface DeskMetrics {
   width: number;
   height: number;
@@ -62,6 +73,8 @@ interface DeskMetrics {
   seats: Record<"left" | "right", CardPose>;
   handStart: number;
   handEnd: number;
+  leftWing: WingRect;
+  rightWing: WingRect;
 }
 
 interface DragState {
@@ -126,6 +139,7 @@ function bluffRankBoundsForKind(kind: ComboKind): readonly [number, number] {
 }
 
 export class SkillPokerApp {
+  private readonly spectateMode: boolean;
   private readonly sandboxEnabled =
     new URLSearchParams(window.location.search).get("sandbox") === "1";
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -249,7 +263,9 @@ export class SkillPokerApp {
   private lastDecreeKey = "";
   private readonly vfx: PaperVfxEngine;
 
-  constructor() {
+  constructor(options?: SkillPokerAppOptions) {
+    this.spectateMode = Boolean(options?.spectate);
+    this.app.classList.toggle("spectate-mode", this.spectateMode);
     this.setupSandboxControls();
     this.render14HeroRoster();
     this.vfx = new PaperVfxEngine({
@@ -276,6 +292,23 @@ export class SkillPokerApp {
     this.updateSelectScreenUI();
     this.layout();
     this.exposeDebugHandle();
+    if (options?.externalSession) {
+      this.attachSession(options.externalSession);
+      void options.externalSession.connect();
+    }
+  }
+
+  public interruptVisuals(): void {
+    Motion.interrupt();
+    this.vfx.interrupt();
+    this.pendingPlayFly = null;
+    this.dealingAnimationActive = false;
+  }
+
+  public setAudioEnabled(enabled: boolean): void {
+    if (PaperSound.isEnabled !== enabled) {
+      this.toggleAudio();
+    }
   }
 
   private render14HeroRoster(): void {
@@ -1297,30 +1330,52 @@ export class SkillPokerApp {
 
   private reconcileCardZones(snapshot: PlayerViewState): void {
     const handHost = queryRequired<HTMLElement>("#hand");
-    for (const card of [...snapshot.myHand, ...snapshot.tableCards, ...snapshot.discardCards]) {
+    const rel = getRelativeSeats(snapshot.viewerSeat);
+    const openHands = this.roomInfo?.openHands;
+    const cardsToRegister: Card[] = [
+      ...snapshot.myHand,
+      ...snapshot.tableCards,
+      ...snapshot.discardCards,
+      ...snapshot.revealedBottomCards,
+    ];
+    if (openHands) {
+      cardsToRegister.push(...(openHands[rel.left] ?? []), ...(openHands[rel.right] ?? []));
+    }
+    for (const card of cardsToRegister) {
       if (!this.cardById.has(card.id)) {
         this.registerAnimatedCard(card, handHost);
       }
     }
 
-    const rel = getRelativeSeats(snapshot.viewerSeat);
     const handIds = snapshot.myHand.map((c) => c.id);
     const playedIds = snapshot.tableCards.map((c) => c.id);
     const allocated = new Set<string>([...handIds, ...playedIds]);
 
-    const prevLeft = this.zones.left.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
-    const prevRight = this.zones.right.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
+    let leftCards: AnimatedCard[];
+    let rightCards: AnimatedCard[];
+    if (openHands) {
+      leftCards = (openHands[rel.left] ?? [])
+        .filter((c) => !allocated.has(c.id))
+        .map((c) => this.cardById.get(c.id))
+        .filter((c): c is AnimatedCard => c !== undefined);
+      for (const c of leftCards) allocated.add(c.id);
+      rightCards = (openHands[rel.right] ?? [])
+        .filter((c) => !allocated.has(c.id))
+        .map((c) => this.cardById.get(c.id))
+        .filter((c): c is AnimatedCard => c !== undefined);
+      for (const c of rightCards) allocated.add(c.id);
+    } else {
+      const prevLeft = this.zones.left.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
+      const prevRight = this.zones.right.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
+      leftCards = prevLeft.slice(0, snapshot.seats[rel.left].handCount);
+      rightCards = prevRight.slice(0, snapshot.seats[rel.right].handCount);
+      for (const c of [...leftCards, ...rightCards]) allocated.add(c.id);
+    }
+
     const prevStock = this.zones.stock.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
-
-    const leftTargetCount = snapshot.seats[rel.left].handCount;
-    const rightTargetCount = snapshot.seats[rel.right].handCount;
     const stockTargetCount = snapshot.bottomCount;
-
-    const leftCards = prevLeft.slice(0, leftTargetCount);
-    const rightCards = prevRight.slice(0, rightTargetCount);
     const stockCards = prevStock.slice(0, stockTargetCount);
-
-    for (const c of [...leftCards, ...rightCards, ...stockCards]) allocated.add(c.id);
+    for (const c of stockCards) allocated.add(c.id);
 
     const unusedPool = this.cards.filter((c) => !allocated.has(c.id) && !c.id.startsWith("BLUFF-MASK-"));
     const takeFromPool = (list: AnimatedCard[], needed: number): void => {
@@ -1330,8 +1385,10 @@ export class SkillPokerApp {
       }
     };
 
-    takeFromPool(leftCards, leftTargetCount);
-    takeFromPool(rightCards, rightTargetCount);
+    if (!openHands) {
+      takeFromPool(leftCards, snapshot.seats[rel.left].handCount);
+      takeFromPool(rightCards, snapshot.seats[rel.right].handCount);
+    }
     takeFromPool(stockCards, stockTargetCount);
 
     const newHand = handIds
@@ -1472,9 +1529,24 @@ export class SkillPokerApp {
       const playerBox = queryRequired<HTMLElement>(".player").getBoundingClientRect();
       const railBox = queryRequired<HTMLElement>(".action-rail").getBoundingClientRect();
       const handStart = mobile ? 12 : Math.max(140, playerBox.right + 36);
-      const handEnd = mobile ? width - 12 : Math.min(width - 180, railBox.left - 44);
+      const railVisible = railBox.width > 4;
+      const handEnd = mobile
+        ? width - 12
+        : railVisible
+          ? Math.min(width - 180, railBox.left - 44)
+          : Math.max(handStart + 360, width - handStart);
       const leftBox = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
       const rightBox = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
+      const leftWing: WingRect = {
+        left: 16,
+        right: Math.max(200, mat.left - 18),
+        top: Math.max(leftBox.top + 38, mat.top + mat.height * 0.44),
+      };
+      const rightWing: WingRect = {
+        left: Math.min(width - 200, mat.right + 18),
+        right: width - 16,
+        top: Math.max(rightBox.top + 38, mat.top + mat.height * 0.44),
+      };
 
       this.desk = {
         width,
@@ -1503,6 +1575,8 @@ export class SkillPokerApp {
         },
         handStart,
         handEnd,
+        leftWing,
+        rightWing,
       };
     });
   }
@@ -1579,6 +1653,24 @@ export class SkillPokerApp {
 
     if (zone === "left" || zone === "right") {
       if (this.screen === "select") return { ...seats[zone], alpha: 0, lift: 0 };
+      if (this.roomInfo?.openHands) {
+        const wing = zone === "left" ? this.desk.leftWing : this.desk.rightWing;
+        const wingWidth = Math.max(140, wing.right - wing.left);
+        const rows = length > 10 ? 2 : 1;
+        const cols = rows === 2 ? Math.ceil(length / 2) : Math.max(1, length);
+        const row = Math.floor(index / cols);
+        const col = index % cols;
+        const rowLen = row === 0 ? Math.min(cols, length) : length - cols;
+        const cardW = Math.max(44, Math.min(60, width * 0.032, height * 0.056));
+        const cardH = cardW * 1.4;
+        const availW = Math.max(cardW, wingWidth - cardW - 6);
+        const stepX = rowLen > 1 ? Math.min(cardW * 0.56, availW / (rowLen - 1)) : 0;
+        const rowSpanW = (rowLen - 1) * stepX;
+        const wingCenterX = (wing.left + wing.right) / 2;
+        const x = wingCenterX - rowSpanW / 2 + col * stepX;
+        const y = wing.top + cardH * 0.52 + row * (cardH * 0.62);
+        return createPose(x, y, cardW, 0, 0, 3 + row * 1.5, 1);
+      }
       const seat = seats[zone];
       const lean = zone === "left" ? -6 : 6;
       return {
@@ -1596,15 +1688,17 @@ export class SkillPokerApp {
   private layout(
     motions?: Map<AnimatedCard, (item: AnimatedCard, goal: CardPose, index: number) => void>,
   ): void {
-    const canCutTable = this.isMyCaesarWindow();
-    const canTouchHand = this.screen === "table";
+    const canCutTable = !this.spectateMode && this.isMyCaesarWindow();
+    const canTouchHand = !this.spectateMode && this.screen === "table";
     const mySkill = this.snapshot?.seats[this.snapshot.viewerSeat]?.skillState;
-    const confirmedTraps = new Set<string>(
-      mySkill?.kind === "pallas" ? mySkill.trappedCardIds : [],
-    );
-    const mandatoryIds = new Set<string>(
-      mySkill?.kind === "rachel" ? mySkill.mandatoryCardIds : [],
-    );
+    const confirmedTraps = new Set<string>([
+      ...(mySkill?.kind === "pallas" ? mySkill.trappedCardIds : []),
+      ...(this.roomInfo?.openTrappedCardIds ?? []),
+    ]);
+    const mandatoryIds = new Set<string>([
+      ...(mySkill?.kind === "rachel" ? mySkill.mandatoryCardIds : []),
+      ...(this.roomInfo?.openMandatoryCardIds ?? []),
+    ]);
 
     for (const zone of ["discard", "left", "right", "stock", "played", "hand"] as const) {
       const pile = this.zones[zone];
@@ -1616,10 +1710,13 @@ export class SkillPokerApp {
           this.selectedIds.has(card.id) ||
           this.trapDraftIds.has(card.id) ||
           this.hectorBurnIds.has(card.id);
+        const isHandZone =
+          zone === "hand" ||
+          (Boolean(this.roomInfo?.openHands) && (zone === "left" || zone === "right"));
         const isTrapped =
-          zone === "hand" && (this.trapDraftIds.has(card.id) || confirmedTraps.has(card.id));
+          isHandZone && (this.trapDraftIds.has(card.id) || confirmedTraps.has(card.id));
         const isBurn = zone === "hand" && this.hectorBurnIds.has(card.id);
-        const isMandatory = zone === "hand" && mandatoryIds.has(card.id);
+        const isMandatory = isHandZone && mandatoryIds.has(card.id);
         card.element.dataset.zone = zone;
         card.element.style.zIndex = String(ZONE_DEPTHS[zone] + index);
         card.element.style.pointerEvents = interactive ? "auto" : "none";
@@ -1657,6 +1754,7 @@ export class SkillPokerApp {
 
     this.roomHud.hidden = this.screen === "select";
     const canSurrender =
+      !this.spectateMode &&
       snapshot.landlordSeat !== null &&
       snapshot.phase !== "character_select" &&
       snapshot.phase !== "dealing" &&
@@ -1664,7 +1762,13 @@ export class SkillPokerApp {
       snapshot.phase !== "round_end";
     this.surrenderBtn.hidden = !canSurrender;
     if (!canSurrender) this.resetSurrenderConfirm();
-    if (roomInfo.mode === "online" && roomInfo.roomCode) {
+    if (this.spectateMode) {
+      this.roomCodePill.hidden = !roomInfo.roomCode;
+      if (roomInfo.roomCode) {
+        this.roomCodePill.textContent = roomInfo.roomCode;
+        this.roomCodePill.title = roomInfo.roomCode;
+      }
+    } else if (roomInfo.mode === "online" && roomInfo.roomCode) {
       this.roomCodePill.hidden = false;
       this.roomCodePill.textContent = `房号 ${roomInfo.roomCode}`;
       this.roomCodePill.title = "点击复制 6 位房号";
@@ -1696,7 +1800,7 @@ export class SkillPokerApp {
       fillAiBtn.hidden = roomInfo.hostSeat !== snapshot.viewerSeat;
     }
 
-    this.reactionToggle.hidden = this.screen !== "table";
+    this.reactionToggle.hidden = this.spectateMode || this.screen !== "table";
     for (const btn of this.reactionToggle.querySelectorAll<HTMLButtonElement>("[data-reaction-mode]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.reactionMode === snapshot.myReactionMode));
     }
@@ -1705,8 +1809,12 @@ export class SkillPokerApp {
     applyCharacterBustImage(queryRequired<HTMLImageElement>("#left-art"), leftSeat.characterId);
     applyCharacterBustImage(queryRequired<HTMLImageElement>("#right-art"), rightSeat.characterId);
 
-    queryRequired<HTMLElement>("#left-name").textContent = `左家 · ${leftSeat.name}`;
-    queryRequired<HTMLElement>("#right-name").textContent = `右家 · ${rightSeat.name}`;
+    queryRequired<HTMLElement>("#left-name").textContent = this.spectateMode
+      ? leftSeat.name
+      : `左家 · ${leftSeat.name}`;
+    queryRequired<HTMLElement>("#right-name").textContent = this.spectateMode
+      ? rightSeat.name
+      : `右家 · ${rightSeat.name}`;
     this.updateOpponentSkillTag("left", leftSeat);
     this.updateOpponentSkillTag("right", rightSeat);
 
@@ -1793,9 +1901,10 @@ export class SkillPokerApp {
       }
 
       const activeBidLabel = this.getRelativeLabelForSeat(snapshot.currentSeat);
-      queryRequired<HTMLElement>("#auction-status").textContent = isMyBid
-        ? "轮到你抢地主 · 可选 0–6× 底倍（抢 6× 直接坐庄）"
-        : `${activeBidLabel} 正在考虑抢地主…`;
+      queryRequired<HTMLElement>("#auction-status").textContent =
+        isMyBid && !this.spectateMode
+          ? "轮到你抢地主 · 可选 0–6× 底倍（抢 6× 直接坐庄）"
+          : `${activeBidLabel} 正在考虑抢地主…`;
     }
 
     if (this.screen === "landlord" && snapshot.landlordSeat !== null) {
@@ -1837,9 +1946,10 @@ export class SkillPokerApp {
         btn.disabled = !isMyDouble;
       }
 
-      queryRequired<HTMLElement>("#doubling-status").textContent = isMyDouble
-        ? "可查看下方手牌 · 选择不加倍 / 加倍 (×2) / 超级加倍 (×4)"
-        : `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在决定是否加倍…`;
+      queryRequired<HTMLElement>("#doubling-status").textContent =
+        isMyDouble && !this.spectateMode
+          ? "可查看下方手牌 · 选择不加倍 / 加倍 (×2) / 超级加倍 (×4)"
+          : `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在决定是否加倍…`;
     }
 
     if (this.screen === "result" && snapshot.settlement) {
@@ -1849,8 +1959,18 @@ export class SkillPokerApp {
       const myDelta = s.deltas[snapshot.viewerSeat];
       const myEffectiveMult = s.seatMultipliers[snapshot.viewerSeat];
 
-      queryRequired<HTMLElement>("#result-title").textContent = won ? "这一局，赢了" : "这一局，惜败";
-      queryRequired<HTMLElement>("#result-role").textContent = myRole === "landlord" ? "地主" : "农民";
+      queryRequired<HTMLElement>("#result-title").textContent = this.spectateMode
+        ? s.winnerSide === "landlord"
+          ? "地主阵营获胜"
+          : "农民阵营获胜"
+        : won
+          ? "这一局，赢了"
+          : "这一局，惜败";
+      queryRequired<HTMLElement>("#result-role").textContent = this.spectateMode
+        ? `${selfSeat.name}（${myRole === "landlord" ? "地主" : "农民"}）`
+        : myRole === "landlord"
+          ? "地主"
+          : "农民";
       if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
         queryRequired<HTMLElement>("#result-summary").textContent =
           `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降认输 · ${
@@ -2179,6 +2299,43 @@ export class SkillPokerApp {
   }
 
   private syncInteractionControls(snapshot: PlayerViewState): void {
+    if (this.spectateMode) {
+      this.hideAllInlineBars();
+      this.app.classList.remove("cut-mode");
+      if (snapshot.doubleReceive && this.screen === "table") {
+        const dr = snapshot.doubleReceive;
+        const step = dr.completed + 1;
+        this.doubleEl.hidden = false;
+        this.doubleEl.textContent = `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
+      } else {
+        this.doubleEl.hidden = true;
+      }
+      if (this.screen === "table") {
+        if (snapshot.phase === "decree_setup") {
+          this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在钦定开局敕令…`;
+        } else if (snapshot.phase === "trap_setup") {
+          this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在暗置开局伏兵…`;
+        } else if (snapshot.phase === "pending_resolve" && snapshot.pendingResolve) {
+          const who = this.getRelativeLabelForSeat(snapshot.pendingResolve.responderSeat);
+          const actionText =
+            snapshot.pendingResolve.kind === "bluff_challenge"
+              ? "决定是否掀牌质疑"
+              : snapshot.pendingResolve.kind === "judith_thorn"
+                ? "决定是否发动带刺蔷薇"
+                : "考虑是否削牌";
+          this.statusEl.textContent = `${who} 正在${actionText}…`;
+        } else {
+          const activeLabel = this.getRelativeLabelForSeat(snapshot.currentSeat);
+          this.statusEl.textContent = snapshot.tableCombo
+            ? `轮到 ${activeLabel} 接牌 · 桌牌：${formatComboLabel(snapshot.tableCombo)}`
+            : `轮到 ${activeLabel} 先手出牌`;
+        }
+      } else {
+        this.statusEl.textContent = "";
+      }
+      return;
+    }
+
     const isMyTurn = snapshot.phase === "turn_play" && snapshot.currentSeat === snapshot.viewerSeat;
     const isCaesarWindow = this.isMyCaesarWindow();
     const isChallengeWindow = this.isMyChallengeWindow();
@@ -3441,6 +3598,10 @@ export class SkillPokerApp {
   }
 
   private getRelativeLabelForSeat(absSeat: SeatIndex): string {
+    if (this.spectateMode) {
+      const name = this.snapshot?.seats[absSeat]?.name;
+      if (name) return name;
+    }
     const key = this.getRelativeSeatKey(absSeat);
     if (key === "player") return "你";
     return key === "left" ? "左家" : "右家";

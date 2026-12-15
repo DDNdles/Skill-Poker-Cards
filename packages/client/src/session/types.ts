@@ -1,4 +1,5 @@
 import type {
+  Card,
   ClientAction,
   GameEvent,
   PlayableCharacterId,
@@ -31,6 +32,10 @@ export interface SessionRoomInfo {
   readonly humanCount: number;
   readonly timer: SessionTimerInfo | null;
   readonly reactionBudget?: SessionReactionBudget;
+  readonly spectate?: boolean;
+  readonly openHands?: Readonly<Record<SeatIndex, readonly Card[]>>;
+  readonly openTrappedCardIds?: readonly string[];
+  readonly openMandatoryCardIds?: readonly string[];
 }
 
 export interface SessionConnectOptions {
