@@ -1,8 +1,8 @@
 # Audio asset ledger
 
-The client bundles 41 local mono Ogg Vorbis recordings at 44.1 kHz. Vite copies
+The client bundles 52 local mono Ogg Vorbis recordings at 44.1 kHz. Vite copies
 `public/audio/` to the client output, and runtime URLs use
-`import.meta.env.BASE_URL`. Current files total 320,531 bytes.
+`import.meta.env.BASE_URL`. Current files total 385,785 bytes.
 
 ## Sources and processing
 
@@ -59,36 +59,31 @@ settings. Their target peak is -6 dBFS.
 | `instruments/pizzicato/E3.ogg` | Cello pizzicato E3 anchor | `Strings/Cello Section/pizzT/pizzT_E3_v1_RR1.wav` | 800 ms |
 | `instruments/pizzicato/G3.ogg` | Cello pizzicato G3 anchor | `Strings/Cello Section/pizzT/pizzT_G3_v1_RR1.wav` | 800 ms |
 
-## Manifest and remaining Foley
+## Manifest and physical paper-theatre Foley
 
-`manifest.ts` registers all hover, tap, card flick, card slide, card slam, chip
-clink, wood knock, theatre bell, snare roll, bomb/rocket impact, and instrument
-files. The loader prefetches local bytes before audio unlock and decodes them
-after the first user gesture. `smplr` receives the decoded harp, horn, and
-pizzicato anchor buffers directly and routes its output through the stinger bus
-and seat panners. No preset URL or remote soundfont is used. `SynthBank` stays
-as an offline sample-first fallback only for unregistered Foley textures so no
-gameplay cue goes silent while remaining physical recordings are prepared.
+`manifest.ts` registers all 52 local recordings across hover, tap, card flick,
+card slide, card slam, chip clink, wood knock, pocket watch tick, iron scissors
+snip/open, cardstock rip, brass wax seal stamp, antique brass latch, theatre
+bell, snare roll, bomb/rocket impact, and orchestral instruments. The loader
+prefetches local bytes before audio unlock and decodes them after the first user
+gesture. `smplr` receives the decoded harp, horn, and pizzicato anchor buffers
+directly and routes its output through the stinger bus and seat panners. No
+preset URL or remote soundfont is used. `SynthBank` remains only as an offline
+safety fallback before async decoding completes.
 
-These 6 remaining physical Foley groups were not present in Kenney or VSCO-2-CE
-and remain unregistered (drop-in ready in `engine.ts` once added to `manifest.ts`):
+The 11 bespoke paper-theatre Foley recordings were generated with ElevenLabs
+Sound Effects, sliced cleanly to single transients with 3 ms fade-in / 15–18 ms
+fade-out, resampled to 44.1 kHz mono, peak-normalized, and encoded with
+libvorbis quality 4:
 
-| Required filename | Duration | Target peak | Freesound CC0 search terms |
-| --- | ---: | ---: | --- |
-| `tick-watch-01..02.ogg` | 45–90 ms | -19 dBFS | `mechanical pocket watch tick isolated` |
-| `scissors-snip-01..02.ogg` | 80–180 ms | -7 dBFS | `iron scissors cut thick paper close` |
-| `scissors-open-01.ogg` | 100–180 ms | -7 dBFS | `old metal scissors open close` |
-| `paper-rip-01..02.ogg` | 180–450 ms | -7 dBFS | `thick cardstock tear close dry` |
-| `wax-stamp-01..02.ogg` | 120–350 ms | -7 dBFS | `brass seal stamp wood desk impact` |
-| `latch-click-01..02.ogg` | 80–180 ms | -7 dBFS | `small metal latch click mechanism` |
-
-ElevenLabs prompts for the remaining 6 physical recordings:
-
-- Pocket watch: `Isolated close-miked mechanical pocket watch tick, one warm small clockwork tick, 0.06 seconds, quiet background, no music or electronic beep.`
-- Scissors: `Close-miked dry recording of old iron scissors cutting one layer of thick cardstock, then opening once. Crisp metal hinge and paper cut, under 0.2 seconds, no voice, music, or added reverb.`
-- Torn paper: `Close-miked dry recording of a single thick cardstock sheet tearing by hand. One continuous fibrous rip lasting 0.35 seconds, no voice, music, synthesized tone, or added reverb.`
-- Wax seal: `Close-miked dry recording of a brass wax seal press striking a wooden desk once. Compact wood and metal impact with a short natural decay, 0.25 seconds, no voice, music, or added reverb.`
-- Latch: `Close-miked dry recording of a small antique brass latch clicking open and closed. Two short mechanical ticks with a 0.1 second gap, no voice, music, or added reverb.`
+| Client file | Cue | Duration | Target peak |
+| --- | --- | ---: | ---: |
+| `sfx/tick-watch-01..02.ogg` | `tick_watch`, antique pocket watch tick | 85 ms / 65 ms | -19 dBFS |
+| `sfx/scissors-snip-01..02.ogg` | `scissors_snip`, iron scissors blade shear / cardstock snip | 165 ms / 180 ms | -7 dBFS |
+| `sfx/scissors-open-01.ogg` | `scissors_open`, iron scissors open/close hinge | 180 ms | -7 dBFS |
+| `sfx/paper-rip-01..02.ogg` | `paper_rip`, thick matte cardstock hand tear | 320 ms / 420 ms | -7 dBFS |
+| `sfx/wax-stamp-01..02.ogg` | `wax_stamp`, solid brass wax seal on wood desk | 285 ms / 340 ms | -7 dBFS |
+| `sfx/latch-click-01..02.ogg` | `latch_click`, antique brass box latch snap | 160 ms / 180 ms | -7 dBFS |
 
 No background music assets or music playback are included. The existing master
 and effects volume controls remain the only audio mixer controls.

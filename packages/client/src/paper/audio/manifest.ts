@@ -30,6 +30,27 @@ export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readon
       "audio/sfx/chip-clink-02.ogg",
       "audio/sfx/chip-clink-03.ogg",
     ],
+    tick_watch: [
+      "audio/sfx/tick-watch-01.ogg",
+      "audio/sfx/tick-watch-02.ogg",
+    ],
+    scissors_snip: [
+      "audio/sfx/scissors-snip-01.ogg",
+      "audio/sfx/scissors-snip-02.ogg",
+    ],
+    scissors_open: ["audio/sfx/scissors-open-01.ogg"],
+    paper_rip: [
+      "audio/sfx/paper-rip-01.ogg",
+      "audio/sfx/paper-rip-02.ogg",
+    ],
+    wax_stamp: [
+      "audio/sfx/wax-stamp-01.ogg",
+      "audio/sfx/wax-stamp-02.ogg",
+    ],
+    latch_click: [
+      "audio/sfx/latch-click-01.ogg",
+      "audio/sfx/latch-click-02.ogg",
+    ],
     bell_theatre: ["audio/sfx/bell-theatre-01.ogg"],
     snare_roll: ["audio/sfx/snare-roll-01.ogg"],
     bomb_impact: ["audio/sfx/bomb-impact-01.ogg"],
