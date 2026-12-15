@@ -34,24 +34,26 @@ import type {
 interface AIPersonality {
   readonly ambition: number;
   readonly risk: number;
+  readonly teamwork: number;
+  readonly bombConservation: number;
   readonly skillDrive: number;
 }
 
 const AI_PERSONALITIES: Readonly<Record<CharacterId, AIPersonality>> = {
-  lahire: { ambition: 0.75, risk: 0.65, skillDrive: 0.45 },
-  caesar: { ambition: 0.2, risk: 0.1, skillDrive: 0.85 },
-  s_k_david: { ambition: -0.2, risk: -0.2, skillDrive: 0.1 },
-  h_k_charles: { ambition: 0.05, risk: -0.1, skillDrive: 0.75 },
-  c_k_alexandre: { ambition: 0.25, risk: 0.05, skillDrive: 0.7 },
-  s_q_pallas: { ambition: -0.1, risk: -0.25, skillDrive: 0.8 },
-  h_q_judith: { ambition: 0.25, risk: 0.2, skillDrive: 0.7 },
-  d_q_rachel: { ambition: 0.35, risk: 0.45, skillDrive: 0.8 },
-  c_q_argine: { ambition: 0.05, risk: -0.1, skillDrive: 0.65 },
-  s_j_ogier: { ambition: 0.2, risk: 0.3, skillDrive: 0.85 },
-  d_j_hector: { ambition: 0.25, risk: 0.2, skillDrive: 0.7 },
-  c_j_lancelot: { ambition: -0.1, risk: -0.15, skillDrive: 0.55 },
-  joker_red: { ambition: 0.4, risk: 0.35, skillDrive: 0.7 },
-  joker_black: { ambition: 0.35, risk: 0.75, skillDrive: 0.9 },
+  lahire: { ambition: 0.65, risk: 0.7, teamwork: 0.25, bombConservation: 0.2, skillDrive: 0.55 },
+  caesar: { ambition: 0.15, risk: 0.05, teamwork: 0.5, bombConservation: 0.45, skillDrive: 0.9 },
+  s_k_david: { ambition: -0.2, risk: -0.25, teamwork: 0.55, bombConservation: 0.8, skillDrive: 0.2 },
+  h_k_charles: { ambition: 0.05, risk: -0.1, teamwork: 0.55, bombConservation: 0.5, skillDrive: 0.8 },
+  c_k_alexandre: { ambition: 0.25, risk: 0.3, teamwork: 0.3, bombConservation: 0.2, skillDrive: 0.75 },
+  s_q_pallas: { ambition: -0.1, risk: -0.2, teamwork: 0.85, bombConservation: 0.7, skillDrive: 0.85 },
+  h_q_judith: { ambition: 0.2, risk: 0.25, teamwork: 0.4, bombConservation: 0.35, skillDrive: 0.8 },
+  d_q_rachel: { ambition: 0.3, risk: 0.45, teamwork: 0.3, bombConservation: 0.2, skillDrive: 0.9 },
+  c_q_argine: { ambition: 0.05, risk: -0.15, teamwork: 0.55, bombConservation: 0.65, skillDrive: 0.7 },
+  s_j_ogier: { ambition: 0.2, risk: 0.35, teamwork: 0.3, bombConservation: 0.25, skillDrive: 0.9 },
+  d_j_hector: { ambition: 0.25, risk: 0.3, teamwork: 0.35, bombConservation: 0.2, skillDrive: 0.8 },
+  c_j_lancelot: { ambition: -0.1, risk: -0.2, teamwork: 0.8, bombConservation: 0.75, skillDrive: 0.65 },
+  joker_red: { ambition: 0.35, risk: 0.4, teamwork: 0.25, bombConservation: 0.15, skillDrive: 0.8 },
+  joker_black: { ambition: 0.3, risk: 0.75, teamwork: 0.15, bombConservation: 0.1, skillDrive: 0.95 },
 };
 
 function getPersonality(view: PlayerViewState): AIPersonality {
@@ -574,7 +576,7 @@ function scoreMove(
   conservative: boolean,
 ): number {
   const personality = conservative
-    ? { ambition: 0, risk: 0, skillDrive: 0 }
+    ? { ambition: 0, risk: 0, teamwork: 0, bombConservation: 0, skillDrive: 0 }
     : getPersonality(view);
   const moveIds = new Set<string>(move.map((c) => c.id));
   const remaining = hand.filter((c) => !moveIds.has(c.id));
@@ -615,9 +617,11 @@ function scoreMove(
       if (conservative && !opponentDanger && remaining.length > 3) {
         value -= 80;
       } else if (!opponentDanger && !targetIsBomb && remaining.length > 5) {
-        value -= 45 - personality.risk * 12;
+        value -= 45 + personality.bombConservation * 18 - personality.risk * 12;
       } else {
-        value += opponentDanger ? 25 : -10 + personality.risk * 8;
+        value += opponentDanger
+          ? 25
+          : -10 + personality.risk * 8 - personality.bombConservation * 10;
       }
       if (combo.bombTier === 2 && !opponentDanger && remaining.length > 4) {
         value -= 25;
@@ -737,6 +741,9 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
   if (hand.length === 0) return { type: "pass" };
 
   const mySeat = view.seats[view.viewerSeat];
+  const personality = conservative
+    ? { ambition: 0, risk: 0, teamwork: 0, bombConservation: 0, skillDrive: 0 }
+    : getPersonality(view);
   const isLead = view.tableCombo === null;
   const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(view);
 
@@ -793,7 +800,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       beatTarget &&
       (beatTarget.bombTier >= 1 ||
         effectiveCompareRank(beatTarget.mainRank, view.tableRuleState.revolutionActive) >= 13 ||
-        teammate.handCount <= 3 ||
+        teammate.handCount <= (personality.teamwork >= 0.7 ? 6 : 3) ||
         isDoubleReceiveFirst)
     ) {
       return { type: "pass" };
@@ -1048,7 +1055,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     const opponentDanger = getOpponentMinHandCount(view) <= 2;
     const passThreshold = conservative
       ? -12
-      : (opponentDanger ? -65 : -24) + getPersonality(view).risk * 8;
+      : (opponentDanger ? -65 : -24) + personality.risk * 8;
     if (bestScore < passThreshold) {
       return { type: "pass" };
     }
@@ -1152,7 +1159,7 @@ export function decideCaesarReaction(
     }
   }
 
-  if (bestCut && bestCutScore >= 42) {
+  if (bestCut && bestCutScore >= 42 - getPersonality(view).skillDrive * 8) {
     return {
       action: "cut",
       removeCardIds: bestCut.removeIds,
@@ -1292,8 +1299,6 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   }
   const maxTraps = mySeat.skillState.maxTraps;
   if (maxTraps <= 0 || view.myHand.length === 0) return [];
-  const trapCount =
-    getPersonality(view).skillDrive < 0.2 ? Math.min(1, maxTraps) : maxTraps;
 
   const rankCounts = new Map<number, number>();
   for (const c of view.myHand) {
@@ -1317,13 +1322,13 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
   const picked: CardId[] = [];
   const usedRanks = new Set<number>();
   for (const item of scored) {
-    if (picked.length >= trapCount) break;
+    if (picked.length >= maxTraps) break;
     if (usedRanks.has(item.card.rankValue)) continue;
     picked.push(item.card.id);
     usedRanks.add(item.card.rankValue);
   }
   for (const item of scored) {
-    if (picked.length >= trapCount) break;
+    if (picked.length >= maxTraps) break;
     if (!picked.includes(item.card.id)) picked.push(item.card.id);
   }
   return picked;
