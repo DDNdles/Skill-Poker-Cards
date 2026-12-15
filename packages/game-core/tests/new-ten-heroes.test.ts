@@ -401,6 +401,32 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
+  it("Hector AI burns isolated low cards on lead when it reduces the remaining hand to fewer turns", () => {
+    const state = setupPlay({
+      landlordSeat: 0,
+      characters: ["d_j_hector", "lahire", "s_k_david"],
+      hands: [
+        ["S-10", "H-10", "D-10", "S-3", "H-4", "D-5", "C-6"],
+        ["S-A", "H-A"],
+        ["C-2", "D-2"],
+      ],
+      currentSeat: 0,
+    });
+    const decision = decideTurnAction(projectStateForSeat(state, 0), { rng: () => 0.1 });
+    expect(decision.type).toBe("play_cards");
+    if (decision.type === "play_cards") {
+      expect(decision.options?.hectorBurnCardIds).toHaveLength(2);
+      const applied = dispatch(state, {
+        type: "play_cards",
+        seat: 0,
+        cardIds: decision.cardIds,
+        options: decision.options,
+      });
+      expect(applied.ok, applied.error?.message).toBe(true);
+      expect(applied.events.some((event) => event.type === "HECTOR_BURNED")).toBe(true);
+    }
+  });
+
   it("#12 Red Joker (大王): Shapeshifter active (2 charges) disguises 1 normal card as 3~2 to form non-bomb combos and forbids bombs/jokers", () => {
     const state = setupPlay({
       landlordSeat: 0,
@@ -453,6 +479,40 @@ describe("10 new Paris-pattern character skills", () => {
     expect(okRes.state.tableCards.some((c) => c.id === "S-K" && c.rank === "6" && c.wildFromRank === "K")).toBe(true);
     expect(okRes.events.some((e) => e.type === "JOKER_RED_WILD_PLAYED" && e.asRank === "6")).toBe(true);
     expect(verifyDeckConservation(okRes.state)).toEqual({ ok: true });
+  });
+
+  it("Red Joker AI spends its wild skill to complete a triple when no natural response exists", () => {
+    const state = setupPlay({
+      landlordSeat: 0,
+      characters: ["lahire", "joker_red", "s_k_david"],
+      hands: [
+        ["S-8", "H-8", "D-8", "C-5"],
+        ["S-9", "H-9", "D-3", "C-4"],
+        ["C-2", "D-2"],
+      ],
+      currentSeat: 0,
+    });
+    const opponentPlay = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-8", "H-8", "D-8"],
+    });
+    expect(opponentPlay.ok).toBe(true);
+
+    const decision = decideTurnAction(projectStateForSeat(opponentPlay.state, 1), { rng: () => 0.1 });
+    expect(decision.type).toBe("play_cards");
+    if (decision.type === "play_cards") {
+      expect(decision.cardIds).toHaveLength(3);
+      expect(decision.options?.jokerRedWild).toEqual({ cardId: "D-3", asRank: "9" });
+      const applied = dispatch(opponentPlay.state, {
+        type: "play_cards",
+        seat: 1,
+        cardIds: decision.cardIds,
+        options: decision.options,
+      });
+      expect(applied.ok, applied.error?.message).toBe(true);
+      expect(applied.events.some((event) => event.type === "JOKER_RED_WILD_PLAYED")).toBe(true);
+    }
   });
 
   it("#16 Black Joker (小王): supports face-down bluff with anti-cheat masking, lie penalty pickup, and truth lockout", () => {

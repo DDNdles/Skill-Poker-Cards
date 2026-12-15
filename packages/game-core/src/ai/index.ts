@@ -847,6 +847,59 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
+  // Hector can also turn a lead into a two-card shed when burning isolated low cards reduces hand turns.
+  if (
+    !conservative &&
+    isLead &&
+    mySeat.skillState.kind === "hector" &&
+    mySeat.skillState.charges > 0 &&
+    hand.length >= 6
+  ) {
+    const ordinaryScore = candidates.reduce((best, move) => {
+      const combo = analyzeCombo(move, ruleCtx);
+      return combo ? Math.max(best, scoreMove(hand, move, combo, view, true, false)) : best;
+    }, -Infinity);
+    const rankCounts = new Map<number, number>();
+    for (const card of hand) rankCounts.set(card.rankValue, (rankCounts.get(card.rankValue) ?? 0) + 1);
+    const expendable = sortCardsAsc(hand).filter(
+      (card) => card.rankValue <= 10 && rankCounts.get(card.rankValue) === 1,
+    );
+    let bestBurn:
+      | { readonly move: Card[]; readonly burnIds: CardId[]; readonly score: number }
+      | undefined;
+
+    for (const move of candidates) {
+      const combo = analyzeCombo(move, ruleCtx);
+      if (!combo) continue;
+      const moveIds = new Set(move.map((card) => card.id));
+      const remaining = hand.filter((card) => !moveIds.has(card.id));
+      const availableBurn = expendable.filter((card) => !moveIds.has(card.id));
+      for (let burnCount = 1; burnCount <= Math.min(2, availableBurn.length); burnCount += 1) {
+        const burnCards = availableBurn.slice(0, burnCount);
+        const burnIds = burnCards.map((card) => card.id);
+        const burnIdSet = new Set(burnIds);
+        const afterBurn = remaining.filter((card) => !burnIdSet.has(card.id));
+        const turnsSaved = estimateHandTurns(remaining) - estimateHandTurns(afterBurn);
+        if (turnsSaved <= 0) continue;
+
+        const score =
+          scoreMove(hand, move, combo, view, true, false) +
+          turnsSaved * 24 +
+          burnCount * 4 -
+          (mySeat.skillState.charges === 1 ? 8 : 4);
+        if (!bestBurn || score > bestBurn.score) bestBurn = { move, burnIds, score };
+      }
+    }
+
+    if (bestBurn && bestBurn.score > ordinaryScore + 2) {
+      return {
+        type: "play_cards",
+        cardIds: bestBurn.move.map((card) => card.id),
+        options: { hectorBurnCardIds: bestBurn.burnIds },
+      };
+    }
+  }
+
   // Hector active 【焚稿升阶】: if following and unable to beat normally, try burning 1 low single (+2 rank in active order) to beat!
   if (
     !conservative &&
@@ -891,7 +944,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
-  // Red Joker active 【百变小丑】: disguise 1 spare normal card (3~2, never forming bomb) to beat opponent or complete a pair/triple/straight
+  // Red Joker can spend a wild charge to improve a legal response or complete a pair, triple, or straight.
   if (
     !conservative &&
     !isDoubleReceiveFirst &&
@@ -899,36 +952,58 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     mySeat.skillState.kind === "joker_red" &&
     mySeat.skillState.charges > 0 &&
     !isLead &&
-    candidates.length === 0 &&
     beatTarget &&
     beatTarget.bombTier === 0 &&
     (beatTarget.kind === "pair" || beatTarget.kind === "triple" || beatTarget.kind === "straight") &&
-    hand.length >= beatTarget.length &&
-    rng() < 0.55 + getPersonality(view).skillDrive * 0.15
+    hand.length >= beatTarget.length
   ) {
-    const normalCards = sortCardsAsc(hand).filter((c) => c.suit !== "JOKER");
-    const spare = normalCards[0];
-    if (spare && beatTarget.kind === "pair") {
-      // Pair up a single high normal card + spare disguised as that rank
-      for (const anchor of sortCardsAsc(hand).filter((c) => c.suit !== "JOKER" && c.id !== spare.id)) {
-        if (anchor.rank === spare.rank) continue;
-        const asRank = anchor.rank as NormalCardRank;
-        const disguised = createWildDisguisedCard(spare, asRank);
-        const eff = [anchor, disguised];
-        const combo = analyzeCombo(eff, ruleCtx);
-        if (
-          combo &&
-          combo.kind === "pair" &&
-          canBeat(combo, beatTarget, ruleCtx) &&
-          checkTableRuleConstraints(eff, combo, false, ruleCtx).ok
-        ) {
-          return {
-            type: "play_cards",
-            cardIds: [anchor.id, spare.id],
-            options: { jokerRedWild: { cardId: spare.id, asRank } },
-          };
+    const ordinaryScore = candidates.reduce((best, move) => {
+      const combo = analyzeCombo(move, ruleCtx);
+      return combo ? Math.max(best, scoreMove(hand, move, combo, view, false, false)) : best;
+    }, -Infinity);
+    let bestWild:
+      | { readonly move: Card[]; readonly sourceId: CardId; readonly asRank: NormalCardRank; readonly score: number }
+      | undefined;
+    const rankCounts = new Map<number, number>();
+    for (const card of hand) rankCounts.set(card.rankValue, (rankCounts.get(card.rankValue) ?? 0) + 1);
+    const wildSources = sortCardsAsc(hand).filter(
+      (card) => card.suit !== "JOKER" && rankCounts.get(card.rankValue) === 1,
+    );
+
+    for (const source of wildSources) {
+      for (const asRank of NORMAL_RANKS) {
+        if (asRank === source.rank) continue;
+        const disguised = createWildDisguisedCard(source, asRank as NormalCardRank);
+        const substitutedHand = hand.map((card) => (card.id === source.id ? disguised : card));
+        const wildMoves = generateLegalMoves(substitutedHand, beatTarget, { maxMoves: 32, ruleCtx });
+        for (const move of wildMoves) {
+          if (!move.some((card) => card.id === source.id)) continue;
+          const combo = analyzeCombo(move, ruleCtx);
+          if (
+            !combo ||
+            !["pair", "triple", "straight"].includes(combo.kind) ||
+            !canBeat(combo, beatTarget, ruleCtx) ||
+            !checkTableRuleConstraints(move, combo, false, ruleCtx).ok
+          ) {
+            continue;
+          }
+          const activationCost = mySeat.skillState.charges === 1 ? 8 : 4;
+          const score = scoreMove(hand, move, combo, view, false, false) + 8 - activationCost;
+          if (!bestWild || score > bestWild.score) bestWild = { move, sourceId: source.id, asRank, score };
         }
       }
+    }
+
+    if (
+      bestWild &&
+      bestWild.score > ordinaryScore + 4 &&
+      rng() < 0.75 + personality.skillDrive * 0.2
+    ) {
+      return {
+        type: "play_cards",
+        cardIds: bestWild.move.map((card) => card.id),
+        options: { jokerRedWild: { cardId: bestWild.sourceId, asRank: bestWild.asRank } },
+      };
     }
   }
 
