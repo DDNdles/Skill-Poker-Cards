@@ -629,7 +629,6 @@ export class SkillPokerApp {
       def.skillType === "active" ? "主动技能" : "被动技能";
     queryRequired<HTMLElement>("#showcase-skill-name").textContent = def.skillNameZh;
     queryRequired<HTMLElement>("#showcase-summary").textContent = def.summary;
-    queryRequired<HTMLElement>("#showcase-edge").textContent = `双刃剑：${def.doubleEdgeNote}`;
 
     for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.character === this.selectedHero));
@@ -1791,7 +1790,7 @@ export class SkillPokerApp {
         if (small) {
           small.textContent = occupied
             ? `${def.cardCode} ${def.nameZh}${seatData.ready ? " · 已准备" : ""}`
-            : "空位（可 AI 补齐）";
+            : "";
         }
       }
       const readyBtn = queryRequired<HTMLButtonElement>("#btn-lobby-ready");
@@ -1874,13 +1873,11 @@ export class SkillPokerApp {
     this.syncTableRulesStrip(snapshot, selfSeat);
 
     if (this.screen === "auction") {
-      queryRequired<HTMLElement>("#round-number").textContent = `ROUND ${pad2(Math.max(1, snapshot.roundNumber))}`;
+      queryRequired<HTMLElement>("#round-number").textContent = `第 ${Math.max(1, snapshot.roundNumber)} 局`;
       const isMyBid = snapshot.currentSeat === snapshot.viewerSeat;
       queryRequired<HTMLElement>("#auction-turn-label").textContent = snapshot.highestBid
         ? `最高抢倍 ${snapshot.highestBid}×`
-        : isMyBid
-          ? "YOUR TURN"
-          : "OPPONENT TURN";
+        : "";
       queryRequired<HTMLElement>("#bid-name-left").textContent = leftSeat.name;
       queryRequired<HTMLElement>("#bid-name-right").textContent = rightSeat.name;
       queryRequired<HTMLElement>("#bid-name-player").textContent = selfSeat.name;
@@ -1899,22 +1896,12 @@ export class SkillPokerApp {
         const val = Number(btn.dataset.bid);
         btn.disabled = !isMyBid || (val > 0 && val <= snapshot.highestBid);
       }
-
-      const activeBidLabel = this.getRelativeLabelForSeat(snapshot.currentSeat);
-      queryRequired<HTMLElement>("#auction-status").textContent =
-        isMyBid && !this.spectateMode
-          ? "轮到你抢地主 · 可选 0–6× 底倍（抢 6× 直接坐庄）"
-          : `${activeBidLabel} 正在考虑抢地主…`;
     }
 
     if (this.screen === "landlord" && snapshot.landlordSeat !== null) {
       const landlordLabel = this.getRelativeLabelForSeat(snapshot.landlordSeat);
       queryRequired<HTMLElement>("#landlord-title").textContent = `${landlordLabel}成为地主`;
       queryRequired<HTMLElement>("#landlord-bid").textContent = `抢倍 ${snapshot.highestBid}×`;
-      queryRequired<HTMLElement>("#landlord-description").textContent =
-        snapshot.landlordSeat === snapshot.viewerSeat
-          ? "三张底牌已亮明，点击「收底牌 · 加倍」收齐底牌并进入加倍阶段"
-          : `三张底牌归${landlordLabel} · 你是农民阵营，随后决定是否加倍`;
       const revealedHost = queryRequired<HTMLElement>("#revealed-bottom");
       const key = snapshot.revealedBottomCards.map((c) => c.id).join(",");
       if (revealedHost.dataset.cards !== key) {
@@ -1925,9 +1912,10 @@ export class SkillPokerApp {
 
     if (this.screen === "doubling" && snapshot.landlordSeat !== null) {
       const isMyDouble = snapshot.currentSeat === snapshot.viewerSeat;
-      queryRequired<HTMLElement>("#doubling-turn-label").textContent = isMyDouble
-        ? "YOUR TURN · 请决定加倍"
-        : `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 思考中`;
+      queryRequired<HTMLElement>("#doubling-turn-label").textContent =
+        isMyDouble && !this.spectateMode
+          ? ""
+          : `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 思考中`;
       queryRequired<HTMLElement>("#double-name-left").textContent = leftSeat.name;
       queryRequired<HTMLElement>("#double-name-right").textContent = rightSeat.name;
       queryRequired<HTMLElement>("#double-name-player").textContent = selfSeat.name;
@@ -1945,11 +1933,6 @@ export class SkillPokerApp {
       for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-double]")) {
         btn.disabled = !isMyDouble;
       }
-
-      queryRequired<HTMLElement>("#doubling-status").textContent =
-        isMyDouble && !this.spectateMode
-          ? "可查看下方手牌 · 选择不加倍 / 加倍 (×2) / 超级加倍 (×4)"
-          : `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在决定是否加倍…`;
     }
 
     if (this.screen === "result" && snapshot.settlement) {
@@ -1971,17 +1954,11 @@ export class SkillPokerApp {
         : myRole === "landlord"
           ? "地主"
           : "农民";
-      if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
-        queryRequired<HTMLElement>("#result-summary").textContent =
-          `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降认输 · ${
-            s.winnerSide === "landlord" ? "地主阵营获胜" : "农民阵营获胜"
-          }`;
-      } else {
-        queryRequired<HTMLElement>("#result-summary").textContent =
-          s.winnerSide === "landlord" ? "地主阵营率先出完手牌" : "农民阵营协同获胜";
-      }
 
       const parts = [`抢倍 ${s.bid}×`];
+      if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
+        parts.unshift(`${this.getRelativeLabelForSeat(s.surrenderedBy)}投降`);
+      }
       const totalBombs = s.bombCount + s.rocketCount;
       if (totalBombs > 0) parts.push(`炸弹/王炸 ×${2 ** totalBombs}`);
       if (s.longComboSurgeCount > 0) parts.push(`帝国重赏 ×${2 ** s.longComboSurgeCount}`);
@@ -2004,7 +1981,7 @@ export class SkillPokerApp {
               .join("+")} 张`
           : `地主余牌 ${snapshot.landlordSeat !== null ? s.remainingCards[snapshot.landlordSeat] : 0} 张`;
       queryRequired<HTMLElement>("#result-breakdown").textContent =
-        `${parts.join(" · ")} = ×${myEffectiveMult}${capSuffix} ｜ ${remSummary}（每张计 ${myEffectiveMult} 积分）`;
+        `${parts.join(" · ")} = ×${myEffectiveMult}${capSuffix} ｜ ${remSummary}`;
 
       queryRequired<HTMLElement>("#result-delta").textContent = `${myDelta >= 0 ? "+" : ""}${myDelta}`;
       queryRequired<HTMLElement>("#result-total").textContent = selfSeat.score.toLocaleString("en-US");
@@ -3141,7 +3118,6 @@ export class SkillPokerApp {
     queryRequired<HTMLElement>("#inspector-type").textContent =
       def.skillType === "active" ? "主动技能" : "被动技能";
     queryRequired<HTMLElement>("#inspector-summary").textContent = def.summary;
-    queryRequired<HTMLElement>("#inspector-edge").textContent = `双刃剑：${def.doubleEdgeNote}`;
     queryRequired<HTMLElement>("#inspector-live").textContent = this.describeLiveSkillState(seatView);
 
     this.heroInspectorEl.hidden = false;

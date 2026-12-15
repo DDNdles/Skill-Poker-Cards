@@ -305,14 +305,6 @@
   color: var(--ink);
 }
 
-.showcase-edge {
-  margin: 0;
-  padding-top: .45vh;
-  border-top: 1.5px dashed #294e8f44;
-  font: 700 clamp(11px, 1.42vh, 14px)/1.35 var(--sans);
-  color: var(--blue);
-}
-
 /* 14-Hero Die-Cut Roster Grid (2 rows × 7 columns) */
 .hero-roster {
   flex: 0 0 auto;
@@ -1074,14 +1066,6 @@
   color: var(--ink);
 }
 
-.inspector-edge {
-  margin: 0;
-  padding-top: 8px;
-  border-top: 1.5px dashed #294e8f44;
-  font: 700 13px/1.45 var(--sans);
-  color: var(--blue);
-}
-
 .inspector-live {
   padding: 7px 10px;
   background: var(--paper);
@@ -1181,6 +1165,14 @@
   color: var(--blue);
   font: 800 .88em/1.3 var(--mono);
   letter-spacing: .02em;
+}
+
+.phase-topline:has(> :only-child) {
+  justify-content: center;
+}
+
+.phase-topline:has(> :only-child:empty) {
+  display: none;
 }
 
 [data-screen="select"] .reaction-toggle,
