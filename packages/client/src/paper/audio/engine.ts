@@ -44,6 +44,7 @@ const HERO_CUES: Readonly<Record<HeroCue, true>> = {
 };
 
 const HARP_NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51] as const;
+const PENTATONIC = HARP_NOTES;
 export class PaperSoundEngine {
   private context: AudioContext | null = null;
   private buses: AudioBusSystem | null = null;
@@ -288,7 +289,17 @@ export class PaperSoundEngine {
     const { name, options } = request;
     const seat = options.seat ?? "center";
     const now = this.context.currentTime + 0.012;
-    if (this.playRegisteredCue(name, options, seat, now)) return;
+    if (
+      name !== "card_hover" &&
+      name !== "card_select" &&
+      name !== "card_deselect" &&
+      name !== "card_play" &&
+      name !== "paper_cover" &&
+      name !== "slide" &&
+      this.playRegisteredCue(name, options, seat, now)
+    ) {
+      return;
+    }
 
     switch (name) {
       case "bell":
@@ -307,23 +318,43 @@ export class PaperSoundEngine {
         this.playTexture("cardFlick", "sfx", seat, 0.26, now + 0.026, false, 0.1);
         return;
       case "riffle":
+        this.playTexture("feltSlide", "sfx", seat, 0.44, now, false, 0.1);
+        return;
       case "slide":
-        this.playTexture(name === "riffle" ? "feltSlide" : "cardFlick", "sfx", seat, 0.44, now, false, 0.1);
+        this.playTexture("cardFlick", "sfx", seat, 0.44, now, false, 0.1, 1, undefined, true);
         return;
       case "card_hover":
-        this.playTexture("cardFlick", "ui", seat, 0.12, now, false, 0.08);
+        this.playTexture("cardFlick", "ui", seat, 0.12, now, false, 0.08, 1, undefined, true);
         return;
       case "card_select":
       case "card_deselect": {
+        const pitch = selectionPitchRatio(options.selectedCount ?? 1, name === "card_deselect");
+        const basePitch = name === "card_select" ? 1 : 0.9;
         this.playTexture(
           "cardFlick",
           "sfx",
           seat,
-          name === "card_select" ? 0.35 : 0.28,
+          0.35,
           now,
           false,
           0.11,
-          selectionPitchRatio(options.selectedCount ?? 1, name === "card_deselect"),
+          pitch * basePitch,
+          undefined,
+          true,
+        );
+        const note =
+          PENTATONIC[Math.max(0, Math.min(PENTATONIC.length - 1, (options.selectedCount ?? 1) - 1))] ??
+          523.25;
+        this.playTone(
+          now,
+          0.12,
+          name === "card_select" ? note : note * 0.78,
+          note * 0.995,
+          0.042,
+          "triangle",
+          "ui",
+          seat,
+          0.12,
         );
         return;
       }
@@ -347,7 +378,7 @@ export class PaperSoundEngine {
         this.playCardPlayVoices(options, now);
         return;
       case "paper_cover":
-        this.playTexture("cardFlick", "sfx", seat, 0.24, now, false, 0.11, 1.22);
+        this.playTexture("cardFlick", "sfx", seat, 0.24, now, false, 0.11, 1.22, undefined, true);
         return;
       case "bid_0":
       case "bid_1":
@@ -439,22 +470,21 @@ export class PaperSoundEngine {
     const seat = options.seat ?? "center";
     const count = Math.max(1, options.cardCount ?? 1);
     if (count === 1) {
-      this.playTexture("cardFlick", "sfx", seat, 0.43, now, false, 0.12);
+      this.playTexture("cardFlick", "sfx", seat, 0.43, now, false, 0.12, 1, undefined, true);
     } else if (count === 2) {
-      this.playTexture("woodTap", "sfx", seat, 0.42, now, false, 0.13);
-      this.playTexture("cardFlick", "sfx", seat, 0.25, now + 0.018, false, 0.12, 1.12);
+      this.playTexture("woodTap", "sfx", seat, 0.42, now, false, 0.13, 1, undefined, true);
+      this.playTexture("cardFlick", "sfx", seat, 0.25, now + 0.018, false, 0.12, 1.12, undefined, true);
     } else if (count < 5) {
-      this.playTexture("waxSeal", "sfx", seat, 0.56, now, false, 0.13);
-      this.playTexture("cardFlick", "sfx", seat, 0.21, now + 0.028, false, 0.12);
+      this.playTexture("waxSeal", "sfx", seat, 0.56, now, false, 0.13, 1, undefined, true);
+      this.playTexture("cardFlick", "sfx", seat, 0.21, now + 0.028, false, 0.12, 1, undefined, true);
     } else {
-      this.playTexture("waxSeal", "sfx", seat, 0.68, now, false, 0.14);
-      this.playTexture("woodTap", "sfx", seat, 0.33, now + 0.035, false, 0.13);
+      this.playTexture("waxSeal", "sfx", seat, 0.68, now, false, 0.14, 1, undefined, true);
+      this.playTexture("woodTap", "sfx", seat, 0.33, now + 0.035, false, 0.13, 1, undefined, true);
     }
 
     if (options.coversTableCard) {
-      this.playTexture("cardFlick", "sfx", seat, 0.1, now + 0.024, false, 0.1, 1.32);
+      this.playTexture("cardFlick", "sfx", seat, 0.1, now + 0.024, false, 0.1, 1.32, undefined, true);
     }
-
   }
 
   private playBidVoices(
@@ -681,6 +711,38 @@ export class PaperSoundEngine {
 
 
 
+  private playTone(
+    time: number,
+    duration: number,
+    startFrequency: number,
+    endFrequency: number,
+    level: number,
+    type: OscillatorType,
+    track: AudioTrack,
+    seat: AudioSeat,
+    wet: number,
+  ): void {
+    const context = this.context;
+    const buses = this.buses;
+    if (!context || !buses || context.state !== "running") return;
+    const oscillator = context.createOscillator();
+    const envelope = context.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(Math.max(20, startFrequency), time);
+    if (startFrequency !== endFrequency) {
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, endFrequency), time + duration);
+    }
+    envelope.gain.setValueAtTime(0.0001, time);
+    envelope.gain.linearRampToValueAtTime(level, time + Math.min(0.01, duration * 0.18));
+    envelope.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    oscillator.connect(envelope);
+    const route = buses.createVoiceRoute(track, seat, wet);
+    envelope.connect(route.panner);
+    this.trackVoice(oscillator, [envelope], route, time + duration + 0.012);
+    oscillator.start(time);
+    oscillator.stop(time + duration + 0.012);
+  }
+
   private playTexture(
     texture: PhysicalTexture,
     track: AudioTrack,
@@ -691,6 +753,7 @@ export class PaperSoundEngine {
     wet: number,
     playbackRate = 1,
     panMotion?: { readonly from: number; readonly to: number; readonly duration: number },
+    preferSynth = false,
   ): void {
     const context = this.context;
     const buses = this.buses;
@@ -698,7 +761,13 @@ export class PaperSoundEngine {
 
     const external = this.sampleLoader?.get(textureCueFor(texture)) ?? [];
     const builtIn = this.synthBank?.get(texture) ?? [];
-    const variants = external.length > 0 ? external : builtIn;
+    const variants = preferSynth
+      ? builtIn.length > 0
+        ? builtIn
+        : external
+      : external.length > 0
+        ? external
+        : builtIn;
     if (variants.length === 0) return;
 
     const previous = this.lastVariant.get(texture) ?? -1;
