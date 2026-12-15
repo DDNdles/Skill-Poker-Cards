@@ -289,7 +289,7 @@
             <div class="showcase-standee">
               <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
               <span class="theatre"><img class="paper" id="showcase-art" src="/assets/characters/la-hire.svg" alt="拉海尔" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>✓ 已选定</span></span>
+              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>已选定</span></span>
             </div>
             <div class="showcase-note">
               <div class="showcase-leaf">
@@ -316,7 +316,7 @@
         </div>
 
         <button class="prop ribbon start" id="start-match" data-action="start-match" type="button" title="坐上牌桌" aria-label="坐上牌桌">
-          <svg class="paper"><use href="#ribbon"/></svg><span>坐上牌桌 <b>➜</b></span>
+          <svg class="paper"><use href="#ribbon"/></svg><span>坐上牌桌</span>
         </button>
 
         <div class="online-bar" id="online-bar" hidden>
@@ -340,7 +340,7 @@
             </div>
             <div class="lobby-actions">
               <button type="button" class="paper-btn" id="btn-lobby-ready" data-action="toggle-ready">准备</button>
-              <button type="button" class="paper-btn primary" id="btn-fill-ai" data-action="fill-ai-start">AI 补齐开局 ➜</button>
+              <button type="button" class="paper-btn primary" id="btn-fill-ai" data-action="fill-ai-start">AI 补齐开局</button>
               <button type="button" class="paper-btn ghost" id="btn-leave-room" data-action="leave-room">离开房间</button>
             </div>
           </div>
@@ -432,7 +432,7 @@
           <div class="wild-source-row" id="wild-source-row"></div>
           <div class="wild-rank-row" id="wild-rank-row"></div>
           <div class="caesar-bar-actions">
-            <button type="button" class="paper-btn primary" id="wild-confirm" data-action="wild-confirm" disabled>🎭 伪装出牌</button>
+            <button type="button" class="paper-btn primary" id="wild-confirm" data-action="wild-confirm" disabled>伪装出牌</button>
             <button type="button" class="paper-btn" id="wild-cancel" data-action="wild-cancel">取消</button>
           </div>
         </div>
@@ -462,21 +462,21 @@
         </div>
 
         <div id="bluff-bar" class="caesar-bar bluff-bar" hidden>
-          <span class="caesar-preview" id="bluff-preview">小王 薛定谔的暗牌 · 宣言牌型</span>
+          <span class="caesar-preview" id="bluff-preview">小王 薛定谔的明牌 · 选择明牌展示牌型</span>
           <div class="caesar-bar-actions">
             <button type="button" class="paper-btn ghost" id="bluff-kind-btn" data-action="bluff-kind-cycle">牌型</button>
             <button type="button" class="paper-btn ghost" id="bluff-rank-dec" data-action="bluff-rank-dec">-</button>
             <span class="bluff-rank-readout" id="bluff-rank-readout">A</span>
             <button type="button" class="paper-btn ghost" id="bluff-rank-inc" data-action="bluff-rank-inc">+</button>
-            <button type="button" class="paper-btn primary" id="bluff-confirm" data-action="bluff-confirm">扣置打出</button>
+            <button type="button" class="paper-btn primary" id="bluff-confirm" data-action="bluff-confirm">明牌打出</button>
             <button type="button" class="paper-btn" id="bluff-cancel" data-action="bluff-cancel">取消</button>
           </div>
         </div>
 
         <div id="challenge-bar" class="caesar-bar challenge-bar" hidden>
-          <span class="caesar-preview" id="challenge-preview">对手扣置了暗牌 · 是否掀牌质疑？</span>
+          <span class="caesar-preview" id="challenge-preview">对手明牌打出牌型 · 是否质疑真伪？</span>
           <div class="caesar-bar-actions">
-            <button type="button" class="paper-btn primary" id="challenge-yes" data-action="challenge-yes">掀牌质疑！</button>
+            <button type="button" class="paper-btn primary" id="challenge-yes" data-action="challenge-yes">质疑真伪</button>
             <button type="button" class="paper-btn" id="challenge-no" data-action="challenge-no">放行相信</button>
             <span class="countdown-ring" id="challenge-timer-ring" hidden><strong id="challenge-timer-sec">2</strong></span>
           </div>
@@ -493,12 +493,15 @@
         </div>
 
         <div id="caesar-bar" class="caesar-bar caesar-cut-bar" hidden>
-          <span class="caesar-preview" id="caesar-preview">♦K 分而治之 · 点选快捷剪牌或直接点击桌牌</span>
+          <div class="caesar-head">
+            <span class="caesar-badge">♦K 分而治之</span>
+            <span class="caesar-preview" id="caesar-preview">点选快捷裁切方案，或直接点选桌牌</span>
+            <span class="countdown-ring countdown-ring-lg" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
+          </div>
           <div class="caesar-presets" id="caesar-presets"></div>
           <div class="caesar-bar-actions caesar-bar-actions-lg">
-            <button type="button" class="paper-btn primary btn-lg" id="caesar-confirm" data-action="caesar-confirm" disabled>✂ 确认削牌</button>
-            <button type="button" class="paper-btn btn-lg" id="caesar-pass" data-action="caesar-pass">放过</button>
-            <span class="countdown-ring countdown-ring-lg" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
+            <button type="button" class="paper-btn primary btn-lg" id="caesar-confirm" data-action="caesar-confirm" disabled>确认裁切</button>
+            <button type="button" class="paper-btn ghost btn-lg" id="caesar-pass" data-action="caesar-pass">暂不裁切</button>
           </div>
         </div>
 
@@ -611,7 +614,7 @@
           <div class="hero-intro-actions">
             <button class="prop ribbon" id="hero-intro-continue" type="button" data-action="dismiss-hero-intro" title="进入抢地主" aria-label="进入抢地主">
               <svg class="paper"><use href="#ribbon"/></svg>
-              <span id="hero-intro-btn-label">开始抢地主 ➜</span>
+              <span id="hero-intro-btn-label">确认准备 (0/3)</span>
             </button>
           </div>
         </div>
@@ -643,7 +646,7 @@
           <div class="phase-topline"><span id="landlord-bid"></span></div>
           <h2 id="landlord-title">地主已定</h2>
           <div class="revealed-bottom" id="revealed-bottom" aria-label="三张底牌"></div>
-          <button class="prop ribbon" type="button" data-action="start-play" title="收底牌并进入加倍" aria-label="继续进入加倍"><svg class="paper"><use href="#ribbon"/></svg><span>收底牌 · 加倍 ➜</span></button>
+          <button class="prop ribbon" type="button" data-action="start-play" title="收底牌并进入加倍" aria-label="继续进入加倍"><svg class="paper"><use href="#ribbon"/></svg><span>收底牌 · 加倍</span></button>
         </div>
       </section>
 

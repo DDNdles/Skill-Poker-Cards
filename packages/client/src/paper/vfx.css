@@ -861,46 +861,43 @@
    8. 14-Character Dedicated Stage Props
    ============================================================================ */
 
-/* Caesar Giant Scissors X-Slash */
+/* Caesar Layered Paper-Cut Tailor's Shears (true single-rivet pivot at 212,120) */
 .vfx-caesar-scissors {
   position: absolute;
-  inset: 0;
+  left: var(--ax, 50%);
+  top: var(--ay, 48%);
+  width: min(50vw, 540px);
+  aspect-ratio: 560 / 240;
+  transform: translate(-50%, -50%) rotate(-14deg);
   pointer-events: none;
+  animation: vfx-caesar-rig calc(660ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.2, 0.9, 0.28, 1) forwards;
 }
 
-.vfx-caesar-blade {
-  position: absolute;
-  left: 50%;
-  top: 44%;
-  width: min(64vw, 760px);
-  height: clamp(92px, 15vh, 148px);
-  margin-left: calc(min(64vw, 760px) * -0.5);
-  margin-top: calc(clamp(92px, 15vh, 148px) * -0.5);
-  transform-origin: 50% 50%;
-  will-change: transform, opacity;
+.vfx-caesar-shears-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   filter: var(--vfx-die-shadow);
 }
 
+.vfx-caesar-blade {
+  transform-box: view-box;
+  transform-origin: 212px 120px;
+  will-change: transform;
+}
+
 .vfx-caesar-blade.upper {
-  animation: vfx-scissor-upper calc(560ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.14, 1.28, 0.24, 1) forwards;
+  animation: vfx-scissor-upper calc(640ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.18, 1.24, 0.28, 1) forwards;
 }
 
 .vfx-caesar-blade.lower {
-  animation: vfx-scissor-lower calc(560ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.14, 1.28, 0.24, 1) forwards;
+  animation: vfx-scissor-lower calc(640ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.18, 1.24, 0.28, 1) forwards;
 }
 
-.vfx-caesar-slash-line {
-  position: absolute;
-  left: -6%;
-  width: 112%;
-  top: 44%;
-  height: 18px;
-  background: var(--card);
-  border-top: 4px solid var(--red);
-  border-bottom: 4px solid var(--ink);
-  transform: translateY(-50%) rotate(-12deg);
-  clip-path: polygon(0 45%, 100% 0, 96% 100%, 4% 70%);
-  animation: vfx-cut-line calc(460ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.12, 1.2, 0.24, 1) 55ms both;
+.vfx-caesar-seam {
+  transform-box: view-box;
+  transform-origin: 212px 120px;
+  animation: vfx-cut-line calc(560ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.16, 1, 0.3, 1) 70ms both;
 }
 
 /* Pallas Bear-Trap Jaws */
@@ -1438,27 +1435,34 @@
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.36) rotate(18deg); }
 }
 
+@keyframes vfx-caesar-rig {
+  0% { opacity: 0; transform: translate(-64%, -46%) rotate(-20deg) scale(0.86); }
+  20% { opacity: 1; transform: translate(-50%, -50%) rotate(-14deg) scale(1); }
+  76% { opacity: 1; transform: translate(-48%, -50%) rotate(-14deg) scale(1.02); }
+  100% { opacity: 0; transform: translate(-38%, -54%) rotate(-11deg) scale(0.92); }
+}
+
 @keyframes vfx-scissor-upper {
-  0% { opacity: 0; transform: translate(-18%, -18%) rotate(-38deg) scale(1.12); }
-  24% { opacity: 1; transform: translate(0, 0) rotate(-32deg) scale(1.04); }
-  46% { opacity: 1; transform: translate(0, 0) rotate(-4deg) scale(1); }
-  78% { opacity: 1; transform: translate(2%, -2%) rotate(-9deg) scale(1); }
-  100% { opacity: 0; transform: translate(18%, -14%) rotate(-24deg) scale(0.86); }
+  0% { transform: rotate(-28deg); }
+  26% { transform: rotate(-26deg); }
+  46% { transform: rotate(2deg); }
+  62% { transform: rotate(-1.5deg); }
+  100% { transform: rotate(-10deg); }
 }
 
 @keyframes vfx-scissor-lower {
-  0% { opacity: 0; transform: translate(-18%, 18%) rotate(38deg) scale(1.12); }
-  24% { opacity: 1; transform: translate(0, 0) rotate(32deg) scale(1.04); }
-  46% { opacity: 1; transform: translate(0, 0) rotate(4deg) scale(1); }
-  78% { opacity: 1; transform: translate(2%, 2%) rotate(9deg) scale(1); }
-  100% { opacity: 0; transform: translate(18%, 14%) rotate(24deg) scale(0.86); }
+  0% { transform: rotate(28deg); }
+  26% { transform: rotate(26deg); }
+  46% { transform: rotate(-2deg); }
+  62% { transform: rotate(1.5deg); }
+  100% { transform: rotate(10deg); }
 }
 
 @keyframes vfx-cut-line {
-  0% { opacity: 0; transform: translateY(-50%) rotate(-12deg) scaleX(0.05); }
-  25% { opacity: 1; transform: translateY(-50%) rotate(-12deg) scaleX(1.02); }
-  72% { opacity: 0.9; transform: translateY(-50%) rotate(-12deg) scaleX(1) scaleY(1); }
-  100% { opacity: 0; transform: translateY(-50%) rotate(-12deg) scaleX(1.05) scaleY(0.1); }
+  0% { opacity: 0; transform: scaleX(0.06); }
+  26% { opacity: 1; transform: scaleX(1.02); }
+  78% { opacity: 0.92; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1.04); }
 }
 
 @keyframes vfx-trap-life {

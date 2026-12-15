@@ -32,6 +32,8 @@ export interface Card {
   readonly isGenerated?: boolean;
   /** Set on table cards disguised by Red Joker 【百变小丑】 */
   readonly wildFromRank?: CardRank;
+  /** Set on projected face-up disguised table cards from Black Joker 【薛定谔的暗牌】 */
+  readonly isBluffDisguise?: boolean;
 }
 
 export type SeatIndex = 0 | 1 | 2;
@@ -272,7 +274,9 @@ export interface TableRuleState {
 export interface TableBluffState {
   readonly ownerSeat: SeatIndex;
   readonly realCards: Card[];
-  readonly claimedCombo: Combo;
+  /** Synthesized face-up disguised cards displayed on the table (and cuttable by Caesar if passed) */
+  disguisedCards: Card[];
+  claimedCombo: Combo;
   readonly isTruth: boolean;
   revealed: boolean;
   /** Card IDs of the immediately previous table play sitting in discardPile (penalty pickup if caught lying) */
@@ -287,6 +291,8 @@ export interface PublicTableBluffView {
   readonly count: number;
   readonly claimedCombo: Combo;
   readonly revealed: boolean;
+  /** Populated ONLY for the bluff owner in projectStateForSeat; strictly omitted for opponents */
+  readonly ownerRealCards?: readonly Card[];
 }
 
 export interface DoubleReceiveState {
@@ -399,12 +405,13 @@ export interface GameState {
   turnDirection: 1 | -1;
   landlordSeat: SeatIndex | null;
   introConfirmed: [boolean, boolean, boolean];
-  highestBid: BidValue;
+  highestBid: number;
   highestBidder: SeatIndex | null;
   bids: [number | null, number | null, number | null];
   bidEligibleSeats: SeatIndex[];
   bidTieRound: 0 | 1 | 2;
-  bidTieFloor: BidValue;
+  /** Accumulated bid multiplier from previous tied bidding round(s); 0 before any tie */
+  bidTieFloor: number;
   doubleChoices: [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null];
   seats: [SeatState, SeatState, SeatState];
   bottomCards: Card[];
@@ -467,13 +474,14 @@ export type GameEvent =
       readonly type: "BID_TIE_RUNOFF";
       readonly tiedSeats: readonly SeatIndex[];
       readonly tiedBid: BidValue;
+      readonly accumulatedBid: number;
       readonly tieRound: 1 | 2;
       readonly maxTieRounds: 2;
     }
   | {
       readonly type: "LANDLORD_DECIDED";
       readonly landlordSeat: SeatIndex;
-      readonly bid: 1 | 2 | 3 | 4 | 5 | 6;
+      readonly bid: number;
       readonly bottomCards: readonly Card[];
       readonly forced: boolean;
     }
@@ -799,13 +807,13 @@ export interface PlayerViewState {
   readonly turnDirection: 1 | -1;
   readonly landlordSeat: SeatIndex | null;
   readonly introConfirmed: readonly [boolean, boolean, boolean];
-  readonly highestBid: BidValue;
+  readonly highestBid: number;
   readonly highestBidder: SeatIndex | null;
   /** During bidding: viewer sees own exact bid; other seats' submitted bids are masked as -1 until all submit. */
   readonly bids: readonly [number | null, number | null, number | null];
   readonly bidEligibleSeats: readonly SeatIndex[];
   readonly bidTieRound: 0 | 1 | 2;
-  readonly bidTieFloor: BidValue;
+  readonly bidTieFloor: number;
   readonly doubleChoices: readonly [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null];
   readonly myHand: readonly Card[];
   readonly myReactionMode: ReactionMode;

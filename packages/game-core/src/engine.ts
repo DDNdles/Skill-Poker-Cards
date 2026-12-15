@@ -2,6 +2,7 @@ import { hasAnyLegalCaesarCut, previewCaesarCut } from "./caesar.js";
 import {
   NORMAL_RANKS,
   SUITS,
+  createBluffDisguiseCards,
   createGeneratedCard,
   createStandardDeck,
   createWildDisguisedCard,
@@ -247,6 +248,7 @@ function cloneState(state: GameState): GameState {
       ? {
           ...state.tableBluff,
           realCards: state.tableBluff.realCards.slice(),
+          disguisedCards: state.tableBluff.disguisedCards.slice(),
           claimedCombo: { ...state.tableBluff.claimedCombo },
           previousTableCardIds: state.tableBluff.previousTableCardIds.slice(),
           previousTrap: state.tableBluff.previousTrap
@@ -547,14 +549,15 @@ function enterNextOpeningSetupOrPlay(state: GameState, startSeat: SeatIndex, eve
 function finalizeLandlord(
   state: GameState,
   landlordSeat: SeatIndex,
-  bid: Exclude<BidValue, 0>,
+  bid: number,
   forced: boolean,
   events: GameEvent[],
 ): void {
+  const effectiveBid = Math.max(1, Math.floor(bid));
   state.landlordSeat = landlordSeat;
-  state.highestBid = bid;
+  state.highestBid = effectiveBid;
   state.highestBidder = landlordSeat;
-  state.multiplier = computeMultiplier(bid, 0, 0, 1, state.config.maxMultiplier, 0).multiplier;
+  state.multiplier = computeMultiplier(effectiveBid, 0, 0, 1, state.config.maxMultiplier, 0).multiplier;
   state.revealedBottomCards = state.bottomCards.slice();
   state.phase = "landlord_reveal";
   state.currentSeat = landlordSeat;
@@ -564,7 +567,7 @@ function finalizeLandlord(
   events.push({
     type: "LANDLORD_DECIDED",
     landlordSeat,
-    bid,
+    bid: effectiveBid,
     bottomCards: state.revealedBottomCards.slice(),
     forced,
   });
@@ -724,11 +727,17 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
   triggerSkillHook(state, "onTurn", state.currentSeat, events);
 }
 
+function getEffectiveCuttableTableCards(state: GameState): readonly Card[] {
+  if (state.tableBluff !== null && !state.tableBluff.revealed) {
+    return state.tableBluff.disguisedCards;
+  }
+  return state.tableCards;
+}
+
 function findEligibleCaesarResponders(state: GameState, sourceSeat: SeatIndex): SeatIndex[] {
-  // Never allow Caesar cut on unrevealed face-down bluff cards (prevents information leak)
-  if (state.tableBluff !== null && !state.tableBluff.revealed) return [];
   if (state.seats[sourceSeat].hand.length === 0) return [];
-  if (state.tableCards.length < 2) return [];
+  const cuttableCards = getEffectiveCuttableTableCards(state);
+  if (cuttableCards.length < 2) return [];
 
   const s1 = stepSeat(sourceSeat, state.turnDirection);
   const s2 = stepSeat(s1, state.turnDirection);
@@ -743,8 +752,8 @@ function findEligibleCaesarResponders(state: GameState, sourceSeat: SeatIndex): 
     if (seatState.matchResponseMuted || seatState.reactionMode === "OFF") continue;
     if (seatState.reactionMode === "AUTO" && candidateSeat === sourceSeat) continue;
 
-    const maxRemovable = Math.min(3, seatState.skillState.quota, state.tableCards.length - 1);
-    if (maxRemovable < 1 || !hasAnyLegalCaesarCut(state.tableCards, maxRemovable, caesarCtx)) continue;
+    const maxRemovable = Math.min(3, seatState.skillState.quota, cuttableCards.length - 1);
+    if (maxRemovable < 1 || !hasAnyLegalCaesarCut(cuttableCards, maxRemovable, caesarCtx)) continue;
 
     eligible.push(candidateSeat);
   }
@@ -762,12 +771,13 @@ function openCaesarResolveForSeat(
 ): boolean {
   const responder = state.seats[responderSeat];
   if (responder.skillState.kind !== "caesar") return false;
-  const maxRemovable = Math.min(3, responder.skillState.quota, state.tableCards.length - 1);
+  const cuttableCards = getEffectiveCuttableTableCards(state);
+  const maxRemovable = Math.min(3, responder.skillState.quota, cuttableCards.length - 1);
   const caesarCtx = buildCaesarRuleContext(state.activeDecrees);
   if (
     responder.skillState.charges <= 0 ||
     maxRemovable < 1 ||
-    !hasAnyLegalCaesarCut(state.tableCards, maxRemovable, caesarCtx)
+    !hasAnyLegalCaesarCut(cuttableCards, maxRemovable, caesarCtx)
   ) {
     return false;
   }
@@ -1184,6 +1194,8 @@ export function dispatch(
         tieRound: state.bidTieRound,
       });
 
+      const priorFactor = state.bidTieRound > 0 && state.bidTieFloor > 0 ? state.bidTieFloor : 1;
+
       if (maxBid === 0) {
         if (state.bidTieRound > 0 && state.bidTieFloor > 0) {
           const [nextRng, roll] = nextRandom(state.rngState);
@@ -1191,13 +1203,7 @@ export function dispatch(
           const winner =
             state.bidEligibleSeats[Math.floor(roll * state.bidEligibleSeats.length)] ??
             state.bidEligibleSeats[0]!;
-          finalizeLandlord(
-            state,
-            winner,
-            state.bidTieFloor as Exclude<BidValue, 0>,
-            false,
-            events,
-          );
+          finalizeLandlord(state, winner, state.bidTieFloor, false, events);
           return { ok: true, state, events };
         }
         if (state.redealCount < 2) {
@@ -1209,23 +1215,34 @@ export function dispatch(
         return { ok: true, state, events };
       }
 
+      const multipliedBid = priorFactor * maxBid;
+
       if (topSeats.length === 1) {
-        finalizeLandlord(state, topSeats[0]!, maxBid as Exclude<BidValue, 0>, false, events);
+        finalizeLandlord(state, topSeats[0]!, multipliedBid, false, events);
         return { ok: true, state, events };
       }
 
-      // Tie at highest multiplier: allow up to 2 runoff rounds before random tiebreak
+      // Tie at highest multiplier: multiply consecutive rounds & allow up to 2 runoff rounds before random tiebreak
       if (state.bidTieRound < 2) {
         state.bidTieRound = (state.bidTieRound + 1) as 1 | 2;
         state.bidEligibleSeats = topSeats;
-        state.bidTieFloor = maxBid;
-        state.highestBid = maxBid;
+        state.bidTieFloor = multipliedBid;
+        state.highestBid = multipliedBid;
+        state.multiplier = computeMultiplier(
+          multipliedBid,
+          0,
+          0,
+          1,
+          state.config.maxMultiplier,
+          0,
+        ).multiplier;
         state.highestBidder = null;
         state.bids = [null, null, null];
         events.push({
           type: "BID_TIE_RUNOFF",
           tiedSeats: topSeats,
           tiedBid: maxBid,
+          accumulatedBid: multipliedBid,
           tieRound: state.bidTieRound,
           maxTieRounds: 2,
         });
@@ -1235,7 +1252,7 @@ export function dispatch(
       const [nextRng, roll] = nextRandom(state.rngState);
       state.rngState = nextRng;
       const winner = topSeats[Math.floor(roll * topSeats.length)] ?? topSeats[0]!;
-      finalizeLandlord(state, winner, maxBid as Exclude<BidValue, 0>, false, events);
+      finalizeLandlord(state, winner, multipliedBid, false, events);
       return { ok: true, state, events };
     }
 
@@ -1689,6 +1706,7 @@ export function dispatch(
         if (isLead) seatState.lastLeadKind = claimedCombo.kind;
 
         const sortedPlayed = sortCardsDesc(playedCards);
+        const disguisedCards = createBluffDisguiseCards(claimedCombo);
         state.tableCards = sortedPlayed;
         state.tableCombo = claimedCombo;
         state.lastPlaySeat = command.seat;
@@ -1698,6 +1716,7 @@ export function dispatch(
         state.tableBluff = {
           ownerSeat: command.seat,
           realCards: sortedPlayed,
+          disguisedCards,
           claimedCombo,
           isTruth,
           revealed: false,
@@ -2357,9 +2376,9 @@ export function dispatch(
           return { ok: true, state, events };
         }
 
-        // Unchallenged: claimed combo stands as reality!
-        resolveStandingBluff(state, events);
-        advanceTurn(state, events);
+        // Unchallenged: claimed combo stands as reality — Caesar may now cut the standing disguised play!
+        const effectiveOwnerSeat = resolveStandingBluff(state, events);
+        openCaesarOrAdvance(state, effectiveOwnerSeat, nowMs, events);
         return { ok: true, state, events };
       }
 
@@ -2568,10 +2587,13 @@ export function dispatch(
         return fail(currentState, "INSUFFICIENT_RESOURCES", "凯撒技能次数或削牌额度不足");
       }
 
+      const isUnrevealedBluffCut = state.tableBluff !== null && !state.tableBluff.revealed;
+      const cuttableCards = isUnrevealedBluffCut ? state.tableBluff!.disguisedCards : state.tableCards;
+
       const preview = previewCaesarCut(
-        state.tableCards,
+        cuttableCards,
         command.removeCardIds,
-        Math.min(3, responder.skillState.quota, state.tableCards.length - 1),
+        Math.min(3, responder.skillState.quota, cuttableCards.length - 1),
         buildCaesarRuleContext(state.activeDecrees),
       );
       if (!preview.legal || !preview.remainingCombo) {
@@ -2583,32 +2605,42 @@ export function dispatch(
       }
 
       const removeSet = new Set<string>(command.removeCardIds);
-      const removedCards = state.tableCards.filter((card) => removeSet.has(card.id));
+      const removedCards = cuttableCards.filter((card) => removeSet.has(card.id));
 
-      state.discardPile.push(...removedCards);
-      state.tableCards = preview.remainingCards.slice();
-      state.tableCombo = preview.remainingCombo;
-      state.tableBluff = null;
+      if (isUnrevealedBluffCut && state.tableBluff) {
+        // Cut the public disguised cards while keeping realCards sealed in tableCards for strict conservation & anti-cheat
+        state.tableBluff.disguisedCards = preview.remainingCards.slice();
+        state.tableBluff.claimedCombo = { ...preview.remainingCombo };
+        state.tableCombo = preview.remainingCombo;
+        if (state.tableRuleState.lockedColorPattern !== null && preview.remainingCards.length > 0) {
+          state.tableRuleState.lockedColorPattern = classifyColorPattern(preview.remainingCards);
+        }
+      } else {
+        state.discardPile.push(...removedCards);
+        state.tableCards = preview.remainingCards.slice();
+        state.tableCombo = preview.remainingCombo;
+        state.tableBluff = null;
 
-      // Recalculate Lancelot color lock from remaining table cards (e.g. cutting ♥3♠3 -> ♥3 updates mixed -> all_red!)
-      if (state.tableRuleState.lockedColorPattern !== null && state.tableCards.length > 0) {
-        state.tableRuleState.lockedColorPattern = classifyColorPattern(state.tableCards);
-      }
+        // Recalculate Lancelot color lock from remaining table cards (e.g. cutting ♥3♠3 -> ♥3 updates mixed -> all_red!)
+        if (state.tableRuleState.lockedColorPattern !== null && state.tableCards.length > 0) {
+          state.tableRuleState.lockedColorPattern = classifyColorPattern(state.tableCards);
+        }
 
-      if (state.activeTableTrap !== null) {
-        const remainingTraps = state.activeTableTrap.trapCardIds.filter((id) => !removeSet.has(id));
-        if (remainingTraps.length === 0) {
-          events.push({
-            type: "PALLAS_TRAP_DISARMED",
-            ownerSeat: state.activeTableTrap.ownerSeat,
-            disarmedBySeat: command.seat,
-          });
-          state.activeTableTrap = null;
-        } else {
-          state.activeTableTrap = {
-            ownerSeat: state.activeTableTrap.ownerSeat,
-            trapCardIds: remainingTraps,
-          };
+        if (state.activeTableTrap !== null) {
+          const remainingTraps = state.activeTableTrap.trapCardIds.filter((id) => !removeSet.has(id));
+          if (remainingTraps.length === 0) {
+            events.push({
+              type: "PALLAS_TRAP_DISARMED",
+              ownerSeat: state.activeTableTrap.ownerSeat,
+              disarmedBySeat: command.seat,
+            });
+            state.activeTableTrap = null;
+          } else {
+            state.activeTableTrap = {
+              ownerSeat: state.activeTableTrap.ownerSeat,
+              trapCardIds: remainingTraps,
+            };
+          }
         }
       }
 
@@ -2620,7 +2652,9 @@ export function dispatch(
         if (state.doubleReceive.completed === 0) {
           state.doubleReceive.baseCombo = { ...preview.remainingCombo };
         } else {
-          state.doubleReceive.firstPlayCards = preview.remainingCards.slice();
+          if (!isUnrevealedBluffCut) {
+            state.doubleReceive.firstPlayCards = preview.remainingCards.slice();
+          }
           state.doubleReceive.firstPlayCombo = { ...preview.remainingCombo };
           state.doubleReceive.disruptedByCaesar = true;
         }
@@ -2630,7 +2664,7 @@ export function dispatch(
         type: "CAESAR_CUT",
         seat: command.seat,
         removedCards,
-        remainingCards: state.tableCards.slice(),
+        remainingCards: preview.remainingCards.slice(),
         remainingCombo: preview.remainingCombo,
         chargesLeft: responder.skillState.charges,
         quotaLeft: responder.skillState.quota,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isValidCardId } from "./cards.js";
+import { isBluffMaskCardId, isValidCardId } from "./cards.js";
 import type { CharacterId, PlayableCharacterId, ReactionMode, SeatIndex } from "./types.js";
 
 export const SeatIndexSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
@@ -64,6 +64,12 @@ export const ComboKindSchema = z.enum([
 export const CardIdSchema = z.string().refine((value) => isValidCardId(value), {
   message: "Invalid card ID",
 });
+
+export const CaesarCutCardIdSchema = z
+  .string()
+  .refine((value) => isValidCardId(value) || isBluffMaskCardId(value), {
+    message: "Invalid card ID",
+  });
 
 export const BluffClaimSchema = z.object({
   kind: ComboKindSchema,
@@ -179,7 +185,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("caesar_cut"),
     seat: SeatIndexSchema,
-    removeCardIds: z.array(CardIdSchema).min(1).max(3),
+    removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3),
   }),
   z.object({
     type: z.literal("challenge_bluff"),
@@ -252,7 +258,7 @@ export const ClientMessageSchemas = {
   pass: z.object({}).optional().default({}),
   surrender: z.object({}).optional().default({}),
   caesar_cut: z.object({
-    removeCardIds: z.array(CardIdSchema).min(1).max(3),
+    removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3),
   }),
   challenge_bluff: z.object({
     challenge: z.boolean(),
@@ -293,7 +299,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("pass") }),
   z.object({ type: z.literal("surrender") }),
-  z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CardIdSchema).min(1).max(3) }),
+  z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3) }),
   z.object({ type: z.literal("challenge_bluff"), challenge: z.boolean() }),
   z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema, cardId: CardIdSchema.optional() }),
   z.object({ type: z.literal("reaction_pass") }),

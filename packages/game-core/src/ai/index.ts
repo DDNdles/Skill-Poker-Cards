@@ -181,10 +181,13 @@ export function decideBid(view: PlayerViewState): BidValue {
               : score >= 5.0
                 ? 1
                 : 0;
-  // Simultaneous bidding: submit own honest strength multiplier; on a tie runoff, push +1 if hand is strong
-  if (view.bidTieRound > 0 && desired > 0) {
-    const bumped = Math.min(6, Math.max(desired, view.bidTieFloor + (score >= 11.5 ? 1 : 0))) as BidValue;
-    return bumped;
+  // Simultaneous bidding: in tie runoff rounds, bids MULTIPLY onto prior accumulated bidTieFloor!
+  if (view.bidTieRound > 0) {
+    if (score >= 14.5) return 4;
+    if (score >= 12.2) return 3;
+    if (score >= 9.6) return 2;
+    if (score >= 7.0) return 1;
+    return 0;
   }
   return desired;
 }

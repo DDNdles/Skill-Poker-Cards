@@ -1,4 +1,4 @@
-import type { Card, CardId, CardRank, NormalCardRank, SeatIndex, Suit } from "./types.js";
+import type { Card, CardId, CardRank, Combo, NormalCardRank, SeatIndex, Suit } from "./types.js";
 
 export const SUITS: readonly Exclude<Suit, "JOKER">[] = ["S", "H", "D", "C"] as const;
 
@@ -185,6 +185,132 @@ export function createGeneratedLetterCard(source: Card, roundNumber: number, seq
   return createGeneratedCard(suit, rank, roundNumber, seq);
 }
 
+export const BLUFF_MASK_CARD_ID_REGEX = /^BLUFF-MASK-[0-4]$/;
+
+export function isBluffMaskCardId(id: CardId): boolean {
+  return BLUFF_MASK_CARD_ID_REGEX.test(id);
+}
+
+const VALUE_TO_NORMAL_RANK: Record<number, NormalCardRank> = {
+  3: "3",
+  4: "4",
+  5: "5",
+  6: "6",
+  7: "7",
+  8: "8",
+  9: "9",
+  10: "10",
+  11: "J",
+  12: "Q",
+  13: "K",
+  14: "A",
+  15: "2",
+};
+
+function makeBluffDisguiseCard(index: number, suit: Suit, rank: CardRank): Card {
+  if (suit === "JOKER" || rank === "BJ" || rank === "RJ") {
+    const jokerRank: "BJ" | "RJ" = rank === "RJ" ? "RJ" : "BJ";
+    const isRed = jokerRank === "RJ";
+    return Object.freeze({
+      id: `BLUFF-MASK-${index}`,
+      suit: "JOKER",
+      rank: jokerRank,
+      rankValue: RANK_VALUE_MAP[jokerRank],
+      isRed,
+      label: isRed ? "大王" : "小王",
+      isBluffDisguise: true,
+    });
+  }
+  const isRed = suit === "H" || suit === "D";
+  return Object.freeze({
+    id: `BLUFF-MASK-${index}`,
+    suit,
+    rank,
+    rankValue: RANK_VALUE_MAP[rank],
+    isRed,
+    label: `${SUIT_SYMBOL[suit]}${rank}`,
+    isBluffDisguise: true,
+  });
+}
+
+/**
+ * Synthesizes deterministic face-up disguised table cards from a Black Joker bluff `claimedCombo`.
+ * Constructed purely from `claimedCombo` (never touches `realCards`), so zero secret info can leak.
+ */
+export function createBluffDisguiseCards(claimedCombo: Combo): Card[] {
+  const rankOf = (v: number): NormalCardRank => VALUE_TO_NORMAL_RANK[v] ?? "A";
+  const mainRank = claimedCombo.mainRank;
+
+  switch (claimedCombo.kind) {
+    case "single": {
+      if (mainRank === 17) return [makeBluffDisguiseCard(0, "JOKER", "RJ")];
+      if (mainRank === 16) return [makeBluffDisguiseCard(0, "JOKER", "BJ")];
+      return [makeBluffDisguiseCard(0, "S", rankOf(mainRank))];
+    }
+    case "pair": {
+      const r = rankOf(mainRank);
+      return [makeBluffDisguiseCard(0, "S", r), makeBluffDisguiseCard(1, "H", r)];
+    }
+    case "rocket":
+      return [makeBluffDisguiseCard(0, "JOKER", "RJ"), makeBluffDisguiseCard(1, "JOKER", "BJ")];
+    case "triple": {
+      const r = rankOf(mainRank);
+      return [
+        makeBluffDisguiseCard(0, "S", r),
+        makeBluffDisguiseCard(1, "H", r),
+        makeBluffDisguiseCard(2, "D", r),
+      ];
+    }
+    case "triple_one": {
+      const r = rankOf(mainRank);
+      const kicker = rankOf(mainRank === 3 ? 4 : 3);
+      return [
+        makeBluffDisguiseCard(0, "S", r),
+        makeBluffDisguiseCard(1, "H", r),
+        makeBluffDisguiseCard(2, "D", r),
+        makeBluffDisguiseCard(3, "C", kicker),
+      ];
+    }
+    case "bomb": {
+      const r = rankOf(mainRank);
+      return [
+        makeBluffDisguiseCard(0, "S", r),
+        makeBluffDisguiseCard(1, "H", r),
+        makeBluffDisguiseCard(2, "D", r),
+        makeBluffDisguiseCard(3, "C", r),
+      ];
+    }
+    case "triple_pair": {
+      const r = rankOf(mainRank);
+      const kicker = rankOf(mainRank === 3 ? 4 : 3);
+      return [
+        makeBluffDisguiseCard(0, "S", r),
+        makeBluffDisguiseCard(1, "H", r),
+        makeBluffDisguiseCard(2, "D", r),
+        makeBluffDisguiseCard(3, "C", kicker),
+        makeBluffDisguiseCard(4, "H", kicker),
+      ];
+    }
+    case "straight": {
+      const len = Math.max(1, Math.min(5, claimedCombo.length));
+      const suits: readonly Exclude<Suit, "JOKER">[] = ["S", "H", "D", "C", "S"];
+      const cards: Card[] = [];
+      for (let i = 0; i < len; i += 1) {
+        const rv = mainRank - i;
+        cards.push(makeBluffDisguiseCard(i, suits[i % suits.length]!, rankOf(rv)));
+      }
+      return cards;
+    }
+    default: {
+      const len = Math.max(1, Math.min(5, claimedCombo.length));
+      const r = rankOf(Math.max(3, Math.min(15, mainRank)));
+      return Array.from({ length: len }, (_, i) =>
+        makeBluffDisguiseCard(i, SUITS[i % SUITS.length]!, r),
+      );
+    }
+  }
+}
+
 export function createMaskedBluffCard(index: number): Card {
   return Object.freeze({
     id: `BLUFF-MASK-${index}`,
@@ -193,6 +319,7 @@ export function createMaskedBluffCard(index: number): Card {
     rankValue: 16,
     isRed: false,
     label: "暗牌",
+    isBluffDisguise: true,
   });
 }
 

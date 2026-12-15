@@ -1501,11 +1501,10 @@ export class PaperVfxEngine {
     </svg>`;
     this.mountNode(this.tableLayer, rig, 1080);
 
-    // 2. Sequential popping cardstock music notes + step rank badges over cards
+    // 2. Sequential popping cardstock step rank badges over cards
     const count = Math.min(7, ranks.length);
     const spanStart = anchors.mat.left + anchors.mat.width * 0.24;
     const spanEnd = anchors.mat.left + anchors.mat.width * 0.76;
-    const glyphs = ["♪", "♫", "♪", "♫", "♪", "♫", "♪"];
     for (let i = 0; i < count; i += 1) {
       const ratio = count > 1 ? i / (count - 1) : 0.5;
       const nx = spanStart + (spanEnd - spanStart) * ratio;
@@ -1515,7 +1514,7 @@ export class PaperVfxEngine {
       note.style.setProperty("--nx", `${nx.toFixed(1)}px`);
       note.style.setProperty("--ny", `${ny.toFixed(1)}px`);
       note.style.setProperty("--note-delay", `${i * 62}ms`);
-      note.textContent = `${glyphs[i % glyphs.length]} ${ranks[i] ?? ""}`;
+      note.textContent = ranks[i] ?? "";
       this.mountNode(this.fxLayer, note, 860 + i * 62);
     }
 
@@ -1528,7 +1527,7 @@ export class PaperVfxEngine {
       titleTokens: [
         { text: "竖琴", tone: "card", tilt: -4 },
         { text: "跳音", tone: "mint", tilt: 4 },
-        { text: "♫", tone: "red", tilt: -6 },
+        { text: "♠K", tone: "red", tilt: -5, mono: true },
       ],
       subtitle: ranks.join(" › "),
       side,
@@ -1999,34 +1998,45 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  // ♦K Caesar
+  // ♦K Caesar — layered paper-cut tailor's shears with true single-rivet hinge & perforated tear seam
   playCaesarCut(side: VfxSeatSide, removedCount: number, remainingLabel: string): void {
     PaperSound.play("cut", { seat: side });
     const anchors = this.getAnchors();
 
-    this.triggerImpactHitStop(55, "cut", () => {
+    this.triggerImpactHitStop(50, "cut", () => {
       this.kickShake("light", -1, 1);
 
-      // Giant full-screen paper-cut scissors blades snapping shut + white/vermilion cut line
       const sc = document.createElement("div");
       sc.className = "vfx-caesar-scissors";
+      sc.style.setProperty("--ax", `${anchors.centerX}px`);
+      sc.style.setProperty("--ay", `${anchors.centerY}px`);
       sc.innerHTML = `
-        <svg class="vfx-caesar-blade upper" viewBox="0 0 640 120" aria-hidden="true">
-          <polygon points="88,46 620,16 638,44 102,88" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="4"/>
-          <polygon points="220,40 618,18 632,38 232,68" fill="${PALETTE.mint}"/>
-          <polygon points="310,36 614,20 624,31 322,52" fill="${PALETTE.card}"/>
-          <circle cx="64" cy="64" r="36" fill="none" stroke="${PALETTE.red}" stroke-width="14"/>
-          <circle cx="290" cy="58" r="14" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="4"/>
+        <svg class="vfx-caesar-shears-svg" viewBox="0 0 560 240" aria-hidden="true">
+          <g class="vfx-caesar-seam">
+            <line x1="205" y1="120" x2="548" y2="120" stroke="${PALETTE.card}" stroke-width="5" stroke-dasharray="14 9" stroke-linecap="round"/>
+            <line x1="205" y1="120" x2="548" y2="120" stroke="${PALETTE.red}" stroke-width="2.4" stroke-dasharray="14 9" stroke-dashoffset="4" stroke-linecap="round"/>
+          </g>
+          <g class="vfx-caesar-blade lower">
+            <path d="M168 126 L516 116 L540 128 L510 144 L172 150 Z" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M214 126 L512 118 L528 127 L218 139 Z" fill="${PALETTE.blue}"/>
+            <path d="M230 124 L510 117 L518 121 L234 129 Z" fill="${PALETTE.card}"/>
+            <path d="M180 128 C148 136 128 164 98 182 C70 198 34 190 28 164 C22 138 48 118 82 124 C108 128 130 132 180 122 Z" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M98 144 C76 140 54 148 52 162 C50 176 70 182 92 172 C112 163 116 148 98 144 Z" fill="${PALETTE.paper}" stroke="${PALETTE.blue}" stroke-width="2.4"/>
+          </g>
+          <g class="vfx-caesar-blade upper">
+            <path d="M168 114 L516 124 L540 112 L510 96 L172 90 Z" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M214 114 L512 122 L528 113 L218 101 Z" fill="${PALETTE.mint}"/>
+            <path d="M230 116 L510 123 L518 119 L234 111 Z" fill="${PALETTE.card}"/>
+            <path d="M180 112 C148 104 128 76 98 58 C70 42 34 50 28 76 C22 102 48 122 82 116 C108 112 130 108 180 118 Z" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M98 96 C76 100 54 92 52 78 C50 64 70 58 92 68 C112 77 116 92 98 96 Z" fill="${PALETTE.paper}" stroke="${PALETTE.blue}" stroke-width="2.4"/>
+          </g>
+          <g class="vfx-caesar-rivet">
+            <circle cx="212" cy="120" r="14" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="3"/>
+            <polygon points="212,111 219,120 212,129 205,120" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="1.5"/>
+          </g>
         </svg>
-        <svg class="vfx-caesar-blade lower" viewBox="0 0 640 120" aria-hidden="true">
-          <polygon points="88,74 620,104 638,76 102,32" fill="${PALETTE.ink}" stroke="${PALETTE.card}" stroke-width="4"/>
-          <polygon points="220,80 618,102 632,82 232,52" fill="${PALETTE.blue}"/>
-          <polygon points="310,84 614,100 624,89 322,68" fill="${PALETTE.card}"/>
-          <circle cx="64" cy="56" r="36" fill="none" stroke="${PALETTE.red}" stroke-width="14"/>
-        </svg>
-        <div class="vfx-caesar-slash-line"></div>
       `;
-      this.mountNode(this.fxLayer, sc, this.scaleSkillMs(620));
+      this.mountNode(this.fxLayer, sc, this.scaleSkillMs(660));
 
       this.playHeroCutIn({
         characterId: "caesar",
@@ -2034,22 +2044,22 @@ export class PaperVfxEngine {
         tone: "red",
         kicker: "CAESAR · DIVIDE & RULE",
         titleTokens: [
-          { text: "分而", tone: "card", tilt: -5 },
-          { text: "治之", tone: "ink", tilt: 5 },
-          { text: "✂", tone: "mint", tilt: -8 },
+          { text: "分而", tone: "card", tilt: -4 },
+          { text: "治之", tone: "ink", tilt: 4 },
+          { text: "♦K", tone: "mint", tilt: -5, mono: true },
         ],
-        subtitle: `剪去 ${removedCount} 张桌牌 → ${remainingLabel}`,
+        subtitle: `裁去 ${removedCount} 张桌牌 → ${remainingLabel}`,
         side,
         holdMs: 520,
       });
 
-      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 34, {
-        speedMin: 260,
-        speedMax: 840,
-        colors: [PALETTE.card, PALETTE.red, PALETTE.blue, PALETTE.ink],
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 26, {
+        speedMin: 220,
+        speedMax: 720,
+        colors: [PALETTE.card, PALETTE.red, PALETTE.blue, PALETTE.mint],
         includeSuits: true,
-        sizeMin: 9,
-        sizeMax: 20,
+        sizeMin: 8,
+        sizeMax: 16,
       });
       this.wakeLoop();
     });
@@ -2173,7 +2183,7 @@ export class PaperVfxEngine {
     disarm.style.setProperty("--ay", `${anchors.centerY}px`);
     disarm.innerHTML = `
       <span class="vfx-disarm-half left">伏兵</span>
-      <span class="vfx-disarm-half right">拆封 ✂</span>
+      <span class="vfx-disarm-half right">已拆封</span>
     `;
     this.mountNode(this.fxLayer, disarm, this.scaleSkillMs(580));
 
@@ -2522,29 +2532,20 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  // Black Joker
+  // Black Joker — face-up disguised play, keep table cards unobstructed while cueing challenge
   playBluffPlayed(side: VfxSeatSide, claimedLabel: string): void {
-    const anchors = this.getAnchors();
-
-    const veil = document.createElement("div");
-    veil.className = "vfx-bluff-veil";
-    veil.style.setProperty("--ax", `${anchors.centerX}px`);
-    veil.style.setProperty("--ay", `${anchors.centerY}px`);
-    veil.innerHTML = `<span class="vfx-bluff-q">?</span><span>暗牌宣言 · ${escapeHtml(claimedLabel)}</span>`;
-    this.mountNode(this.fxLayer, veil, this.scaleSkillMs(960), this.scaleSkillMs(780));
-
     this.playHeroCutIn({
       characterId: "joker_black",
       tier: "snap",
       tone: "ink",
-      kicker: "BLACK JOKER · SCHRÖDINGER BLUFF",
+      kicker: "BLACK JOKER · SCHRODINGER",
       titleTokens: [
-        { text: "?", tone: "red", tilt: -8, scale: 1.18, mono: true },
-        { text: "扣置暗牌", tone: "card", tilt: 3 },
+        { text: "真假", tone: "red", tilt: -6, scale: 1.1 },
+        { text: "难辨", tone: "card", tilt: 4 },
       ],
-      subtitle: `宣言：${claimedLabel}`,
+      subtitle: `明牌示众：${claimedLabel} · 可质疑或放行`,
       side,
-      holdMs: 380,
+      holdMs: 360,
     });
   }
 

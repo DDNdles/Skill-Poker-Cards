@@ -480,10 +480,12 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.state.phase).toBe("pending_resolve");
     expect(r.state.pendingResolve?.kind).toBe("bluff_challenge");
 
-    // Anti-cheat check: Seat 2 cannot see real card D-4 on table!
+    // Anti-cheat & face-up disguise check: Seat 2 sees a face-up single 2 (BLUFF-MASK-0), never real card D-4!
     const view2 = projectStateForSeat(r.state, 2);
     expect(JSON.stringify(view2.tableCards)).not.toContain("D-4");
     expect(view2.tableCards[0]?.id).toBe("BLUFF-MASK-0");
+    expect(view2.tableCards[0]?.rank).toBe("2");
+    expect(view2.tableCards[0]?.isBluffDisguise).toBe(true);
 
     // Seat 2 challenges -> catches lie! Black Joker picks back D-4 AND S-K; Seat 2 gets free lead!
     r = dispatch(r.state, { type: "challenge_bluff", seat: 2, challenge: true });
@@ -805,5 +807,69 @@ describe("10 new Paris-pattern character skills", () => {
       expect(applied.ok).toBe(true);
       expect(applied.events.some((e) => e.type === "BLUFF_PLAYED")).toBe(true);
     }
+  });
+
+  it("Black Joker displays face-up disguised bomb cards and Caesar can cut a passed bluff without leaking real cards", () => {
+    const state = setupPlay({
+      landlordSeat: 0,
+      characters: ["joker_black", "caesar", "s_k_david"],
+      hands: [
+        ["S-3", "H-5", "D-7", "C-9", "S-A"],
+        ["S-9", "H-9", "D-K"],
+        ["S-10", "H-10", "C-2"],
+      ],
+      currentSeat: 0,
+    });
+
+    // Seat 0 (Black Joker) disguises 4 junk cards as a Bomb of 8s
+    let r = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "H-5", "D-7", "C-9"],
+      options: { bluffClaim: { kind: "bomb", mainRank: 8, length: 4, chainLength: 1 } },
+    });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("pending_resolve");
+    expect(r.state.pendingResolve?.kind).toBe("bluff_challenge");
+
+    // Opponents see 4 face-up 8s (♠8 ♥8 ♦8 ♣8), never real cards S-3/H-5/D-7/C-9!
+    const view1 = projectStateForSeat(r.state, 1);
+    expect(view1.tableCards.map((c) => c.rank)).toEqual(["8", "8", "8", "8"]);
+    expect(view1.tableCards.every((c) => c.isBluffDisguise)).toBe(true);
+    expect(JSON.stringify(view1.tableCards)).not.toContain("S-3");
+    expect(JSON.stringify(view1.tableCards)).not.toContain("H-5");
+
+    // Both opponents PASS challenge (放行) -> Caesar's cut window MUST open on the standing disguised Bomb 8!
+    r = dispatch(r.state, { type: "challenge_bluff", seat: 1, challenge: false });
+    expect(r.ok).toBe(true);
+    r = dispatch(r.state, { type: "challenge_bluff", seat: 2, challenge: false });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("pending_resolve");
+    expect(r.state.pendingResolve?.kind).toBe("caesar_cut");
+    expect(r.state.pendingResolve?.responderSeat).toBe(1);
+
+    // Caesar cuts 2 of the disguised 8s -> standing table combo becomes pair 8!
+    r = dispatch(r.state, {
+      type: "caesar_cut",
+      seat: 1,
+      removeCardIds: ["BLUFF-MASK-0", "BLUFF-MASK-1"],
+    });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("turn_play");
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.tableCombo?.kind).toBe("pair");
+    expect(r.state.tableCombo?.mainRank).toBe(8);
+
+    // Still zero real-card leak to seat 1 & strict 54-card deck conservation!
+    const view1AfterCut = projectStateForSeat(r.state, 1);
+    expect(view1AfterCut.tableCards.map((c) => c.rank)).toEqual(["8", "8"]);
+    expect(JSON.stringify(view1AfterCut)).not.toContain('"S-3"');
+    expect(JSON.stringify(view1AfterCut)).not.toContain('"H-5"');
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    // Caesar can now beat the reduced pair 8 with pair 9!
+    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-9", "H-9"] });
+    expect(r.ok).toBe(true);
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 });

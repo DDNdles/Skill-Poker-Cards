@@ -110,10 +110,14 @@ function assertAllStateInvariants(state: GameState, contextLabel: string): void 
     }
   }
 
-  // 2. Table cards length must match tableCombo length
-  if (state.tableCombo !== null && state.tableCards.length !== state.tableCombo.length) {
+  // 2. Public table cards length must match tableCombo length (uses disguisedCards for unrevealed bluffs cut by Caesar)
+  const effectiveTableLen =
+    state.tableBluff !== null && !state.tableBluff.revealed
+      ? state.tableBluff.disguisedCards.length
+      : state.tableCards.length;
+  if (state.tableCombo !== null && effectiveTableLen !== state.tableCombo.length) {
     throw new Error(
-      `[${contextLabel}] tableCards.length (${state.tableCards.length}) !== tableCombo.length (${state.tableCombo.length})`,
+      `[${contextLabel}] effectiveTableLen (${effectiveTableLen}) !== tableCombo.length (${state.tableCombo.length})`,
     );
   }
 

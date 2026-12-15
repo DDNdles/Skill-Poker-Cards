@@ -1,4 +1,9 @@
-import { STANDARD_DECK, createMaskedBluffCard, isGeneratedCardId, sortCardsDesc } from "./cards.js";
+import {
+  STANDARD_DECK,
+  createBluffDisguiseCards,
+  isGeneratedCardId,
+  sortCardsDesc,
+} from "./cards.js";
 import type {
   CharacterSkillState,
   GameEvent,
@@ -130,14 +135,13 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     state.phase === "turn_advance" ||
     state.phase === "round_end";
 
-  // Mask face-down bluff cards on the table for non-owners while unrevealed
-  const hideBluffTable =
-    state.tableBluff !== null &&
-    !state.tableBluff.revealed &&
-    state.tableBluff.ownerSeat !== viewerSeat;
+  // Display synthesized face-up disguised cards on the table while an unrevealed Black Joker bluff stands
+  const unrevealedBluff = state.tableBluff !== null && !state.tableBluff.revealed ? state.tableBluff : null;
+  const hideBluffRealFromViewer =
+    unrevealedBluff !== null && unrevealedBluff.ownerSeat !== viewerSeat;
 
-  const projectedTableCards = hideBluffTable
-    ? state.tableCards.map((_, idx) => createMaskedBluffCard(idx))
+  const projectedTableCards = unrevealedBluff
+    ? unrevealedBluff.disguisedCards.slice()
     : state.tableCards.slice();
 
   const projectedBids: [number | null, number | null, number | null] =
@@ -177,9 +181,12 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     tableBluff: state.tableBluff
       ? {
           ownerSeat: state.tableBluff.ownerSeat,
-          count: state.tableBluff.realCards.length,
+          count: state.tableBluff.disguisedCards.length,
           claimedCombo: { ...state.tableBluff.claimedCombo },
           revealed: state.tableBluff.revealed,
+          ...(state.tableBluff.ownerSeat === viewerSeat
+            ? { ownerRealCards: state.tableBluff.realCards.slice() }
+            : {}),
         }
       : null,
     tableRuleState: {
@@ -198,8 +205,8 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
           firstPlayCards:
             state.doubleReceive.firstPlayCards === null
               ? null
-              : hideBluffTable
-                ? state.doubleReceive.firstPlayCards.map((_, idx) => createMaskedBluffCard(idx))
+              : hideBluffRealFromViewer && unrevealedBluff
+                ? unrevealedBluff.disguisedCards.slice()
                 : state.doubleReceive.firstPlayCards.slice(),
           firstPlayCombo: state.doubleReceive.firstPlayCombo
             ? { ...state.doubleReceive.firstPlayCombo }
@@ -240,10 +247,10 @@ export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: 
     if (ev.type === "RACHEL_PICKED" && ev.seat !== viewerSeat) {
       return { ...ev, cards: null };
     }
-    if (ev.type === "CARDS_PLAYED" && ev.faceDown && ev.seat !== viewerSeat) {
+    if (ev.type === "CARDS_PLAYED" && ev.faceDown) {
       return {
         ...ev,
-        cards: ev.cards.map((_, idx) => createMaskedBluffCard(idx)),
+        cards: createBluffDisguiseCards(ev.combo),
       };
     }
     if (ev.type === "BID_PLACED" && ev.sealed && ev.seat !== viewerSeat) {

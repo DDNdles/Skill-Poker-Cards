@@ -122,24 +122,16 @@ export function createCardElement(card: Card, preview?: false): HTMLButtonElemen
 export function createCardElement(card: Card, preview = false): HTMLButtonElement | HTMLSpanElement {
   ensureCardSymbolDefs();
   const element = document.createElement(preview ? "span" : "button");
-  const isBluffMask = card.id.startsWith("BLUFF-MASK-");
+  const isBluffDisguise = Boolean(card.isBluffDisguise) || card.id.startsWith("BLUFF-MASK-");
   element.className = preview ? "sample" : "card";
-  element.classList.toggle("red-card", card.isRed && !isBluffMask);
-  element.classList.toggle("clubs", card.suit === "C" && !isBluffMask);
+  element.classList.toggle("red-card", card.isRed);
+  element.classList.toggle("clubs", card.suit === "C");
   element.classList.toggle("generated-card", Boolean(card.isGenerated));
   element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
-  element.classList.toggle("bluff-mask-card", isBluffMask);
+  element.classList.toggle("bluff-disguise-card", isBluffDisguise);
   if (!preview && element instanceof HTMLButtonElement) {
     element.type = "button";
     element.dataset.id = card.id;
-  }
-
-  if (isBluffMask) {
-    element.setAttribute("aria-label", "扣置暗牌");
-    element.innerHTML = `<span class="face"><svg viewBox="0 0 120 172"><use href="#back"/></svg><span class="bluff-stamp" aria-hidden="true">暗</span></span>${
-      !preview ? `<span class="back"><svg viewBox="0 0 120 172"><use href="#back"/></svg></span>` : ""
-    }`;
-    return element;
   }
 
   const imagePath = COURT_ART_MANIFEST[getCanonicalArtKey(card)];
@@ -163,7 +155,7 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
       card.wildFromRank ? `<span class="wild-stamp" aria-hidden="true">变·原${card.wildFromRank}</span>` : ""
     }${
       !preview
-        ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span>`
+        ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span><span class="cut-seal" aria-hidden="true">裁</span>`
         : ""
     }</span>`;
 

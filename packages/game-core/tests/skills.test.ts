@@ -146,20 +146,46 @@ describe("Bidding, hero_intro gate, simultaneous comparison & tie runoffs", () =
     // Seat 1 cannot bid in runoff
     expect(dispatch(r.state, { type: "place_bid", seat: 1, bid: 6 }).ok).toBe(false);
 
-    // Runoff 1/2: still tied at 6 -> enters runoff 2/2!
+    // Runoff 1/2: still tied at 6 -> enters runoff 2/2 with multiplied accumulated bid 6 * 6 = 36!
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 6 });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("bidding");
     expect(r.state.bidTieRound).toBe(2);
+    expect(r.state.bidTieFloor).toBe(36);
+    expect(r.state.multiplier).toBe(36);
 
-    // Runoff 2/2: still tied at 6 -> deterministic random tiebreak between 0 and 2!
+    // Runoff 2/2: still tied at 6 -> deterministic random tiebreak with 6 * 6 * 6 = 216!
     r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 6 });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("landlord_reveal");
     expect([0, 2]).toContain(r.state.landlordSeat);
-    expect(r.state.highestBid).toBe(6);
+    expect(r.state.highestBid).toBe(216);
+    expect(r.state.multiplier).toBe(216);
+  });
+
+  it("multiplies consecutive bidding runoff multipliers when tie is broken in round 2", () => {
+    let state = createGameState({ seed: 203 });
+    state = dispatch(state, { type: "start_round", seed: 203 }).state;
+    for (const s of [0, 1, 2] as const) state = dispatch(state, { type: "confirm_intro", seat: s }).state;
+
+    // Round 1: seats 0 and 1 tie at 3×
+    let r = dispatch(state, { type: "place_bid", seat: 0, bid: 3 });
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 3 });
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.state.bidTieRound).toBe(1);
+    expect(r.state.bidTieFloor).toBe(3);
+
+    // Round 2: seat 0 bids 4×, seat 1 bids 2× -> seat 0 wins with 3 * 4 = 12×!
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 4 });
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 2 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("landlord_reveal");
+    expect(r.state.landlordSeat).toBe(0);
+    expect(r.state.highestBid).toBe(12);
+    expect(r.state.multiplier).toBe(12);
   });
 });
 

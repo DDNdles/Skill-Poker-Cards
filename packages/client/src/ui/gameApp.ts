@@ -958,8 +958,8 @@ export class SkillPokerApp {
           const names = event.tiedSeats.map((s) => this.getRelativeLabelForSeat(s)).join(" / ");
           PaperSound.play("ui_warn", { seat: "center" });
           this.showToast(
-            `⚡ 最高倍率 ${event.tiedBid}× 并列（${names}）！进入第 ${event.tieRound}/${event.maxTieRounds} 轮加抢！`,
-            3200,
+            `最高倍率 ${event.tiedBid}× 并列（${names}）！当前累积 ${event.accumulatedBid}×，进入第 ${event.tieRound}/${event.maxTieRounds} 轮加抢（本轮倍率将相乘）`,
+            3400,
           );
           break;
         }
@@ -1000,14 +1000,12 @@ export class SkillPokerApp {
           const side = this.getRelativeSeatKey(event.seat);
           const charId = this.getSeatCharacterId(event.seat);
           this.triggerDirectionalPlayCue(side, event.seat);
-          if (!event.faceDown) {
-            PaperSound.playCardPlay(
-              event.combo.kind,
-              event.cards.length,
-              side,
-              this.snapshot?.tableCombo !== null && this.snapshot?.tableCombo !== undefined,
-            );
-          }
+          PaperSound.playCardPlay(
+            event.combo.kind,
+            event.cards.length,
+            side,
+            this.snapshot?.tableCombo !== null && this.snapshot?.tableCombo !== undefined,
+          );
           if (!event.faceDown) {
             this.vfx.playCombo(
               event.combo,
@@ -1044,7 +1042,7 @@ export class SkillPokerApp {
           }
         case "LONG_COMBO_SURGED":
           this.vfx.playLongComboSurge(event.multiplier, this.getRelativeSeatKey(event.seat));
-          this.showToast(`📜 长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
+          this.showToast(`长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
           break;
         case "PASSED": {
           const side = this.getRelativeSeatKey(event.seat);
@@ -1114,7 +1112,7 @@ export class SkillPokerApp {
           if (this.getSeatCharacterId(event.seat) === "caesar") {
             PaperSound.playCaesarHesitation(this.getRelativeSeatKey(event.seat));
           }
-          this.showSeatBubbleByAbsoluteSeat(event.seat, "✂ 暂且放过…", 750, true);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "暂且放过…", 750, true);
           break;
         case "RESPONSE_WINDOW_CLOSED":
           if (this.roomInfo && event.responderSeat === this.roomInfo.mySeat) {
@@ -1179,14 +1177,14 @@ export class SkillPokerApp {
         }
         case "PALLAS_TRAP_DISARMED":
           this.vfx.playPallasTrapDisarmed(this.getRelativeSeatKey(event.disarmedBySeat));
-          this.showToast("✂ 凯撒剪破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
+          this.showToast("凯撒裁破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
           break;
         case "OGIER_REVOLUTION_TRIGGERED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playOgierRevolution(this.getRelativeSeatKey(event.seat), event.active);
           this.showSeatBubbleByAbsoluteSeat(
             event.seat,
-            event.active ? "⚡ 全局革命！" : "⚡ 秩序复原！",
+            event.active ? "全局革命！" : "秩序复原！",
             1900,
             true,
           );
@@ -1201,7 +1199,7 @@ export class SkillPokerApp {
         case "LANCELOT_AWAKENED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playLancelotAwakened(this.getRelativeSeatKey(event.seat));
-          this.showSeatBubbleByAbsoluteSeat(event.seat, "⚔ 红黑觉醒！", 1900, true);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "红黑觉醒！", 1900, true);
           this.showToast(
             `♣J ${label}红黑兼备觉醒！此后每次出牌皆锁定全红/全黑/混色接牌！`,
             3800,
@@ -1218,10 +1216,10 @@ export class SkillPokerApp {
                 : "红黑混色牌";
           const bubbleText =
             event.pattern === "all_red"
-              ? "🔒 全红"
+              ? "锁全红"
               : event.pattern === "all_black"
-                ? "🔒 全黑"
-                : "🔒 混色";
+                ? "锁全黑"
+                : "锁混色";
           this.vfx.playLancelotColorLock(this.getRelativeSeatKey(event.seat), event.pattern);
           this.showSeatBubbleByAbsoluteSeat(event.seat, bubbleText, 1600);
           this.showToast(`♣J ${label}纹章同色 · 本墩非炸弹接牌必须为${colorText}`, 3200);
@@ -1246,7 +1244,7 @@ export class SkillPokerApp {
           const cardsText = playedLabels.length > 0 ? `[${playedLabels.join(" ")}] ` : "";
           this.showSeatBubbleByAbsoluteSeat(
             event.seat,
-            playedLabels.length > 0 ? `⚔ ${playedLabels.join(" ")}` : "⚔ 圣数斩墩！",
+            playedLabels.length > 0 ? playedLabels.join(" ") : "圣数斩墩！",
             2200,
             true,
           );
@@ -1258,7 +1256,7 @@ export class SkillPokerApp {
         }
         case "CHARLES_KING_SKIPPED": {
           const skippedLabel = this.getRelativeLabelForSeat(event.skippedSeat);
-          this.showSeatBubbleByAbsoluteSeat(event.skippedSeat, "👑 敕封禁出", 1800, true);
+          this.showSeatBubbleByAbsoluteSeat(event.skippedSeat, "敕封禁出", 1800, true);
           this.showToast(`♥K 王权敕封生效！${skippedLabel}本墩被封锁跳过`, 3000);
           break;
         }
@@ -1298,18 +1296,18 @@ export class SkillPokerApp {
           break;
         }
         case "DIRECTION_REVERSED": {
-          const dirText = event.direction === -1 ? "↺ 逆时针" : "↻ 顺时针";
+          const dirText = event.direction === -1 ? "逆时针" : "顺时针";
           this.vfx.playDirectionReversed(this.getRelativeSeatKey(event.seat), event.direction);
           this.showSeatBubbleByAbsoluteSeat(event.seat, dirText, 1400, true);
-          this.showToast(`大王 弄臣逆流触发！出牌方向反转为 ${dirText}`, 2100);
+          this.showToast(`大王 弄臣逆流触发！出牌方向反转为${dirText}`, 2100);
           break;
         }
         case "BLUFF_PLAYED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           const claimedLabel = formatComboLabel(event.claimedCombo);
           this.vfx.playBluffPlayed(this.getRelativeSeatKey(event.seat), claimedLabel);
-          this.showSeatBubbleByAbsoluteSeat(event.seat, `暗牌：${claimedLabel}`, 1600, true);
-          this.showToast(`小王 ${label}扣置打出 ${event.count} 张暗牌，宣言「${claimedLabel}」！`, 2400);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `明牌：${claimedLabel}`, 1600, true);
+          this.showToast(`小王 ${label}明牌打出「${claimedLabel}」· 对手可选择质疑真伪或放行！`, 2400);
           break;
         }
         case "BLUFF_CHALLENGE_RESULT": {
@@ -1322,9 +1320,9 @@ export class SkillPokerApp {
               this.getRelativeSeatKey(event.challengerSeat),
               `真实牌 [${realText}] 撒谎 · ${ownerLabel}倒收 ${event.penaltyCardCount} 张`,
             );
-            this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "抓包成功！", 1700, true);
+            this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑成功！", 1700, true);
             this.showToast(
-              `掀牌揭穿！真实牌 [${realText}] 撒谎，${ownerLabel}倒收 ${event.penaltyCardCount} 张，${challengerLabel}获先手！`,
+              `质疑揭穿！真实牌 [${realText}] 为伪装，${ownerLabel}倒收 ${event.penaltyCardCount} 张，${challengerLabel}获先手！`,
               3000,
             );
           } else {
@@ -1332,11 +1330,11 @@ export class SkillPokerApp {
             this.vfx.playBluffVerdict(
               false,
               this.getRelativeSeatKey(event.ownerSeat),
-              `暗牌为真 [${realText}] · ${challengerLabel}本墩禁出`,
+              `明牌为真 [${realText}] · ${challengerLabel}本墩禁出`,
             );
             this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑失败！", 1700, true);
             this.showToast(
-              `暗牌为真 [${realText}]！${challengerLabel}质疑失败本墩禁出${revCard}！`,
+              `明牌为真 [${realText}]！${challengerLabel}质疑失败本墩禁出${revCard}！`,
               2800,
             );
           }
@@ -1575,15 +1573,18 @@ export class SkillPokerApp {
         this.registerAnimatedCard(card, handHost);
       } else if (
         existing.card.rank !== card.rank ||
-        existing.card.wildFromRank !== card.wildFromRank
+        existing.card.suit !== card.suit ||
+        existing.card.wildFromRank !== card.wildFromRank ||
+        existing.card.isBluffDisguise !== card.isBluffDisguise
       ) {
         const fresh = createCardElement(card);
         const freshFace = fresh.querySelector<HTMLElement>(".face");
         if (freshFace) existing.face.innerHTML = freshFace.innerHTML;
-        existing.element.classList.toggle("red-card", card.isRed && !card.id.startsWith("BLUFF-MASK-"));
-        existing.element.classList.toggle("clubs", card.suit === "C" && !card.id.startsWith("BLUFF-MASK-"));
+        existing.element.classList.toggle("red-card", card.isRed);
+        existing.element.classList.toggle("clubs", card.suit === "C");
         existing.element.classList.toggle("generated-card", Boolean(card.isGenerated));
         existing.element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
+        existing.element.classList.toggle("bluff-disguise-card", Boolean(card.isBluffDisguise));
         existing.element.setAttribute("aria-label", fresh.getAttribute("aria-label") ?? card.label);
         existing.card = card;
       }
@@ -2163,14 +2164,14 @@ export class SkillPokerApp {
 
       queryRequired<HTMLElement>("#auction-title").textContent =
         snapshot.bidTieRound > 0
-          ? `⚡ 并列加抢（第 ${snapshot.bidTieRound}/2 轮）`
+          ? `并列加抢（第 ${snapshot.bidTieRound}/2 轮）`
           : "同时抢地主";
 
       queryRequired<HTMLElement>("#auction-turn-label").textContent =
         snapshot.phase === "hero_intro"
           ? "等待三人确认角色介绍"
           : snapshot.bidTieRound > 0
-            ? `最高 ${snapshot.bidTieFloor}× 并列 · 已选 ${submittedCount}/${totalEligible}`
+            ? `当前累积 ${snapshot.bidTieFloor}× · 本轮相乘 · 已选 ${submittedCount}/${totalEligible}`
             : `比倍数大小 · 已选 ${submittedCount}/${totalEligible}`;
 
       queryRequired<HTMLElement>("#bid-name-left").textContent = leftSeat.name;
@@ -2186,7 +2187,7 @@ export class SkillPokerApp {
         } else if (val === null) {
           text = "思考中…";
         } else if (val === -1) {
-          text = "✓ 已出价";
+          text = "已出价";
         } else if (val === 0) {
           text = "不叫";
         } else {
@@ -2388,10 +2389,10 @@ export class SkillPokerApp {
         this.cutButton.title = `百变小丑（主动 2 次）· 剩余 ${sk.charges} 次：选牌后点技能可将 1 张普通牌伪装为 3~2（不可凑炸弹）`;
         break;
       case "joker_black":
-        labelEl.textContent = this.bluffDraft ? "暗牌中" : "BLUFF";
+        labelEl.textContent = this.bluffDraft ? "伪装中" : "BLUFF";
         countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
         armed = this.bluffDraft !== null;
-        this.cutButton.title = `薛定谔的暗牌 · 剩余 ${sk.charges} 次（选 1–5 张牌后点击扣置宣言）`;
+        this.cutButton.title = `薛定谔的明牌 · 剩余 ${sk.charges} 次（选 1–5 张牌后点击明牌伪装打出）`;
         break;
       case "judith":
         labelEl.textContent = "THORN";
@@ -2441,20 +2442,20 @@ export class SkillPokerApp {
       });
     }
     if (selfSeat.skillState.kind === "david") {
-      pills.push({ text: "♫ 竖琴跳音：顺子/连对/飞机皆可隔一跳格（常规亦合法）", tone: "mint" });
+      pills.push({ text: "竖琴跳音：顺子/连对/飞机皆可隔一跳格（常规亦合法）", tone: "mint" });
     }
     if (selfSeat.skillState.kind === "lancelot") {
       const sk = selfSeat.skillState;
       if (sk.awakened) {
-        pills.push({ text: "⚔ 纹章同色已觉醒：出牌锁定全红/全黑/混色", tone: "alert" });
+        pills.push({ text: "纹章同色已觉醒：出牌锁定全红/全黑/混色", tone: "alert" });
       } else {
         pills.push({
-          text: `纹章觉醒进度：${sk.seenBlack ? "✓黑牌" : "○黑牌"} ${sk.seenRed ? "✓红牌" : "○红牌"}`,
+          text: `纹章觉醒进度：${sk.seenBlack ? "已出黑牌" : "待出黑牌"} · ${sk.seenRed ? "已出红牌" : "待出红牌"}`,
         });
       }
     }
     if (selfSeat.skillState.kind === "alexandre" && selfSeat.skillState.noSingleNextLead) {
-      pills.push({ text: "⚔ 斩墩连出：本手禁止出单张", tone: "alert" });
+      pills.push({ text: "斩墩连出：本手禁止出单张", tone: "alert" });
     }
     if (selfSeat.skillState.kind === "rachel" && selfSeat.skillState.mandatoryCardIds.length > 0) {
       pills.push({
@@ -2464,20 +2465,20 @@ export class SkillPokerApp {
     }
     for (const dec of snapshot.activeDecrees) {
       const info = getCharlesDecreeInfo(dec);
-      pills.push({ text: `📜 敕令：${info.label}（${info.shortLabel}）`, tone: "mint" });
+      pills.push({ text: `敕令：${info.label}（${info.shortLabel}）`, tone: "mint" });
     }
     if (snapshot.tableRuleState.revolutionActive) {
-      pills.push({ text: "⚡ 全局革命：本局 3 最大 · 2 最小", tone: "alert" });
+      pills.push({ text: "全局革命：本局 3 最大 · 2 最小", tone: "alert" });
     }
     if (snapshot.tableRuleState.lockedColorPattern) {
       const pat = snapshot.tableRuleState.lockedColorPattern;
       pills.push({
         text:
           pat === "all_red"
-            ? "🔒 全红接牌（♥/♦/大王）"
+            ? "同色锁：全红接牌（♥/♦/大王）"
             : pat === "all_black"
-              ? "🔒 全黑接牌（♠/♣/小王）"
-              : "🔒 红黑混色接牌",
+              ? "同色锁：全黑接牌（♠/♣/小王）"
+              : "同色锁：红黑混色接牌",
         tone: pat === "all_red" ? "alert" : pat === "mixed" ? "mint" : "ink",
       });
     }
@@ -2491,11 +2492,12 @@ export class SkillPokerApp {
       }
     }
     if (snapshot.turnDirection === -1) {
-      pills.push({ text: "↺ 逆时针出牌", tone: "ink" });
+      pills.push({ text: "逆时针出牌", tone: "ink" });
     }
-    if (snapshot.tableBluff && !snapshot.tableBluff.revealed) {
+    if (snapshot.tableBluff && !snapshot.tableBluff.revealed && snapshot.tableBluff.ownerRealCards) {
+      const realText = snapshot.tableBluff.ownerRealCards.map((c) => c.label).join(" ");
       pills.push({
-        text: `🎭 扣置暗牌 · 宣言 ${formatComboLabel(snapshot.tableBluff.claimedCombo)}`,
+        text: `明牌伪装中：${formatComboLabel(snapshot.tableBluff.claimedCombo)}（真实：${realText}）`,
         tone: "ink",
       });
     }
@@ -2565,7 +2567,7 @@ export class SkillPokerApp {
         tag.textContent = `百变 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "joker_black":
-        tag.textContent = `暗牌 ${sk.charges}/${sk.maxCharges}`;
+        tag.textContent = `明牌 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "judith":
         tag.classList.toggle("awakened-tag", sk.triggersCount > 0);
@@ -2849,9 +2851,9 @@ export class SkillPokerApp {
       this.bluffRankReadout.textContent = VALUE_TO_RANK_LABEL[this.bluffDraft.mainRank] ?? String(this.bluffDraft.mainRank);
       this.bluffPreviewEl.textContent = combo
         ? legal
-          ? `扣置 ${this.bluffDraft.cardIds.length} 张 · 宣言：${formatComboLabel(combo)}`
-          : `宣言 ${formatComboLabel(combo)} 无法压过桌牌，请调高点数`
-        : "请选择合法宣言牌型";
+          ? `明牌伪装 ${this.bluffDraft.cardIds.length} 张 · 展示为：${formatComboLabel(combo)}`
+          : `展示牌型 ${formatComboLabel(combo)} 无法压过桌牌，请调高点数`
+        : "请选择合法展示牌型";
       this.bluffPreviewEl.className = `caesar-preview ${legal ? "is-legal" : "is-illegal"}`;
       this.bluffConfirmBtn.disabled = !legal;
     } else {
@@ -2862,7 +2864,7 @@ export class SkillPokerApp {
     if (isChallengeWindow && snapshot.pendingResolve?.kind === "bluff_challenge" && this.screen === "table") {
       this.challengeBar.hidden = false;
       const ownerLabel = this.getRelativeLabelForSeat(snapshot.pendingResolve.sourceSeat);
-      this.challengePreviewEl.textContent = `${ownerLabel}扣置 ${snapshot.pendingResolve.cardCount} 张暗牌，宣言「${formatComboLabel(snapshot.pendingResolve.claimedCombo)}」· 是否掀牌质疑？`;
+      this.challengePreviewEl.textContent = `${ownerLabel}明牌打出「${formatComboLabel(snapshot.pendingResolve.claimedCombo)}」（${snapshot.pendingResolve.cardCount} 张）· 是否质疑真伪？`;
     } else {
       this.challengeBar.hidden = true;
     }
@@ -2917,8 +2919,18 @@ export class SkillPokerApp {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "caesar-preset-btn";
-            btn.textContent = `✂ 剪成 ${formatComboLabel(opt.remainingCombo)} (-${opt.removeIds.length}张)`;
+            const comboSpan = document.createElement("span");
+            comboSpan.className = "preset-combo";
+            comboSpan.textContent = `裁成 ${formatComboLabel(opt.remainingCombo)}`;
+            const cutSpan = document.createElement("span");
+            cutSpan.className = "preset-cut";
+            cutSpan.textContent = `-${opt.removeIds.length}张`;
+            btn.append(comboSpan, cutSpan);
+            btn.addEventListener("pointerenter", () => this.setCaesarHoverPreview(opt.removeIds));
+            btn.addEventListener("pointerleave", () => this.setCaesarHoverPreview([]));
+            btn.addEventListener("blur", () => this.setCaesarHoverPreview([]));
             btn.addEventListener("click", () => {
+              this.setCaesarHoverPreview([]);
               void this.dispatchAction({
                 type: "caesar_cut",
                 removeCardIds: [...opt.removeIds],
@@ -2931,13 +2943,13 @@ export class SkillPokerApp {
 
       const selectedList = [...this.cutTargetIds];
       if (selectedList.length === 0) {
-        this.caesarPreviewEl.textContent = `♦K 分而治之 · 直接点下方一键剪牌，或点选 1–${maxRem} 张桌牌`;
+        this.caesarPreviewEl.textContent = `点选快捷裁切方案，或直接点选 1–${maxRem} 张桌牌`;
         this.caesarPreviewEl.className = "caesar-preview";
         this.caesarConfirmBtn.disabled = true;
       } else {
         const preview = previewCaesarCut(snapshot.tableCards, selectedList, maxRem, caesarCtx);
         if (preview.legal && preview.remainingCombo) {
-          this.caesarPreviewEl.textContent = `已选剪去 ${selectedList.length} 张 → ${formatComboLabel(preview.remainingCombo)}`;
+          this.caesarPreviewEl.textContent = `已选裁去 ${selectedList.length} 张 → ${formatComboLabel(preview.remainingCombo)}`;
           this.caesarPreviewEl.className = "caesar-preview is-legal";
           this.caesarConfirmBtn.disabled = false;
         } else {
@@ -2948,6 +2960,7 @@ export class SkillPokerApp {
       }
       this.caesarPassBtn.disabled = false;
     } else {
+      this.setCaesarHoverPreview([]);
       this.caesarBar.hidden = true;
       this.lastCaesarPresetsKey = "";
     }
@@ -3027,11 +3040,11 @@ export class SkillPokerApp {
       } else if (snapshot.phase === "trap_setup") {
         this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在暗置开局伏兵…`;
       } else if (isChallengeWindow) {
-        this.statusEl.textContent = "小王暗牌质疑窗口 · 选择掀牌质疑或放行相信";
+        this.statusEl.textContent = "小王明牌质疑窗口 · 选择质疑真伪或放行相信";
       } else if (isJudithWindow) {
         this.statusEl.textContent = "♥Q 带刺蔷薇响应窗口 · 选择摘刺或塞刺";
       } else if (isCaesarWindow) {
-        this.statusEl.textContent = "分而治之响应窗口 · 点选桌牌后确认削牌或放过";
+        this.statusEl.textContent = "分而治之响应窗口 · 选择快捷方案或点选桌牌后确认裁切";
       } else if (snapshot.phase === "pending_resolve" && snapshot.pendingResolve) {
         const who = this.getRelativeLabelForSeat(snapshot.pendingResolve.responderSeat);
         const actionText =
@@ -3061,8 +3074,8 @@ export class SkillPokerApp {
           } else {
             const suffix = this.ogierRevolutionArmed
               ? ruleCtx.revolutionActive
-                ? "（⚡ 恢复正常牌序）"
-                : "（⚡ 附带全局革命）"
+                ? "（恢复正常牌序）"
+                : "（附带全局革命）"
               : "";
             this.statusEl.textContent = `准备打出：${formatComboLabel(combo)}${suffix}`;
           }
@@ -3210,7 +3223,7 @@ export class SkillPokerApp {
     const side = this.getRelativeSeatKey(snapshot.lastPlaySeat);
     const label = this.getRelativeLabelForSeat(snapshot.lastPlaySeat);
     const arrowText =
-      side === "left" ? `${label}出牌 ▸` : side === "right" ? `◂ ${label}出牌` : `▴ ${label}出牌`;
+      side === "left" ? `${label}出牌 →` : side === "right" ? `← ${label}出牌` : `${label}出牌`;
     const nextClass = `play-origin-badge from-${side}`;
     if (this.playOriginBadgeEl.textContent !== arrowText || this.playOriginBadgeEl.className !== nextClass) {
       this.playOriginBadgeEl.className = nextClass;
@@ -3248,7 +3261,7 @@ export class SkillPokerApp {
     // 3. Re-trigger origin badge entrance animation immediately
     const label = this.getRelativeLabelForSeat(absSeat);
     const arrowText =
-      side === "left" ? `${label}出牌 ▸` : side === "right" ? `◂ ${label}出牌` : `▴ ${label}出牌`;
+      side === "left" ? `${label}出牌 →` : side === "right" ? `← ${label}出牌` : `${label}出牌`;
     this.playOriginBadgeEl.hidden = false;
     this.playOriginBadgeEl.textContent = arrowText;
     this.playOriginBadgeEl.className = "play-origin-badge";
@@ -3353,7 +3366,7 @@ export class SkillPokerApp {
 
         const statusPill = document.createElement("span");
         statusPill.className = `hero-intro-status${ready ? " is-ready" : ""}`;
-        statusPill.textContent = ready ? "✓ 已确认" : "阅读中…";
+        statusPill.textContent = ready ? "已确认" : "阅读中…";
 
         head.append(img, meta, statusPill);
 
@@ -3382,13 +3395,13 @@ export class SkillPokerApp {
 
     if (this.spectateMode) {
       this.heroIntroContinueBtn.disabled = true;
-      this.heroIntroBtnLabel.textContent = `等待三人确认 (${confirmedCount}/3)`;
+      this.heroIntroBtnLabel.textContent = `等待确认 (${confirmedCount}/3)`;
     } else if (myConfirmed) {
       this.heroIntroContinueBtn.disabled = true;
-      this.heroIntroBtnLabel.textContent = `已确认 · 等待其他玩家 (${confirmedCount}/3)`;
+      this.heroIntroBtnLabel.textContent = `已确认 · 等待 (${confirmedCount}/3)`;
     } else {
       this.heroIntroContinueBtn.disabled = false;
-      this.heroIntroBtnLabel.textContent = `确认进入抢地主 (${confirmedCount}/3) ➜`;
+      this.heroIntroBtnLabel.textContent = `确认准备 (${confirmedCount}/3)`;
     }
   }
 
@@ -3889,7 +3902,7 @@ export class SkillPokerApp {
       case "lancelot":
         return sk.awakened
           ? "当前状态：已觉醒（无限次）· 出牌自动锁定全红/全黑/混色"
-          : `当前状态：觉醒进度 ${sk.seenBlack ? "✓黑牌" : "○黑牌"} / ${sk.seenRed ? "✓红牌" : "○红牌"}`;
+          : `当前状态：觉醒进度 ${sk.seenBlack ? "已出黑牌" : "待出黑牌"} / ${sk.seenRed ? "已出红牌" : "待出红牌"}`;
       case "alexandre":
         return `当前状态：剩余 ${sk.triggersLeft}/${sk.maxTriggers} 次圣数斩墩${sk.noSingleNextLead ? "（本手先手禁单张）" : ""}`;
       case "rachel":
@@ -3901,7 +3914,7 @@ export class SkillPokerApp {
       case "joker_red":
         return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次百变小丑（出牌时可将 1 张普通牌伪装为 3~2，不可凑炸弹）`;
       case "joker_black":
-        return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次薛定谔的暗牌`;
+        return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次薛定谔的明牌`;
       case "judith":
         return `当前状态：剩余 ${sk.chargesLeft}/${sk.maxCharges} 次带刺蔷薇（已触发 ${sk.triggersCount} 次）`;
       case "charles":
@@ -4038,7 +4051,7 @@ export class SkillPokerApp {
         return;
       }
       case "lancelot": {
-        const prog = `${sk.seenBlack ? "✓黑牌" : "○黑牌"} / ${sk.seenRed ? "✓红牌" : "○红牌"}`;
+        const prog = `${sk.seenBlack ? "已出黑牌" : "待出黑牌"} / ${sk.seenRed ? "已出红牌" : "待出红牌"}`;
         this.showToast(
           sk.awakened
             ? "♣J 纹章同色已觉醒（无限次被动）· 你每次出牌，他人非炸弹接牌必须匹配相同红黑色型（全红/全黑/混色）"
@@ -4124,7 +4137,7 @@ export class SkillPokerApp {
         return;
       case "joker_black":
         if (!isMyTurn) {
-          this.showToast("小王 薛定谔的暗牌 · 轮到你出牌时，先选 1–5 张牌再点技能即可扣置暗牌宣言", SKILL_TOAST_MS);
+          this.showToast("小王 薛定谔的明牌 · 轮到你出牌时，先选 1–5 张牌再点技能即可明牌伪装打出", SKILL_TOAST_MS);
           return;
         }
         if (this.bluffDraft) {
@@ -4132,7 +4145,7 @@ export class SkillPokerApp {
           return;
         }
         if (sk.charges <= 0) {
-          this.showToast("薛定谔的暗牌次数已用尽", 3200);
+          this.showToast("薛定谔的明牌次数已用尽", 3200);
           return;
         }
         this.openBluffDraft();
@@ -4338,8 +4351,28 @@ export class SkillPokerApp {
     );
   }
 
+  private setCaesarHoverPreview(cardIds: readonly string[]): void {
+    const previewSet = new Set(cardIds);
+    for (const card of this.zones.played) {
+      card.element.classList.toggle("cut-preview", previewSet.has(card.id));
+    }
+  }
+
   private splitCardAnimation(card: AnimatedCard): void {
     const { x, y, angle, size } = card.pose;
+    const scale = size / 120;
+
+    // 1. Crisp diagonal paper-cut flash line along the cut seam
+    const flash = document.createElement("span");
+    flash.className = "caesar-cut-flash";
+    const flashLen = size * 1.48;
+    flash.style.width = `${flashLen}px`;
+    flash.style.left = `${x - flashLen / 2}px`;
+    flash.style.top = `${y - 2}px`;
+    flash.style.transform = `rotate(${angle - 34}deg) scaleX(0.15)`;
+    this.app.append(flash);
+
+    // 2. Two clean cardstock halves peeling and fluttering apart
     const halves = ([-1, 1] as const).map((side) => {
       const cloned = card.face.cloneNode(true);
       if (!(cloned instanceof HTMLElement)) {
@@ -4352,19 +4385,55 @@ export class SkillPokerApp {
       this.app.append(half);
       return half;
     });
+
+    // 3. Tiny Pantone cardstock offcuts fluttering away from the cut seam
+    const scrapColors = ["#fdfdfb", "#e14e3b", "#294e8f", "#92c5b5"];
+    const scraps = scrapColors.map((color, idx) => {
+      const el = document.createElement("span");
+      el.className = "caesar-cut-scrap";
+      el.style.background = color;
+      this.app.append(el);
+      const dir = idx % 2 === 0 ? -1 : 1;
+      return {
+        el,
+        vx: dir * (38 + idx * 20),
+        vy: -34 - idx * 14,
+        rot: dir * (110 + idx * 55),
+      };
+    });
+
     Motion.effect(
-      510,
+      560,
       (progress) => {
+        const easeOut = 1 - (1 - progress) ** 3;
+        const flashOpacity = progress < 0.28 ? progress / 0.28 : Math.max(0, 1 - (progress - 0.28) / 0.36);
+        flash.style.opacity = String(flashOpacity);
+        flash.style.transform = `rotate(${angle - 34}deg) scaleX(${0.2 + easeOut * 0.95})`;
+
         halves.forEach((half, idx) => {
           const side = idx ? 1 : -1;
-          const horizontal = x + side * size * progress * 0.52;
-          const vertical = y + size * (progress ** 2 * 0.85 + side * progress * 0.43);
-          half.style.transform = `translate(${horizontal - 60}px,${vertical - 86}px) rotate(${angle + side * progress * 27}deg) scale(${size / 120})`;
-          half.style.opacity = String(Math.min(1, (1 - progress) * 1.95));
+          const horizontal = x + side * size * easeOut * 0.44;
+          const vertical = y + size * (progress ** 2 * 0.72 + side * easeOut * 0.32);
+          half.style.transform = `translate(${horizontal - 60}px,${vertical - 86}px) rotate(${angle + side * easeOut * 22}deg) scale(${scale})`;
+          half.style.opacity = String(Math.min(1, (1 - progress) * 2.1));
           if (progress === 1) half.remove();
         });
+
+        scraps.forEach((scrap) => {
+          const sx = x + scrap.vx * easeOut;
+          const sy = y + scrap.vy * easeOut + 95 * progress * progress;
+          scrap.el.style.transform = `translate(${sx}px,${sy}px) rotate(${scrap.rot * progress}deg) scale(${1 - progress * 0.45})`;
+          scrap.el.style.opacity = String(Math.max(0, 1 - progress * 1.2));
+          if (progress === 1) scrap.el.remove();
+        });
+
+        if (progress === 1) flash.remove();
       },
-      () => halves.forEach((half) => half.remove()),
+      () => {
+        flash.remove();
+        halves.forEach((half) => half.remove());
+        scraps.forEach((scrap) => scrap.el.remove());
+      },
     );
   }
 
