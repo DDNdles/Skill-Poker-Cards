@@ -106,3 +106,93 @@ jobs:
               }
             } catch {}
           '
+
+  deploy-tencent:
+    name: Deploy Multiplayer Server to Tencent Cloud
+    needs: verify
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TENCENT_HOST: ${{ secrets.TENCENT_HOST }}
+      TENCENT_USER: ${{ secrets.TENCENT_USER }}
+      TENCENT_SSH_KEY: ${{ secrets.TENCENT_SSH_KEY }}
+      TENCENT_SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production bundles
+        run: pnpm build
+
+      - name: Pack server and client release archive
+        run: |
+          tar -czf /tmp/skill-poker-deploy.tar.gz \
+            package.json \
+            pnpm-workspace.yaml \
+            pnpm-lock.yaml \
+            packages/game-core/package.json \
+            packages/game-core/dist \
+            packages/server/package.json \
+            packages/server/dist \
+            packages/client/package.json \
+            packages/client/dist
+
+      - name: Deploy archive to Tencent Cloud Lighthouse
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$TENCENT_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$TENCENT_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+          trap 'rm -f ~/.ssh/id_ed25519 /tmp/skill-poker-deploy.tar.gz' EXIT
+
+          SSH_OPTS="-i ~/.ssh/id_ed25519 -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+          scp $SSH_OPTS /tmp/skill-poker-deploy.tar.gz "${TENCENT_USER}@${TENCENT_HOST}:/tmp/skill-poker-deploy.tar.gz"
+
+          HEALTH_OUTPUT=$(ssh $SSH_OPTS "${TENCENT_USER}@${TENCENT_HOST}" 'bash -s' << 'REMOTE'
+            set -euo pipefail
+            mkdir -p /opt/skill-poker-cards
+            rm -rf /opt/skill-poker-cards/packages/game-core/dist \
+                   /opt/skill-poker-cards/packages/server/dist \
+                   /opt/skill-poker-cards/packages/client/dist
+            tar -xzf /tmp/skill-poker-deploy.tar.gz -C /opt/skill-poker-cards
+            rm -f /tmp/skill-poker-deploy.tar.gz
+            cd /opt/skill-poker-cards
+            pnpm install --prod --frozen-lockfile --registry=https://registry.npmmirror.com >&2
+            sudo -n systemctl restart skill-poker-cards.service
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              if HEALTH=$(curl -fsS http://127.0.0.1:2567/health 2>/dev/null); then
+                echo "$HEALTH"
+                exit 0
+              fi
+              sleep 1
+            done
+            sudo -n journalctl -u skill-poker-cards.service -n 30 --no-pager >&2 || true
+            exit 1
+          REMOTE
+          )
+
+          echo "Remote health check: $HEALTH_OUTPUT"
+          {
+            echo "### Tencent Cloud Multiplayer Server Deployment"
+            echo "- **Service**: \`skill-poker-cards.service\` (port \`2567\`)"
+            echo "- **Commit**: \`${GITHUB_SHA::7}\`"
+            echo "- **Health**: \`${HEALTH_OUTPUT}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
