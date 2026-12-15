@@ -374,7 +374,7 @@ export class PaperSoundEngine {
         this.playCardPlayVoices(options, now);
         return;
       case "paper_cover":
-        this.playTexture("cardFlick", "sfx", seat, 0.24, now, false, 0.11, 1.22, undefined, true);
+        this.playTexture("cardFlick", "sfx", seat, 0.28, now, false, 0.11, 1.18, undefined, false);
         return;
       case "bid_0":
       case "bid_1":
@@ -473,21 +473,23 @@ export class PaperSoundEngine {
   private playCardPlayVoices(options: PaperSoundOptions, now: number): void {
     const seat = options.seat ?? "center";
     const count = Math.max(1, options.cardCount ?? 1);
+    // Crisp physical paper/cardstock sounds (recorded card_flick & card_slam samples, no wood knock)
     if (count === 1) {
-      this.playTexture("cardFlick", "sfx", seat, 0.43, now, false, 0.12, 1, undefined, true);
+      this.playTexture("cardFlick", "sfx", seat, 0.48, now, false, 0.12, 1, undefined, false);
     } else if (count === 2) {
-      this.playTexture("woodTap", "sfx", seat, 0.42, now, false, 0.13, 1, undefined, true);
-      this.playTexture("cardFlick", "sfx", seat, 0.25, now + 0.018, false, 0.12, 1.12, undefined, true);
+      this.playTexture("cardFlick", "sfx", seat, 0.46, now, false, 0.12, 0.96, undefined, false);
+      this.playTexture("cardFlick", "sfx", seat, 0.34, now + 0.022, false, 0.12, 1.12, undefined, false);
     } else if (count < 5) {
-      this.playTexture("waxSeal", "sfx", seat, 0.56, now, false, 0.13, 1, undefined, true);
-      this.playTexture("cardFlick", "sfx", seat, 0.21, now + 0.028, false, 0.12, 1, undefined, true);
+      this.playTexture("waxSeal", "sfx", seat, 0.54, now, false, 0.13, 1.04, undefined, false);
+      this.playTexture("cardFlick", "sfx", seat, 0.32, now + 0.024, false, 0.12, 1.08, undefined, false);
     } else {
-      this.playTexture("waxSeal", "sfx", seat, 0.68, now, false, 0.14, 1, undefined, true);
-      this.playTexture("woodTap", "sfx", seat, 0.33, now + 0.035, false, 0.13, 1, undefined, true);
+      this.playTexture("waxSeal", "sfx", seat, 0.66, now, false, 0.14, 0.96, undefined, false);
+      this.playTexture("cardFlick", "sfx", seat, 0.32, now + 0.026, false, 0.12, 1.04, undefined, false);
+      this.playTexture("cardFlick", "sfx", seat, 0.26, now + 0.056, false, 0.12, 1.16, undefined, false);
     }
 
     if (options.coversTableCard) {
-      this.playTexture("cardFlick", "sfx", seat, 0.1, now + 0.024, false, 0.1, 1.32, undefined, true);
+      this.playTexture("cardFlick", "sfx", seat, 0.18, now + 0.026, false, 0.1, 1.24, undefined, false);
     }
   }
 
@@ -529,42 +531,127 @@ export class PaperSoundEngine {
   }
 
   private playAirplaneSound(now: number, options: PaperSoundOptions): void {
+    const context = this.context;
+    const buses = this.buses;
     const fromSeat = options.fromSeat ?? options.seat ?? "left";
     const toSeat = options.toSeat ?? oppositeSeat(fromSeat);
     const fromPan = seatPan(fromSeat);
     const toPan = seatPan(toSeat);
-    this.playTexture(
-      "paperTear",
-      "sfx",
-      fromSeat,
-      0.43,
-      now,
-      false,
-      0.18,
-      1.05,
-      {
-        from: fromPan,
-        to: toPan,
-        duration: 0.42,
-      },
-      true,
-    );
+
+    // 1. Crisp paper-wing launch snap
     this.playTexture(
       "cardFlick",
       "sfx",
       fromSeat,
-      0.21,
-      now + 0.09,
+      0.34,
+      now,
       false,
-      0.16,
-      1.16,
-      {
-        from: fromPan,
-        to: toPan,
-        duration: 0.2,
-      },
-      true,
+      0.14,
+      1.18,
+      { from: fromPan, to: toPan, duration: 0.26 },
+      false,
     );
+
+    if (!context || !buses || context.state !== "running") return;
+
+    // 2. Supersonic takeoff & air-slice wind whoosh (起飞破空声)
+    const duration = 0.72;
+    const sampleRate = context.sampleRate;
+    const frameCount = Math.ceil(sampleRate * duration);
+    const noiseBuffer = context.createBuffer(1, frameCount, sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    let seed = (this.randomUint32() || 1) >>> 0;
+    let pink = 0;
+    for (let i = 0; i < frameCount; i += 1) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      const white = (seed / 0xffffffff) * 2 - 1;
+      pink = pink * 0.68 + white * 0.32;
+      samples[i] = pink * 0.75 + white * 0.25;
+    }
+
+    const noiseSrc = context.createBufferSource();
+    noiseSrc.buffer = noiseBuffer;
+
+    const bodyBand = context.createBiquadFilter();
+    bodyBand.type = "bandpass";
+    bodyBand.Q.setValueAtTime(2.6, now);
+    bodyBand.frequency.setValueAtTime(240, now);
+    bodyBand.frequency.exponentialRampToValueAtTime(2550, now + 0.34);
+    bodyBand.frequency.exponentialRampToValueAtTime(520, now + duration);
+
+    const airSlice = context.createBiquadFilter();
+    airSlice.type = "bandpass";
+    airSlice.Q.setValueAtTime(4.8, now);
+    airSlice.frequency.setValueAtTime(950, now);
+    airSlice.frequency.exponentialRampToValueAtTime(4800, now + 0.32);
+    airSlice.frequency.exponentialRampToValueAtTime(1100, now + duration);
+
+    const whooshGain = context.createGain();
+    whooshGain.gain.setValueAtTime(0.0001, now);
+    whooshGain.gain.exponentialRampToValueAtTime(0.46, now + 0.16);
+    whooshGain.gain.linearRampToValueAtTime(0.56, now + 0.34);
+    whooshGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    const sliceGain = context.createGain();
+    sliceGain.gain.setValueAtTime(0.0001, now);
+    sliceGain.gain.exponentialRampToValueAtTime(0.32, now + 0.24);
+    sliceGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 0.92);
+
+    const route = buses.createVoiceRoute("stinger", fromSeat, 0.2);
+    route.panner.pan.setValueAtTime(fromPan, now);
+    route.panner.pan.linearRampToValueAtTime(toPan, now + duration * 0.9);
+
+    noiseSrc.connect(bodyBand);
+    bodyBand.connect(whooshGain);
+    whooshGain.connect(route.panner);
+
+    noiseSrc.connect(airSlice);
+    airSlice.connect(sliceGain);
+    sliceGain.connect(route.panner);
+
+    this.trackVoice(noiseSrc, [bodyBand, airSlice, whooshGain, sliceGain], route, now + duration + 0.02);
+    noiseSrc.start(now);
+    noiseSrc.stop(now + duration + 0.02);
+
+    // 3. Ascending turbine / jet-lift pitch whine (accelerating upward into the sky)
+    const jetOsc = context.createOscillator();
+    const jetHarmonic = context.createOscillator();
+    const jetFilter = context.createBiquadFilter();
+    const jetGain = context.createGain();
+    jetOsc.type = "sawtooth";
+    jetHarmonic.type = "triangle";
+    jetOsc.frequency.setValueAtTime(170, now);
+    jetOsc.frequency.exponentialRampToValueAtTime(760, now + 0.42);
+    jetOsc.frequency.exponentialRampToValueAtTime(440, now + 0.64);
+    jetHarmonic.frequency.setValueAtTime(340, now);
+    jetHarmonic.frequency.exponentialRampToValueAtTime(1520, now + 0.42);
+    jetHarmonic.frequency.exponentialRampToValueAtTime(880, now + 0.64);
+
+    jetFilter.type = "bandpass";
+    jetFilter.Q.setValueAtTime(2.0, now);
+    jetFilter.frequency.setValueAtTime(420, now);
+    jetFilter.frequency.exponentialRampToValueAtTime(2200, now + 0.42);
+
+    jetGain.gain.setValueAtTime(0.0001, now);
+    jetGain.gain.linearRampToValueAtTime(0.11, now + 0.14);
+    jetGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.64);
+
+    const jetRoute = buses.createVoiceRoute("stinger", fromSeat, 0.18);
+    jetRoute.panner.pan.setValueAtTime(fromPan, now);
+    jetRoute.panner.pan.linearRampToValueAtTime(toPan, now + 0.62);
+
+    jetOsc.connect(jetFilter);
+    jetHarmonic.connect(jetFilter);
+    jetFilter.connect(jetGain);
+    jetGain.connect(jetRoute.panner);
+
+    this.trackVoice(jetOsc, [jetHarmonic, jetFilter, jetGain], jetRoute, now + 0.66);
+    jetOsc.start(now);
+    jetHarmonic.start(now);
+    jetOsc.stop(now + 0.66);
+    jetHarmonic.stop(now + 0.66);
   }
 
   private playBombSound(now: number, multiplier: number, seat: AudioSeat): void {

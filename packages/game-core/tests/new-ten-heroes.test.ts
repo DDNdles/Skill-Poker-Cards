@@ -36,8 +36,14 @@ function setupPlay(opts: {
   });
   let r = dispatch(base, { type: "start_round", seed, startingBidder: opts.landlordSeat });
   expect(r.ok).toBe(true);
-  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 6 });
-  expect(r.ok).toBe(true);
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "confirm_intro", seat: s });
+    expect(r.ok).toBe(true);
+  }
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "place_bid", seat: s, bid: s === opts.landlordSeat ? 6 : 0 });
+    expect(r.ok).toBe(true);
+  }
   r = dispatch(r.state, { type: "confirm_landlord" });
   expect(r.ok).toBe(true);
   while (r.state.phase === "doubling") {
@@ -387,46 +393,58 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
   });
 
-  it("#12 Red Joker (大王): Thorn Rose passive (3 charges) supports random steal from opponent hand and discarding chosen own hand card to opponent", () => {
+  it("#12 Red Joker (大王): Shapeshifter active (2 charges) disguises 1 normal card as 3~2 to form non-bomb combos and forbids bombs/jokers", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["joker_red", "lahire", "s_k_david"],
       hands: [
-        ["S-5", "H-6", "D-9"],
-        ["S-A", "H-3", "C-7"],
-        ["C-2", "C-4"],
+        // Missing a 6 to complete straight 3-4-5-6-7, has spare S-K; also has three 9s + spare H-4 + JOKER-RED
+        ["S-3", "H-4", "D-5", "C-7", "S-K", "S-9", "H-9", "D-9", "JOKER-RED"],
+        ["S-A", "H-A"],
+        ["C-2", "D-2"],
       ],
     });
+    expect(state.seats[0].skillState).toMatchObject({ kind: "joker_red", charges: 2, maxCharges: 2 });
 
-    expect(state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 3, maxCharges: 3 });
+    // Forbid forming a bomb using wild disguise!
+    const badBomb = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-9", "H-9", "D-9", "H-4"],
+      options: { jokerRedWild: { cardId: "H-4", asRank: "9" } },
+    });
+    expect(badBomb.ok).toBe(false);
+    expect(badBomb.error?.code).toBe("WILD_CANNOT_FORM_BOMB");
 
-    // Red Joker plays S-5; Seat 1 crushes with S-A (+9 jump >= 4) -> opens thorn window!
-    let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-5"] });
-    r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["S-A"] });
-    expect(r.ok).toBe(true);
-    expect(r.state.phase).toBe("pending_resolve");
-    expect(r.state.pendingResolve?.kind).toBe("judith_thorn");
+    // Forbid disguising a Joker!
+    const badJoker = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "H-4", "D-5", "C-7", "JOKER-RED"],
+      options: { jokerRedWild: { cardId: "JOKER-RED", asRank: "6" } },
+    });
+    expect(badJoker.ok).toBe(false);
+    expect(badJoker.error?.code).toBe("WILD_CANNOT_BE_JOKER");
 
-    // Option 1: take_min randomly steals 1 card from Seat 1's hand (H-3 or C-7) into Seat 0's hand!
-    const takeRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "take_min" });
-    expect(takeRes.ok).toBe(true);
-    expect(takeRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 2, triggersCount: 1 });
-    expect(takeRes.state.seats[0].hand.length).toBe(3);
-    expect(takeRes.state.seats[1].hand.length).toBe(1);
-    expect(verifyDeckConservation(takeRes.state)).toEqual({ ok: true });
-
-    // Option 2: give_prev discards a chosen card (D-9) from Red Joker's own hand into Seat 1's hand!
-    const giveRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "give_prev", cardId: "D-9" });
-    expect(giveRes.ok).toBe(true);
-    expect(giveRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 2, triggersCount: 1 });
-    expect(giveRes.state.seats[0].hand.map((c) => c.id)).toEqual(["H-6"]);
-    expect(giveRes.state.seats[1].hand.map((c) => c.id)).toContain("D-9");
-    expect(verifyDeckConservation(giveRes.state)).toEqual({ ok: true });
-
-    // Option 3: skip does NOT spend a charge (stays 3)!
-    const skipRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "skip" });
-    expect(skipRes.ok).toBe(true);
-    expect(skipRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", chargesLeft: 3, triggersCount: 0 });
+    // Legal straight: disguise S-K as 6 to complete 3-4-5-6-7!
+    const okRes = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["S-3", "H-4", "D-5", "C-7", "S-K"],
+      options: { jokerRedWild: { cardId: "S-K", asRank: "6" } },
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.state.tableCombo).toEqual({
+      kind: "straight",
+      mainRank: 7,
+      length: 5,
+      chainLength: 5,
+      bombTier: 0,
+    });
+    expect(okRes.state.seats[0].skillState).toMatchObject({ kind: "joker_red", charges: 1, usedCount: 1 });
+    expect(okRes.state.tableCards.some((c) => c.id === "S-K" && c.rank === "6" && c.wildFromRank === "K")).toBe(true);
+    expect(okRes.events.some((e) => e.type === "JOKER_RED_WILD_PLAYED" && e.asRank === "6")).toBe(true);
+    expect(verifyDeckConservation(okRes.state)).toEqual({ ok: true });
   });
 
   it("#16 Black Joker (小王): supports face-down bluff with anti-cheat masking, lie penalty pickup, and truth lockout", () => {
@@ -538,16 +556,17 @@ describe("10 new Paris-pattern character skills", () => {
     expect(verifyDeckConservation(dr.state)).toEqual({ ok: true });
   });
 
-  it("#24 Judith (♥Q): opens thorn response when crushed by >=4 rank jump or bomb, supporting take_min copy and give_prev shove", () => {
+  it("#24 Judith (♥Q): Thorn Rose passive (3 charges) supports random steal from opponent hand and discarding chosen own hand card to opponent", () => {
     const state = setupPlay({
       landlordSeat: 0,
       characters: ["h_q_judith", "lahire", "s_k_david"],
       hands: [
         ["S-5", "H-6", "D-9"],
-        ["S-A", "H-3"],
+        ["S-A", "H-3", "C-7"],
         ["C-2", "C-4"],
       ],
     });
+    expect(state.seats[0].skillState).toMatchObject({ kind: "judith", chargesLeft: 3, maxCharges: 3 });
 
     // Judith plays S-5 (rank 5)
     let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-5"] });
@@ -557,18 +576,26 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.state.phase).toBe("pending_resolve");
     expect(r.state.pendingResolve?.kind).toBe("judith_thorn");
 
-    // Choice 1: take_min copies S-A into Judith's hand!
+    // Choice 1: take_min randomly steals 1 card from Seat 1's hand!
     const takeRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "take_min" });
     expect(takeRes.ok).toBe(true);
-    expect(takeRes.state.generatedCardsCount).toBe(1);
-    expect(takeRes.state.seats[0].hand.some((c) => c.isGenerated && c.rank === "A")).toBe(true);
+    expect(takeRes.state.seats[0].skillState).toMatchObject({ kind: "judith", chargesLeft: 2, triggersCount: 1 });
+    expect(takeRes.state.seats[0].hand.length).toBe(3);
+    expect(takeRes.state.seats[1].hand.length).toBe(1);
     expect(verifyDeckConservation(takeRes.state)).toEqual({ ok: true });
 
-    // Choice 2: give_prev shoves Judith's S-5 into Seat 1's hand!
-    const giveRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "give_prev" });
+    // Choice 2: give_prev discards chosen card D-9 from Judith's hand into Seat 1's hand!
+    const giveRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "give_prev", cardId: "D-9" });
     expect(giveRes.ok).toBe(true);
-    expect(giveRes.state.seats[1].hand.some((c) => c.id === "S-5")).toBe(true);
+    expect(giveRes.state.seats[0].skillState).toMatchObject({ kind: "judith", chargesLeft: 2, triggersCount: 1 });
+    expect(giveRes.state.seats[0].hand.map((c) => c.id)).toEqual(["H-6"]);
+    expect(giveRes.state.seats[1].hand.map((c) => c.id)).toContain("D-9");
     expect(verifyDeckConservation(giveRes.state)).toEqual({ ok: true });
+
+    // Choice 3: skip does NOT spend a charge!
+    const skipRes = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "skip" });
+    expect(skipRes.ok).toBe(true);
+    expect(skipRes.state.seats[0].skillState).toMatchObject({ kind: "judith", chargesLeft: 3, triggersCount: 0 });
   });
 
   it("#28 Charles (♥K): enters decree_setup after doubling, carves 1 of 3 decrees, and enforces short_straight / two_pair_chain / king_decree_skip / heavy_combo_double", () => {
@@ -581,7 +608,10 @@ describe("10 new Paris-pattern character skills", () => {
       ],
     });
     let r = dispatch(base, { type: "start_round", seed: 99, startingBidder: 0 });
+    for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 0 });
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 0 });
     r = dispatch(r.state, { type: "confirm_landlord" });
     expect(r.ok).toBe(true);
     while (r.state.phase === "doubling") {
@@ -600,6 +630,17 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("turn_play");
     expect(r.state.activeDecrees).toContain(picked);
+
+    // Charles can switch decrees up to 3 times on his OWN turn_play (and NOT when it isn't his turn)
+    const altDecree = picked === "two_pair_chain" ? "short_straight" : "two_pair_chain";
+    r = dispatch(r.state, { type: "switch_decree", seat: 0, decreeId: altDecree });
+    expect(r.ok).toBe(true);
+    expect(r.state.activeDecrees).toEqual([altDecree]);
+    expect(r.state.seats[0].skillState).toMatchObject({ kind: "charles", switchesLeft: 2, chosenDecree: altDecree });
+    expect(r.events.some((e) => e.type === "CHARLES_DECREE_CHOSEN" && e.isSwitch && e.switchesLeft === 2)).toBe(true);
+    // Reject switching when it's not Charles's turn
+    const notMyTurnState = { ...r.state, currentSeat: 1 as const };
+    expect(dispatch(notMyTurnState, { type: "switch_decree", seat: 0, decreeId: picked }).ok).toBe(false);
 
     // Verify short_straight (4-card straight & straight with 2 at top)
     const str4 = cards("S-5", "H-6", "D-7", "C-8");

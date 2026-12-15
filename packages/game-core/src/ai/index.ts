@@ -1,5 +1,6 @@
 import { findLegalCaesarCuts } from "../caesar.js";
-import { sortCardsAsc, stepSeat } from "../cards.js";
+import { NORMAL_RANKS, createWildDisguisedCard, sortCardsAsc, stepSeat } from "../cards.js";
+import { CHARLES_DECREES } from "../characters.js";
 import {
   analyzeCombo,
   boostRankInOrder,
@@ -20,6 +21,7 @@ import type {
   CharlesDecreeId,
   Combo,
   DoubleFactor,
+  NormalCardRank,
   PlayCardsOptions,
   PlayerViewState,
   SeatIndex,
@@ -27,6 +29,7 @@ import type {
 
 export type TurnDecision =
   | { readonly type: "play_cards"; readonly cardIds: readonly CardId[]; readonly options?: PlayCardsOptions }
+  | { readonly type: "switch_decree"; readonly decreeId: CharlesDecreeId }
   | { readonly type: "rachel_draw" }
   | { readonly type: "rachel_pick"; readonly cardIds: readonly CardId[] }
   | { readonly type: "pass" };
@@ -169,8 +172,12 @@ export function decideBid(view: PlayerViewState): BidValue {
               : score >= 5.0
                 ? 1
                 : 0;
-  if (desired > view.highestBid) return desired;
-  return 0;
+  // Simultaneous bidding: submit own honest strength multiplier; on a tie runoff, push +1 if hand is strong
+  if (view.bidTieRound > 0 && desired > 0) {
+    const bumped = Math.min(6, Math.max(desired, view.bidTieFloor + (score >= 11.5 ? 1 : 0))) as BidValue;
+    return bumped;
+  }
+  return desired;
 }
 
 export function decideDouble(view: PlayerViewState): DoubleFactor {
@@ -509,6 +516,86 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
   }
 
+  // Red Joker active 【百变小丑】: disguise 1 spare normal card (3~2, never forming bomb) to beat opponent or complete a pair/triple/straight
+  if (
+    !conservative &&
+    !isDoubleReceiveFirst &&
+    !isDoubleReceiveSecond &&
+    mySeat.skillState.kind === "joker_red" &&
+    mySeat.skillState.charges > 0 &&
+    !isLead &&
+    candidates.length === 0 &&
+    beatTarget &&
+    beatTarget.bombTier === 0 &&
+    (beatTarget.kind === "pair" || beatTarget.kind === "triple" || beatTarget.kind === "straight") &&
+    hand.length >= beatTarget.length &&
+    rng() < 0.55
+  ) {
+    const normalCards = sortCardsAsc(hand).filter((c) => c.suit !== "JOKER");
+    const spare = normalCards[0];
+    if (spare && beatTarget.kind === "pair") {
+      // Pair up a single high normal card + spare disguised as that rank
+      for (const anchor of sortCardsAsc(hand).filter((c) => c.suit !== "JOKER" && c.id !== spare.id)) {
+        if (anchor.rank === spare.rank) continue;
+        const asRank = anchor.rank as NormalCardRank;
+        const disguised = createWildDisguisedCard(spare, asRank);
+        const eff = [anchor, disguised];
+        const combo = analyzeCombo(eff, ruleCtx);
+        if (
+          combo &&
+          combo.kind === "pair" &&
+          canBeat(combo, beatTarget, ruleCtx) &&
+          checkTableRuleConstraints(eff, combo, false, ruleCtx).ok
+        ) {
+          return {
+            type: "play_cards",
+            cardIds: [anchor.id, spare.id],
+            options: { jokerRedWild: { cardId: spare.id, asRank } },
+          };
+        }
+      }
+    }
+  }
+
+  // Charles active 【转换敕令】: on own turn with switches left, if leading and another decree scores substantially better for remaining hand
+  if (
+    !conservative &&
+    isLead &&
+    mySeat.skillState.kind === "charles" &&
+    mySeat.skillState.switchesLeft > 0 &&
+    hand.length >= 6 &&
+    rng() < 0.25
+  ) {
+    const currentDecree = mySeat.skillState.chosenDecree;
+    const altDecrees = CHARLES_DECREES.map((d) => d.id).filter((id) => id !== currentDecree);
+    const scoreDecree = (d: CharlesDecreeId | null): number => {
+      if (d === "king_decree_skip") return hand.filter((c) => c.rank === "K").length * 14;
+      if (d === "two_pair_chain") {
+        const cnts = new Map<number, number>();
+        for (const c of hand) cnts.set(c.rankValue, (cnts.get(c.rankValue) ?? 0) + 1);
+        let pairs = 0;
+        for (const [r, cnt] of cnts) if (r <= 14 && cnt >= 2) pairs += 1;
+        return pairs >= 2 ? pairs * 7 : 0;
+      }
+      if (d === "short_straight") return hand.some((c) => c.rank === "2") && hand.length >= 8 ? 16 : 0;
+      if (d === "heavy_combo_double") return hand.length >= 12 ? 10 : 4;
+      return 0;
+    };
+    const currentScore = scoreDecree(currentDecree);
+    let bestAlt: CharlesDecreeId | null = null;
+    let bestAltScore = currentScore;
+    for (const d of altDecrees) {
+      const s = scoreDecree(d);
+      if (s > bestAltScore) {
+        bestAltScore = s;
+        bestAlt = d;
+      }
+    }
+    if (bestAlt && bestAltScore >= currentScore + 10) {
+      return { type: "switch_decree", decreeId: bestAlt };
+    }
+  }
+
   // Black Joker active 【薛定谔的暗牌】: occasional smart bluff when unable to beat an opponent's single/pair
   if (
     !conservative &&
@@ -804,7 +891,7 @@ export function decideJudithThorn(
   }
 
   const mySeat = view.seats[view.viewerSeat];
-  if (mySeat.skillState.kind === "joker_red") {
+  if (mySeat.skillState.kind === "judith" && mySeat.skillState.chargesLeft > 0) {
     const beaterCount = view.seats[pending.sourceSeat].handCount;
     // Prefer discarding a low single from own hand to slow down opponent AND shed a card!
     if (view.myHand.length > 0) {
@@ -824,17 +911,6 @@ export function decideJudithThorn(
     return { choice: "skip", delayMs };
   }
 
-  // If opponent is close to winning (<= 5 cards), shoving a card back into their hand is huge!
-  if (pending.judithPrevCard && view.seats[pending.sourceSeat].handCount <= 6) {
-    return { choice: "give_prev", delayMs };
-  }
-  // If beater played a high card (>= A or 2 or Joker), copying it is great unless we're close to winning
-  if (pending.beaterMinCard.rankValue >= 14 && view.myHand.length >= 4) {
-    return { choice: "take_min", delayMs };
-  }
-  if (pending.judithPrevCard) {
-    return { choice: "give_prev", delayMs };
-  }
   return { choice: "skip", delayMs };
 }
 

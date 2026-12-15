@@ -72,12 +72,34 @@ export const BluffClaimSchema = z.object({
   chainLength: z.number().int().min(1).max(5),
 });
 
+export const NormalCardRankSchema = z.enum([
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "J",
+  "Q",
+  "K",
+  "A",
+  "2",
+]);
+
+export const JokerRedWildSchema = z.object({
+  cardId: CardIdSchema,
+  asRank: NormalCardRankSchema,
+});
+
 export const PlayCardsOptionsSchema = z
   .object({
     ogierRevolution: z.boolean().optional(),
     lancelotLockSuit: z.boolean().optional(),
     hectorBurnCardIds: z.array(CardIdSchema).min(1).max(2).optional(),
     bluffClaim: BluffClaimSchema.optional(),
+    jokerRedWild: JokerRedWildSchema.optional(),
   })
   .optional();
 
@@ -95,6 +117,10 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     startingBidder: SeatIndexSchema.optional(),
   }),
   z.object({
+    type: z.literal("confirm_intro"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
     type: z.literal("place_bid"),
     seat: SeatIndexSchema,
     bid: BidValueSchema,
@@ -110,6 +136,11 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("choose_decree"),
+    seat: SeatIndexSchema,
+    decreeId: CharlesDecreeIdSchema,
+  }),
+  z.object({
+    type: z.literal("switch_decree"),
     seat: SeatIndexSchema,
     decreeId: CharlesDecreeIdSchema,
   }),
@@ -188,6 +219,7 @@ export const ClientMessageSchemas = {
     ready: z.boolean(),
   }),
   fill_ai_and_start: z.object({}).optional().default({}),
+  confirm_intro: z.object({}).optional().default({}),
   place_bid: z.object({
     bid: BidValueSchema,
   }),
@@ -196,6 +228,9 @@ export const ClientMessageSchemas = {
     factor: DoubleFactorSchema,
   }),
   choose_decree: z.object({
+    decreeId: CharlesDecreeIdSchema,
+  }),
+  switch_decree: z.object({
     decreeId: CharlesDecreeIdSchema,
   }),
   confirm_traps: z.object({
@@ -236,10 +271,12 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("select_character"), characterId: PlayableCharacterIdSchema }),
   z.object({ type: z.literal("set_ready"), ready: z.boolean() }),
   z.object({ type: z.literal("fill_ai_and_start") }),
+  z.object({ type: z.literal("confirm_intro") }),
   z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
   z.object({ type: z.literal("confirm_landlord") }),
   z.object({ type: z.literal("choose_double"), factor: DoubleFactorSchema }),
   z.object({ type: z.literal("choose_decree"), decreeId: CharlesDecreeIdSchema }),
+  z.object({ type: z.literal("switch_decree"), decreeId: CharlesDecreeIdSchema }),
   z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
   z.object({ type: z.literal("rachel_draw") }),
   z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).min(1).max(3) }),

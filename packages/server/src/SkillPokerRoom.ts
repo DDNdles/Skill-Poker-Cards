@@ -173,6 +173,9 @@ export class SkillPokerRoom extends Room {
         return;
       }
       this.gameState = res.state;
+      if (this.gameState.phase === "round_end") {
+        this.gameState.seats[seat].ready = false;
+      }
       this.broadcastState(res.events);
     });
 
@@ -202,6 +205,10 @@ export class SkillPokerRoom extends Room {
       this.startMatchRound();
     });
 
+    bind("confirm_intro", (client, seat) => {
+      this.applyGameCommand(client, { type: "confirm_intro", seat });
+    });
+
     bind("place_bid", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "place_bid", seat, bid: payload.bid });
     });
@@ -216,6 +223,10 @@ export class SkillPokerRoom extends Room {
 
     bind("choose_decree", (client, seat, payload) => {
       this.applyGameCommand(client, { type: "choose_decree", seat, decreeId: payload.decreeId });
+    });
+
+    bind("switch_decree", (client, seat, payload) => {
+      this.applyGameCommand(client, { type: "switch_decree", seat, decreeId: payload.decreeId });
     });
 
     bind("confirm_traps", (client, seat, payload) => {
@@ -300,13 +311,13 @@ export class SkillPokerRoom extends Room {
         this.sendError(client, "INVALID_PHASE", "当前不在结算阶段");
         return;
       }
-      if (seat !== this.hostSeat) {
-        this.gameState.seats[seat].ready = true;
+      this.gameState.seats[seat].ready = true;
+      const allReady = this.seatMeta.every(
+        (meta, idx) => !meta.isHuman || this.gameState.seats[idx as SeatIndex].ready,
+      );
+      if (!allReady) {
         this.broadcastState([]);
-        const allReady = this.seatMeta.every(
-          (meta, idx) => !meta.isHuman || this.gameState.seats[idx as SeatIndex].ready,
-        );
-        if (!allReady) return;
+        return;
       }
       this.startMatchRound(true);
     });
@@ -642,24 +653,76 @@ export class SkillPokerRoom extends Room {
       return;
     }
 
-    if (phase === "bidding") {
-      const seat = this.gameState.currentSeat;
-      const automated = this.isSeatAutomated(seat);
-      const isAutoPlay = this.seatMeta[seat].autoPlay;
-      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.bidTimeoutMs;
-      this.activeTimerInfo = {
-        kind: "bid",
-        seat,
-        startedAt: Date.now(),
-        durationMs,
-        bufferMs: 0,
-      };
+    if (phase === "hero_intro") {
+      const pendingAiSeat = ([0, 1, 2] as const).find(
+        (s) => !this.gameState.introConfirmed[s] && this.isSeatAutomated(s),
+      );
       this.broadcastState(pendingEvents);
-      this.activeTimer = setTimeout(() => {
-        if (this.isDisposed || this.gameState.phase !== "bidding" || this.gameState.currentSeat !== seat) return;
-        const bid = automated && !isAutoPlay ? decideBid(projectStateForSeat(this.gameState, seat)) : 0;
-        this.applyGameCommand(null, { type: "place_bid", seat, bid });
-      }, durationMs);
+      if (pendingAiSeat !== undefined) {
+        const delayMs = Math.min(250, Math.max(10, this.roomConfig.aiThinkDelayMs));
+        this.activeTimer = setTimeout(() => {
+          if (this.isDisposed || this.gameState.phase !== "hero_intro") return;
+          this.applyGameCommand(null, { type: "confirm_intro", seat: pendingAiSeat });
+        }, delayMs);
+      }
+      return;
+    }
+
+    if (phase === "bidding") {
+      const pendingAiSeat = this.gameState.bidEligibleSeats.find(
+        (s) => this.gameState.bids[s] === null && this.isSeatAutomated(s),
+      );
+      if (pendingAiSeat !== undefined) {
+        const isAutoPlay = this.seatMeta[pendingAiSeat].autoPlay;
+        const durationMs = Math.min(800, this.roomConfig.aiThinkDelayMs);
+        this.activeTimerInfo = {
+          kind: "bid",
+          seat: pendingAiSeat,
+          startedAt: Date.now(),
+          durationMs,
+          bufferMs: 0,
+        };
+        this.broadcastState(pendingEvents);
+        this.activeTimer = setTimeout(() => {
+          if (
+            this.isDisposed ||
+            this.gameState.phase !== "bidding" ||
+            this.gameState.bids[pendingAiSeat] !== null
+          ) {
+            return;
+          }
+          const bid = !isAutoPlay ? decideBid(projectStateForSeat(this.gameState, pendingAiSeat)) : 0;
+          this.applyGameCommand(null, { type: "place_bid", seat: pendingAiSeat, bid });
+        }, durationMs);
+        return;
+      }
+
+      const pendingHumanSeat = this.gameState.bidEligibleSeats.find(
+        (s) => this.gameState.bids[s] === null,
+      );
+      if (pendingHumanSeat !== undefined) {
+        const durationMs = this.roomConfig.bidTimeoutMs;
+        this.activeTimerInfo = {
+          kind: "bid",
+          seat: pendingHumanSeat,
+          startedAt: Date.now(),
+          durationMs,
+          bufferMs: 0,
+        };
+        this.broadcastState(pendingEvents);
+        this.activeTimer = setTimeout(() => {
+          if (this.isDisposed || this.gameState.phase !== "bidding") return;
+          const remaining = this.gameState.bidEligibleSeats.filter(
+            (s) => this.gameState.bids[s] === null,
+          );
+          for (const s of remaining) {
+            if (this.gameState.phase !== "bidding") break;
+            this.applyGameCommand(null, { type: "place_bid", seat: s, bid: 0 });
+          }
+        }, durationMs);
+        return;
+      }
+      this.broadcastState(pendingEvents);
       return;
     }
 
@@ -689,6 +752,8 @@ export class SkillPokerRoom extends Room {
           this.applyGameCommand(null, { type: "rachel_draw", seat });
         } else if (decision.type === "rachel_pick") {
           this.applyGameCommand(null, { type: "rachel_pick", seat, cardIds: decision.cardIds });
+        } else if (decision.type === "switch_decree") {
+          this.applyGameCommand(null, { type: "switch_decree", seat, decreeId: decision.decreeId });
         } else if (decision.type === "play_cards") {
           this.applyGameCommand(null, {
             type: "play_cards",

@@ -1676,3 +1676,176 @@
     gap: 8px;
   }
 }
+
+/* Red Joker Wild Disguise Card Badge & Inline Bar */
+.wild-stamp {
+  position: absolute;
+  left: 50%;
+  bottom: 7%;
+  translate: -50% 0;
+  padding: 2px 6px;
+  background: var(--red);
+  color: var(--card);
+  border: 1.5px solid var(--card);
+  font: 900 10px/1.1 var(--sans);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  z-index: 4;
+  clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
+}
+
+.wild-bar {
+  flex-direction: column;
+  gap: 7px;
+  max-width: min(94%, 660px);
+}
+
+.wild-source-row,
+.wild-rank-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+.wild-chip {
+  padding: 4px 9px;
+  border: 2px solid var(--blue);
+  background: var(--card);
+  color: var(--ink);
+  font: 800 13px/1.1 var(--mono);
+  cursor: pointer;
+  clip-path: polygon(4% 0, 98% 5%, 96% 100%, 0 95%);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.wild-chip.is-red {
+  color: var(--red);
+}
+
+.wild-chip.is-selected {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--card);
+  transform: translateY(-2px);
+}
+
+.wild-chip.is-legal {
+  border-color: var(--mint);
+  background: #e9f6f0;
+}
+
+.wild-chip.is-legal.is-selected {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--card);
+}
+
+.wild-chip:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+/* Hero Intro 3/3 Confirmation Status Pill */
+.hero-intro-status {
+  margin-left: auto;
+  padding: 2px 8px;
+  font: 800 12px/1.2 var(--sans);
+  background: var(--paper);
+  color: var(--blue);
+  border: 1.5px solid var(--blue);
+  clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
+}
+
+.hero-intro-status.is-ready {
+  background: var(--mint);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.hero-intro-actions button:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+/* In-Match Settlement Hero Switcher */
+.result-panel .sheet {
+  max-width: min(94vw, 760px);
+}
+
+.result-hero-picker {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 2px solid var(--blue);
+  clip-path: polygon(0.6% 0, 99.6% 0.8%, 99.2% 100%, 0 99.2%);
+  text-align: left;
+}
+
+.result-hero-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.result-hero-picker-title {
+  font: 900 13px/1.2 var(--sans);
+  color: var(--blue);
+}
+
+.result-hero-current {
+  font: 900 13px/1.2 var(--sans);
+  color: var(--red);
+}
+
+.result-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .result-hero-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.result-hero-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px;
+  border: 2px solid transparent;
+  background: var(--card);
+  color: var(--ink);
+  font: 800 12px/1.1 var(--sans);
+  cursor: pointer;
+  clip-path: polygon(3% 0, 98% 3%, 97% 100%, 0 97%);
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.result-hero-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--blue);
+}
+
+.result-hero-btn.is-active {
+  background: var(--blue);
+  border-color: var(--red);
+  color: var(--card);
+}
+
+.result-hero-btn small {
+  font: 800 10px/1 var(--mono);
+  opacity: 0.82;
+}
+
+.result-hero-skill-note {
+  margin: 8px 0 0;
+  font: 700 12px/1.4 var(--sans);
+  color: var(--ink);
+}

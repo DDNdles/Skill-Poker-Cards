@@ -379,8 +379,21 @@
 
         <!-- Inline Skill Bars on Felt Table (only one active at a time) -->
         <div id="decree-bar" class="caesar-bar decree-bar" hidden>
-          <span class="caesar-preview decree-heading">♥K 查理 · 律法雕刻：钦定 1 条全场帝国敕令</span>
+          <span class="caesar-preview decree-heading" id="decree-heading">♥K 查理 · 律法雕刻：钦定 1 条全场帝国敕令</span>
           <div class="decree-choices" id="decree-choices"></div>
+          <div class="caesar-bar-actions" id="decree-switch-actions" hidden>
+            <button type="button" class="paper-btn" id="decree-switch-cancel" data-action="decree-switch-cancel">取消</button>
+          </div>
+        </div>
+
+        <div id="wild-bar" class="caesar-bar wild-bar" hidden>
+          <span class="caesar-preview" id="wild-preview">大王 百变小丑 · 选择 1 张普通牌伪装为 3~2（不可凑炸弹）</span>
+          <div class="wild-source-row" id="wild-source-row"></div>
+          <div class="wild-rank-row" id="wild-rank-row"></div>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="wild-confirm" data-action="wild-confirm" disabled>🎭 伪装出牌</button>
+            <button type="button" class="paper-btn" id="wild-cancel" data-action="wild-cancel">取消</button>
+          </div>
         </div>
 
         <div id="trap-bar" class="caesar-bar trap-bar" hidden>
@@ -620,9 +633,17 @@
             <div>你的积分<strong id="result-total"></strong></div>
             <div>结算倍率<strong id="result-factor"></strong></div>
           </div>
+          <div class="result-hero-picker" id="result-hero-picker">
+            <div class="result-hero-picker-head">
+              <span class="result-hero-picker-title">下一局角色（不离开对局即可切换）</span>
+              <span class="result-hero-current" id="result-hero-current">当前：拉海尔</span>
+            </div>
+            <div class="result-hero-grid" id="result-hero-grid" role="group" aria-label="局间更换角色"></div>
+            <p class="result-hero-skill-note" id="result-hero-skill-note"></p>
+          </div>
           <div class="result-actions">
-            <button class="prop ribbon" type="button" data-action="rematch" aria-label="再来一局" title="再来一局"><svg class="paper"><use href="#ribbon"/></svg><span>再来一局</span></button>
-            <button class="prop ribbon" type="button" data-action="change-character" title="更换角色" aria-label="更换角色"><svg class="paper"><use href="#ribbon"/></svg><span>更换角色</span></button>
+            <button class="prop ribbon" id="btn-rematch" type="button" data-action="rematch" aria-label="再来一局" title="再来一局"><svg class="paper"><use href="#ribbon"/></svg><span id="rematch-btn-label">再来一局</span></button>
+            <button class="prop ribbon" type="button" data-action="change-character" title="返回大厅" aria-label="返回大厅"><svg class="paper"><use href="#ribbon"/></svg><span>返回大厅</span></button>
           </div>
         </div>
       </section>

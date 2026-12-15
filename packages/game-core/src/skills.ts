@@ -117,6 +117,7 @@ export function assignCharlesOfferedDecrees(state: GameState, seatIndex: SeatInd
   seat.skillState.offeredDecrees = pool.slice(0, 3);
   seat.skillState.setupDone = false;
   seat.skillState.chosenDecree = null;
+  seat.skillState.switchesLeft = seat.skillState.maxSwitches;
 }
 
 const laHireHooks: CharacterSkillHooks = {

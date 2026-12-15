@@ -1,5 +1,7 @@
 import {
   CHARACTER_REGISTRY,
+  CHARLES_DECREES,
+  NORMAL_RANKS,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
   boostRankInOrder,
@@ -11,6 +13,7 @@ import {
   checkTableRuleConstraints,
   effectiveCompareRank,
   findLegalCaesarCuts,
+  findValidJokerRedWildRanks,
   formatComboLabel,
   generateLegalMoves,
   getActiveBeatTarget,
@@ -30,6 +33,7 @@ import {
   type ComboKind,
   type DoubleFactor,
   type GameEvent,
+  type NormalCardRank,
   type PlayableCharacterId,
   type PlayerViewState,
   type ReactionMode,
@@ -39,6 +43,7 @@ import {
   ALL_PAPER_CARDS,
   COURT_ART_MANIFEST,
   applyCharacterBustImage,
+  createCardElement,
   createPreviewCard,
   resolveAssetUrl,
 } from "../paper/cards.js";
@@ -160,7 +165,14 @@ export class SkillPokerApp {
 
   // Inline skill bars
   private readonly decreeBar = queryRequired<HTMLElement>("#decree-bar");
+  private readonly decreeHeadingEl = queryRequired<HTMLElement>("#decree-heading");
   private readonly decreeChoicesEl = queryRequired<HTMLElement>("#decree-choices");
+  private readonly decreeSwitchActionsEl = queryRequired<HTMLElement>("#decree-switch-actions");
+  private readonly wildBar = queryRequired<HTMLElement>("#wild-bar");
+  private readonly wildPreviewEl = queryRequired<HTMLElement>("#wild-preview");
+  private readonly wildSourceRow = queryRequired<HTMLElement>("#wild-source-row");
+  private readonly wildRankRow = queryRequired<HTMLElement>("#wild-rank-row");
+  private readonly wildConfirmBtn = queryRequired<HTMLButtonElement>("#wild-confirm");
   private readonly trapBar = queryRequired<HTMLElement>("#trap-bar");
   private readonly trapPreviewEl = queryRequired<HTMLElement>("#trap-preview");
   private readonly trapConfirmBtn = queryRequired<HTMLButtonElement>("#trap-confirm");
@@ -212,7 +224,13 @@ export class SkillPokerApp {
   private readonly heroIntroPanel = queryRequired<HTMLElement>("#hero-intro-panel");
   private readonly heroIntroGrid = queryRequired<HTMLElement>("#hero-intro-grid");
   private readonly heroIntroRoundEl = queryRequired<HTMLElement>("#hero-intro-round");
+  private readonly heroIntroContinueBtn = queryRequired<HTMLButtonElement>("#hero-intro-continue");
   private readonly heroIntroBtnLabel = queryRequired<HTMLElement>("#hero-intro-btn-label");
+  private readonly resultHeroGrid = queryRequired<HTMLElement>("#result-hero-grid");
+  private readonly resultHeroCurrentEl = queryRequired<HTMLElement>("#result-hero-current");
+  private readonly resultHeroSkillNoteEl = queryRequired<HTMLElement>("#result-hero-skill-note");
+  private readonly rematchBtn = queryRequired<HTMLButtonElement>("#btn-rematch");
+  private readonly rematchBtnLabel = queryRequired<HTMLElement>("#rematch-btn-label");
   private readonly cornersEl = document.querySelector<HTMLElement>(".corners");
 
   private readonly cards: AnimatedCard[] = [];
@@ -233,14 +251,15 @@ export class SkillPokerApp {
   private hectorBurnMode = false;
   private hectorBurnIds = new Set<string>();
   private ogierRevolutionArmed = false;
+  private charlesSwitchMode = false;
+  private wildDraft: { cardId: CardId; asRank: NormalCardRank | null } | null = null;
   private bluffDraft: BluffDraftState | null = null;
   private judithGiveCardId: CardId | null = null;
   private pendingGeneratedIds = new Set<string>();
   private alexandreHoldCards: readonly Card[] = [];
   private alexandreHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private heroIntroActive = false;
-  private heroIntroTimer: ReturnType<typeof setInterval> | null = null;
-  private heroIntroPendingShow = false;
+  private resultHeroPickerBound = false;
   private parallaxRafId = 0;
   private pendingParallaxX = 0;
   private pendingParallaxY = 0;
@@ -470,7 +489,11 @@ export class SkillPokerApp {
       PaperSound.unlock();
       if (e.key === "Escape") {
         if (this.heroIntroActive) {
-          this.dismissHeroIntro();
+          this.confirmHeroIntro();
+        } else if (this.wildDraft) {
+          this.cancelJokerRedWildDraft();
+        } else if (this.charlesSwitchMode) {
+          this.cancelCharlesSwitch();
         } else if (this.inspectedSeat) {
           this.closeHeroInspector();
         } else if (this.isMyCaesarWindow()) {
@@ -582,7 +605,7 @@ export class SkillPokerApp {
     // Named actions
     const actionHandlers: Record<string, () => void> = {
       audio: () => this.toggleAudio(),
-      "dismiss-hero-intro": () => this.dismissHeroIntro(),
+      "dismiss-hero-intro": () => this.confirmHeroIntro(),
       "start-match": () => void this.startLocalMatch(),
       "create-room": () => void this.connectOnline("create"),
       "join-room": () => void this.connectOnline("join"),
@@ -605,6 +628,9 @@ export class SkillPokerApp {
       "rachel-confirm": () => void this.confirmRachelPick(),
       "hector-confirm": () => void this.confirmHectorPlay(),
       "hector-cancel": () => this.cancelHectorBurn(),
+      "decree-switch-cancel": () => this.cancelCharlesSwitch(),
+      "wild-confirm": () => void this.confirmJokerRedWildPlay(),
+      "wild-cancel": () => this.cancelJokerRedWildDraft(),
       "bluff-kind-cycle": () => this.cycleBluffKind(),
       "bluff-rank-dec": () => this.stepBluffRank(-1),
       "bluff-rank-inc": () => this.stepBluffRank(1),
@@ -773,6 +799,8 @@ export class SkillPokerApp {
     this.hectorBurnMode = false;
     this.hectorBurnIds.clear();
     this.ogierRevolutionArmed = false;
+    this.charlesSwitchMode = false;
+    this.wildDraft = null;
     this.bluffDraft = null;
     this.hintCursor = 0;
     this.hintStateKey = "";
@@ -823,6 +851,7 @@ export class SkillPokerApp {
 
   private hideAllInlineBars(): void {
     this.decreeBar.hidden = true;
+    this.wildBar.hidden = true;
     this.trapBar.hidden = true;
     this.rachelBar.hidden = true;
     this.hectorBar.hidden = true;
@@ -879,18 +908,52 @@ export class SkillPokerApp {
           this.resetLocalSkillDrafts();
           this.lastKnownAwakened = false;
           this.dealingAnimationActive = true;
-          if (event.redealCount === 0) {
-            this.heroIntroPendingShow = true;
-          }
           PaperSound.playDealSequence(10, "center");
           if (event.redealCount > 0) {
             this.showToast(`无人叫地主 · 第 ${event.redealCount} 次重新发牌`);
           }
           break;
+        case "INTRO_CONFIRMED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          PaperSound.play("ui_tap", { seat: side });
+          break;
+        }
+        case "BIDDING_STARTED": {
+          this.dismissHeroIntro();
+          this.showToast("三人均已确认角色 · 同时抢地主开始，比倍率大小！", 2200);
+          break;
+        }
         case "BID_PLACED": {
           const side = this.getRelativeSeatKey(event.seat);
           const charId = this.getSeatCharacterId(event.seat);
-          this.vfx.playBid(side, event.bid, charId);
+          const isSelf = this.roomInfo ? event.seat === this.roomInfo.mySeat : event.seat === 0;
+          if (event.sealed && !isSelf) {
+            PaperSound.play("ui_tap", { seat: side });
+            this.showSeatBubbleByAbsoluteSeat(event.seat, "已出价", 1400, false);
+          } else {
+            this.vfx.playBid(side, event.bid, charId);
+          }
+          break;
+        }
+        case "BID_ROUND_RESOLVED": {
+          const parts = ([0, 1, 2] as const)
+            .filter((s) => event.bids[s] !== null)
+            .map((s) => {
+              const v = event.bids[s] ?? 0;
+              return `${this.getRelativeLabelForSeat(s)} ${v === 0 ? "不叫" : `${v}×`}`;
+            });
+          if (parts.length > 0) {
+            this.showToast(`抢地主开牌：${parts.join(" · ")}`, 2600);
+          }
+          break;
+        }
+        case "BID_TIE_RUNOFF": {
+          const names = event.tiedSeats.map((s) => this.getRelativeLabelForSeat(s)).join(" / ");
+          PaperSound.play("ui_warn", { seat: "center" });
+          this.showToast(
+            `⚡ 最高倍率 ${event.tiedBid}× 并列（${names}）！进入第 ${event.tieRound}/${event.maxTieRounds} 轮加抢！`,
+            3200,
+          );
           break;
         }
         case "LANDLORD_DECIDED": {
@@ -1276,11 +1339,7 @@ export class SkillPokerApp {
           const tLabel = this.getRelativeLabelForSeat(event.targetSeat);
           const charId = this.getSeatCharacterId(event.seat);
           const def = getCharacterDefinition(charId);
-          const isRedJoker = charId === "joker_red";
           if (event.choice === "take_min" && event.card) {
-            if (!isRedJoker && this.roomInfo && event.seat === this.roomInfo.mySeat) {
-              this.pendingGeneratedIds.add(event.card.id);
-            }
             this.vfx.playJudithThorn(
               this.getRelativeSeatKey(event.seat),
               this.getRelativeSeatKey(event.targetSeat),
@@ -1290,14 +1349,12 @@ export class SkillPokerApp {
             );
             this.showSeatBubbleByAbsoluteSeat(
               event.seat,
-              isRedJoker ? `抽牌 ${event.card.label}` : `拿刺 ${event.card.label}`,
+              `抽牌 ${event.card.label}`,
               1600,
               true,
             );
             this.showToast(
-              isRedJoker
-                ? `${def.cardCode} ${jLabel}发动带刺蔷薇 · 随机抽走${tLabel}手牌 ${event.card.label}！`
-                : `${def.cardCode} ${jLabel}发动带刺蔷薇 · 拿走对手最小 ${event.card.label} 入手！`,
+              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 随机抽走${tLabel}手牌 ${event.card.label}！`,
               3200,
             );
           } else if (event.choice === "give_prev" && event.card) {
@@ -1310,14 +1367,12 @@ export class SkillPokerApp {
             );
             this.showSeatBubbleByAbsoluteSeat(
               event.seat,
-              isRedJoker ? `弃塞 ${event.card.label}` : `塞刺 ${event.card.label}`,
+              `弃塞 ${event.card.label}`,
               1600,
               true,
             );
             this.showToast(
-              isRedJoker
-                ? `${def.cardCode} ${jLabel}发动带刺蔷薇 · 弃手牌 ${event.card.label} 塞进${tLabel}手牌！`
-                : `${def.cardCode} ${jLabel}发动带刺蔷薇 · 反塞 ${event.card.label} 进${tLabel}手牌！`,
+              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 弃手牌 ${event.card.label} 塞进${tLabel}手牌！`,
               3200,
             );
           }
@@ -1326,8 +1381,43 @@ export class SkillPokerApp {
         case "CHARLES_DECREE_CHOSEN": {
           const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playCharlesDecree(this.getRelativeSeatKey(event.seat), event.label);
-          this.showSeatBubbleByAbsoluteSeat(event.seat, `敕令：${event.label}`, 1800, true);
-          this.showToast(`♥K ${label}刻下全场敕令【${event.label}】：${event.description}`, 3000);
+          this.showSeatBubbleByAbsoluteSeat(
+            event.seat,
+            event.isSwitch ? `改敕：${event.label}` : `敕令：${event.label}`,
+            1800,
+            true,
+          );
+          const verb = event.isSwitch
+            ? `转换全场敕令为【${event.label}】（剩 ${event.switchesLeft ?? 0} 次）`
+            : `刻下全场敕令【${event.label}】`;
+          this.showToast(`♥K ${label}${verb}：${event.description}`, 3200);
+          break;
+        }
+        case "JOKER_RED_WILD_PLAYED": {
+          const label = this.getRelativeLabelForSeat(event.seat);
+          const side = this.getRelativeSeatKey(event.seat);
+          this.vfx.playHeroCutIn({
+            characterId: "joker_red",
+            tier: "ultimate",
+            tone: "red",
+            kicker: "RED JOKER · SHAPESHIFTER",
+            titleTokens: [
+              { text: "百变", tone: "red", tilt: -6, scale: 1.12 },
+              { text: `${event.originalCard.rank}→${event.asRank}`, tone: "card", tilt: 4, mono: true },
+            ],
+            subtitle: `${label}将 ${event.originalCard.label} 伪装成 ${event.asRank}（剩 ${event.chargesLeft} 次）`,
+            side,
+          });
+          this.showSeatBubbleByAbsoluteSeat(
+            event.seat,
+            `百变 ${event.originalCard.label}→${event.asRank}`,
+            1800,
+            true,
+          );
+          this.showToast(
+            `大王 ${label}发动百变小丑 · 将 ${event.originalCard.label} 伪装成 ${event.asRank} 打出！`,
+            3000,
+          );
           break;
         }
         case "ROUND_SETTLED": {
@@ -1358,9 +1448,13 @@ export class SkillPokerApp {
     if (snapshot.phase === "character_select") {
       this.screen = "select";
       this.visualMode = "select";
-    } else if (snapshot.phase === "dealing" || snapshot.phase === "bidding") {
+    } else if (snapshot.phase === "dealing" || snapshot.phase === "hero_intro" || snapshot.phase === "bidding") {
       this.screen = "auction";
-      this.visualMode = snapshot.currentSeat === snapshot.viewerSeat ? "bid" : "bid-ai";
+      const canBidNow =
+        snapshot.phase === "bidding" &&
+        snapshot.bidEligibleSeats.includes(snapshot.viewerSeat) &&
+        snapshot.bids[snapshot.viewerSeat] === null;
+      this.visualMode = canBidNow ? "bid" : "bid-ai";
     } else if (snapshot.phase === "landlord_reveal") {
       this.screen = "landlord";
       this.visualMode = "landlord";
@@ -1410,6 +1504,8 @@ export class SkillPokerApp {
       this.hectorBurnMode = false;
       this.hectorBurnIds.clear();
       this.ogierRevolutionArmed = false;
+      this.charlesSwitchMode = false;
+      this.wildDraft = null;
       this.bluffDraft = null;
     }
 
@@ -1424,10 +1520,9 @@ export class SkillPokerApp {
       this.judithGiveCardId = null;
     }
 
-    if (this.heroIntroPendingShow && (snapshot.phase === "dealing" || snapshot.phase === "bidding")) {
-      this.heroIntroPendingShow = false;
-      this.showHeroIntro(snapshot);
-    } else if (this.heroIntroActive && snapshot.phase !== "dealing" && snapshot.phase !== "bidding") {
+    if (snapshot.phase === "hero_intro") {
+      this.renderHeroIntro(snapshot);
+    } else if (this.heroIntroActive) {
       this.dismissHeroIntro();
     }
 
@@ -1467,8 +1562,22 @@ export class SkillPokerApp {
       cardsToRegister.push(...(openHands[rel.left] ?? []), ...(openHands[rel.right] ?? []));
     }
     for (const card of cardsToRegister) {
-      if (!this.cardById.has(card.id)) {
+      const existing = this.cardById.get(card.id);
+      if (!existing) {
         this.registerAnimatedCard(card, handHost);
+      } else if (
+        existing.card.rank !== card.rank ||
+        existing.card.wildFromRank !== card.wildFromRank
+      ) {
+        const fresh = createCardElement(card);
+        const freshFace = fresh.querySelector<HTMLElement>(".face");
+        if (freshFace) existing.face.innerHTML = freshFace.innerHTML;
+        existing.element.classList.toggle("red-card", card.isRed && !card.id.startsWith("BLUFF-MASK-"));
+        existing.element.classList.toggle("clubs", card.suit === "C" && !card.id.startsWith("BLUFF-MASK-"));
+        existing.element.classList.toggle("generated-card", Boolean(card.isGenerated));
+        existing.element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
+        existing.element.setAttribute("aria-label", fresh.getAttribute("aria-label") ?? card.label);
+        existing.card = card;
       }
     }
 
@@ -2001,27 +2110,53 @@ export class SkillPokerApp {
 
     if (this.screen === "auction") {
       queryRequired<HTMLElement>("#round-number").textContent = `第 ${Math.max(1, snapshot.roundNumber)} 局`;
-      const isMyBid = snapshot.currentSeat === snapshot.viewerSeat;
-      queryRequired<HTMLElement>("#auction-turn-label").textContent = snapshot.highestBid
-        ? `最高抢倍 ${snapshot.highestBid}×`
-        : "";
+      const isMyBid =
+        snapshot.phase === "bidding" &&
+        snapshot.bidEligibleSeats.includes(snapshot.viewerSeat) &&
+        snapshot.bids[snapshot.viewerSeat] === null;
+      const submittedCount = snapshot.bidEligibleSeats.filter((s) => snapshot.bids[s] !== null).length;
+      const totalEligible = snapshot.bidEligibleSeats.length;
+
+      queryRequired<HTMLElement>("#auction-title").textContent =
+        snapshot.bidTieRound > 0
+          ? `⚡ 并列加抢（第 ${snapshot.bidTieRound}/2 轮）`
+          : "同时抢地主";
+
+      queryRequired<HTMLElement>("#auction-turn-label").textContent =
+        snapshot.phase === "hero_intro"
+          ? "等待三人确认角色介绍"
+          : snapshot.bidTieRound > 0
+            ? `最高 ${snapshot.bidTieFloor}× 并列 · 已选 ${submittedCount}/${totalEligible}`
+            : `比倍数大小 · 已选 ${submittedCount}/${totalEligible}`;
+
       queryRequired<HTMLElement>("#bid-name-left").textContent = leftSeat.name;
       queryRequired<HTMLElement>("#bid-name-right").textContent = rightSeat.name;
       queryRequired<HTMLElement>("#bid-name-player").textContent = selfSeat.name;
 
       for (const [key, absSeat] of seatPairs) {
+        const eligible = snapshot.bidEligibleSeats.includes(absSeat);
         const val = snapshot.bids[absSeat];
-        queryRequired<HTMLElement>(`#bid-${key}`).textContent =
-          val === null ? "待叫" : val === 0 ? "不叫" : `抢 ${val}×`;
+        let text: string;
+        if (!eligible) {
+          text = "观战";
+        } else if (val === null) {
+          text = "思考中…";
+        } else if (val === -1) {
+          text = "✓ 已出价";
+        } else if (val === 0) {
+          text = "不叫";
+        } else {
+          text = `已选 ${val}×`;
+        }
+        queryRequired<HTMLElement>(`#bid-${key}`).textContent = text;
         queryRequired<HTMLElement>(`[data-bid-seat="${key}"]`).classList.toggle(
           "is-active",
-          snapshot.currentSeat === absSeat,
+          eligible && val === null,
         );
       }
 
       for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-bid]")) {
-        const val = Number(btn.dataset.bid);
-        btn.disabled = !isMyBid || (val > 0 && val <= snapshot.highestBid);
+        btn.disabled = !isMyBid;
       }
     }
 
@@ -2113,6 +2248,8 @@ export class SkillPokerApp {
       queryRequired<HTMLElement>("#result-delta").textContent = `${myDelta >= 0 ? "+" : ""}${myDelta}`;
       queryRequired<HTMLElement>("#result-total").textContent = selfSeat.score.toLocaleString("en-US");
       queryRequired<HTMLElement>("#result-factor").textContent = `×${myEffectiveMult}`;
+
+      this.renderResultHeroPicker(snapshot, roomInfo);
     }
 
     this.syncInteractionControls(snapshot);
@@ -2205,10 +2342,10 @@ export class SkillPokerApp {
         this.cutButton.title = `焚稿升阶 · 剩余 ${sk.charges} 次（先选主牌，再点技能选 1–2 张废牌明弃 +2/+4 阶）`;
         break;
       case "joker_red":
-        labelEl.textContent = "THORN";
-        countEl.textContent = `${pad2(sk.chargesLeft)}/${pad2(sk.maxCharges)}`;
-        awakened = this.isMyJudithWindow();
-        this.cutButton.title = `带刺蔷薇（被动 3 次）· 剩余 ${sk.chargesLeft} 次：被高 ≥4 阶或炸弹压死时随机抽对手 1 张手牌或弃手牌 1 张塞给对手`;
+        labelEl.textContent = this.wildDraft ? "伪装中" : "WILD";
+        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.maxCharges)}`;
+        armed = this.wildDraft !== null;
+        this.cutButton.title = `百变小丑（主动 2 次）· 剩余 ${sk.charges} 次：选牌后点技能可将 1 张普通牌伪装为 3~2（不可凑炸弹）`;
         break;
       case "joker_black":
         labelEl.textContent = this.bluffDraft ? "暗牌中" : "BLUFF";
@@ -2218,17 +2355,18 @@ export class SkillPokerApp {
         break;
       case "judith":
         labelEl.textContent = "THORN";
-        countEl.textContent = `反咬×${sk.triggersCount}`;
+        countEl.textContent = `${pad2(sk.chargesLeft)}/${pad2(sk.maxCharges)}`;
         awakened = this.isMyJudithWindow();
-        this.cutButton.title = "带刺蔷薇 · 被高 ≥4 阶或炸弹压制时可摘刺复制或反塞 1 张";
+        this.cutButton.title = `带刺蔷薇（被动 3 次）· 剩余 ${sk.chargesLeft} 次：被高 ≥4 阶或炸弹压死时随机抽对手 1 张手牌或弃手牌 1 张塞给对手`;
         break;
       case "charles":
-        labelEl.textContent = "DECREE";
-        countEl.textContent = sk.chosenDecree ? getCharlesDecreeInfo(sk.chosenDecree).shortLabel : "待立宪";
+        labelEl.textContent = this.charlesSwitchMode ? "选新敕" : "DECREE";
+        countEl.textContent = sk.chosenDecree ? `改敕 ${sk.switchesLeft}/${sk.maxSwitches}` : "待立宪";
         awakened = sk.chosenDecree !== null;
+        armed = this.charlesSwitchMode;
         this.cutButton.title = sk.chosenDecree
-          ? `律法雕刻 · 当前敕令：${getCharlesDecreeInfo(sk.chosenDecree).label}`
-          : "律法雕刻 · 开局 3 选 1 全场敕令";
+          ? `律法雕刻 · 当前敕令：${getCharlesDecreeInfo(sk.chosenDecree).label}（自己出牌时可改敕，剩 ${sk.switchesLeft}/${sk.maxSwitches} 次）`
+          : "律法雕刻 · 开局 3 选 1 全场敕令，自己出牌时可改敕 3 次";
         break;
       default:
         labelEl.textContent = "SKILL";
@@ -2383,19 +2521,21 @@ export class SkillPokerApp {
         tag.textContent = `焚稿 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "joker_red":
-        tag.classList.toggle("awakened-tag", sk.triggersCount > 0);
-        tag.textContent = `蔷薇 ${sk.chargesLeft}/${sk.maxCharges}`;
+        tag.classList.toggle("awakened-tag", sk.usedCount > 0);
+        tag.textContent = `百变 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "joker_black":
         tag.textContent = `暗牌 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "judith":
         tag.classList.toggle("awakened-tag", sk.triggersCount > 0);
-        tag.textContent = `带刺 ×${sk.triggersCount}`;
+        tag.textContent = `蔷薇 ${sk.chargesLeft}/${sk.maxCharges}`;
         break;
       case "charles":
         tag.classList.toggle("awakened-tag", sk.chosenDecree !== null);
-        tag.textContent = sk.chosenDecree ? getCharlesDecreeInfo(sk.chosenDecree).shortLabel : "立宪待定";
+        tag.textContent = sk.chosenDecree
+          ? `${getCharlesDecreeInfo(sk.chosenDecree).shortLabel} · 改${sk.switchesLeft}`
+          : "立宪待定";
         break;
       default:
         tag.hidden = true;
@@ -2459,19 +2599,35 @@ export class SkillPokerApp {
           isDecreeSetup ||
           isRachelPicking ||
           this.ogierRevolutionArmed ||
+          this.charlesSwitchMode ||
+          this.wildDraft !== null ||
           this.hectorBurnMode ||
           this.bluffDraft !== null,
       ),
     );
 
-    // 1. Charles Decree Setup Bar
-    if (isDecreeSetup && this.screen === "table" && mySeat.skillState.kind === "charles") {
+    // 1. Charles Decree Setup OR Own-Turn Decree Switch Bar
+    const isCharlesSwitching =
+      this.charlesSwitchMode &&
+      isMyTurn &&
+      mySeat.skillState.kind === "charles" &&
+      mySeat.skillState.switchesLeft > 0;
+    if ((isDecreeSetup || isCharlesSwitching) && this.screen === "table" && mySeat.skillState.kind === "charles") {
       this.decreeBar.hidden = false;
-      const key = mySeat.skillState.offeredDecrees.join(",");
+      const sk = mySeat.skillState;
+      const choices: CharlesDecreeId[] = isDecreeSetup
+        ? [...sk.offeredDecrees]
+        : CHARLES_DECREES.map((d) => d.id).filter((id) => id !== sk.chosenDecree);
+      const modeTag = isDecreeSetup ? "setup" : `switch:${sk.chosenDecree ?? ""}:${sk.switchesLeft}`;
+      const key = `${modeTag}|${choices.join(",")}`;
+      this.decreeHeadingEl.textContent = isDecreeSetup
+        ? "♥K 查理 · 律法雕刻：钦定 1 条全场帝国敕令"
+        : `♥K 查理 · 转换敕令（剩余 ${sk.switchesLeft}/${sk.maxSwitches} 次，立即全局生效）`;
+      this.decreeSwitchActionsEl.hidden = isDecreeSetup;
       if (key !== this.lastDecreeKey) {
         this.lastDecreeKey = key;
         this.decreeChoicesEl.replaceChildren(
-          ...mySeat.skillState.offeredDecrees.map((decId: CharlesDecreeId) => {
+          ...choices.map((decId: CharlesDecreeId) => {
             const info = getCharlesDecreeInfo(decId);
             const btn = document.createElement("button");
             btn.type = "button";
@@ -2479,7 +2635,12 @@ export class SkillPokerApp {
             btn.dataset.decreeId = decId;
             btn.innerHTML = `<strong>${info.label}</strong><small>${info.description}</small>`;
             btn.addEventListener("click", () => {
-              void this.dispatchAction({ type: "choose_decree", decreeId: decId });
+              if (isDecreeSetup) {
+                void this.dispatchAction({ type: "choose_decree", decreeId: decId });
+              } else {
+                this.charlesSwitchMode = false;
+                void this.dispatchAction({ type: "switch_decree", decreeId: decId });
+              }
             });
             return btn;
           }),
@@ -2487,6 +2648,74 @@ export class SkillPokerApp {
       }
     } else {
       this.decreeBar.hidden = true;
+    }
+
+    // 1b. Red Joker Wild Disguise Bar (百变小丑)
+    if (this.wildDraft && isMyTurn && this.screen === "table" && mySeat.skillState.kind === "joker_red") {
+      const selectedCards = this.getSelectedCards(snapshot);
+      const normalSelected = selectedCards.filter((c) => c.suit !== "JOKER");
+      if (normalSelected.length === 0) {
+        this.wildDraft = null;
+        this.wildBar.hidden = true;
+      } else {
+        if (!normalSelected.some((c) => c.id === this.wildDraft!.cardId)) {
+          this.wildDraft = { cardId: normalSelected[0]!.id, asRank: null };
+        }
+        const wildCard = normalSelected.find((c) => c.id === this.wildDraft!.cardId) ?? normalSelected[0]!;
+        const validRanks = findValidJokerRedWildRanks(selectedCards, wildCard.id, snapshot);
+        const validSet = new Set<NormalCardRank>(validRanks);
+        if (this.wildDraft.asRank && !validSet.has(this.wildDraft.asRank)) {
+          this.wildDraft.asRank = validRanks[0] ?? null;
+        } else if (!this.wildDraft.asRank && validRanks.length > 0) {
+          this.wildDraft.asRank = validRanks[0]!;
+        }
+
+        this.wildBar.hidden = false;
+        this.wildSourceRow.replaceChildren(
+          ...normalSelected.map((c) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `wild-chip${c.isRed ? " is-red" : ""}${c.id === wildCard.id ? " is-selected" : ""}`;
+            btn.textContent = c.label;
+            btn.addEventListener("click", () => {
+              this.wildDraft = { cardId: c.id, asRank: null };
+              PaperSound.play("ui_tap");
+              this.syncInteractionControls(snapshot);
+            });
+            return btn;
+          }),
+        );
+
+        this.wildRankRow.replaceChildren(
+          ...NORMAL_RANKS.map((rank) => {
+            const legal = validSet.has(rank);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `wild-chip${legal ? " is-legal" : ""}${this.wildDraft?.asRank === rank ? " is-selected" : ""}`;
+            btn.textContent = rank;
+            btn.disabled = !legal;
+            btn.addEventListener("click", () => {
+              if (!this.wildDraft || !legal) return;
+              this.wildDraft.asRank = rank;
+              PaperSound.play("card_select", { selectedCount: 1 });
+              this.syncInteractionControls(snapshot);
+            });
+            return btn;
+          }),
+        );
+
+        if (this.wildDraft.asRank) {
+          this.wildPreviewEl.textContent = `大王 百变小丑 · 将 ${wildCard.label} 伪装成 ${this.wildDraft.asRank}（不可凑炸弹）`;
+          this.wildPreviewEl.className = "caesar-preview is-legal";
+          this.wildConfirmBtn.disabled = false;
+        } else {
+          this.wildPreviewEl.textContent = `当前选中 ${wildCard.label} 尚无合法非炸弹伪装方案 · 请切换要变身的牌或增减选牌`;
+          this.wildPreviewEl.className = "caesar-preview is-illegal";
+          this.wildConfirmBtn.disabled = true;
+        }
+      }
+    } else {
+      this.wildBar.hidden = true;
     }
 
     // 2. Pallas Trap Setup Bar
@@ -2598,33 +2827,20 @@ export class SkillPokerApp {
       this.challengeBar.hidden = true;
     }
 
-    // 7. Judith / Red Joker Thorn Response Bar
+    // 7. Judith Thorn Response Bar (♥Q 带刺蔷薇 — 3 charges hand-transfer)
     if (isJudithWindow && snapshot.pendingResolve?.kind === "judith_thorn" && this.screen === "table") {
       this.judithBar.hidden = false;
-      const pr = snapshot.pendingResolve;
       const myDef = getCharacterDefinition(mySeat.characterId);
-      const isRedJoker = mySeat.skillState.kind === "joker_red";
       const chargesSuffix =
-        mySeat.skillState.kind === "joker_red" ? `（剩余 ${mySeat.skillState.chargesLeft} 次）` : "";
-      if (isRedJoker) {
-        const giveCard = this.getSelectedRedJokerGiveCard();
-        this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！点选手牌可换弃牌目标`;
-        this.judithTakeBtn.textContent = "① 随机抽对手 1 张手牌";
-        if (giveCard) {
-          this.judithGiveBtn.hidden = false;
-          this.judithGiveBtn.textContent = `② 弃手牌 ${giveCard.label} 塞给对手`;
-        } else {
-          this.judithGiveBtn.hidden = true;
-        }
+        mySeat.skillState.kind === "judith" ? `（剩余 ${mySeat.skillState.chargesLeft} 次）` : "";
+      const giveCard = this.getSelectedRedJokerGiveCard();
+      this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！点选手牌可换弃牌目标`;
+      this.judithTakeBtn.textContent = "① 随机抽对手 1 张手牌";
+      if (giveCard) {
+        this.judithGiveBtn.hidden = false;
+        this.judithGiveBtn.textContent = `② 弃手牌 ${giveCard.label} 塞给对手`;
       } else {
-        this.judithPreviewEl.textContent = `${myDef.cardCode} ${myDef.nameZh} · 带刺蔷薇触发${chargesSuffix}！二选一反咬对手`;
-        this.judithTakeBtn.textContent = `① 拿走对手最小 ${pr.beaterMinCard.label}`;
-        if (pr.judithPrevCard) {
-          this.judithGiveBtn.hidden = false;
-          this.judithGiveBtn.textContent = `② 反塞 ${pr.judithPrevCard.label} 给对手`;
-        } else {
-          this.judithGiveBtn.hidden = true;
-        }
+        this.judithGiveBtn.hidden = true;
       }
     } else {
       this.judithBar.hidden = true;
@@ -2728,7 +2944,12 @@ export class SkillPokerApp {
       mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.doubleReceive.baseCombo, ruleCtx);
     }
 
-    const blockedByInlineBar = isRachelPicking || this.hectorBurnMode || this.bluffDraft !== null;
+    const blockedByInlineBar =
+      isRachelPicking ||
+      this.hectorBurnMode ||
+      this.bluffDraft !== null ||
+      this.charlesSwitchMode ||
+      this.wildDraft !== null;
     playBtn.disabled = !isMyTurn || blockedByInlineBar || this.selectedIds.size === 0;
     this.hintButton.disabled = !isMyTurn || blockedByInlineBar;
     passBtn.disabled = !isMyTurn || isLead || mustContinueDoubleReceive || blockedByInlineBar;
@@ -2898,7 +3119,7 @@ export class SkillPokerApp {
 
   private isMyRedJokerThornWindow(): boolean {
     if (!this.isMyJudithWindow() || !this.snapshot) return false;
-    return this.snapshot.seats[this.snapshot.viewerSeat].skillState.kind === "joker_red";
+    return this.snapshot.seats[this.snapshot.viewerSeat].skillState.kind === "judith";
   }
 
   private getSelectedRedJokerGiveCard(): Card | null {
@@ -2931,8 +3152,7 @@ export class SkillPokerApp {
     if (label) label.textContent = `技能 ${speed}×`;
   }
 
-  private showHeroIntro(snapshot: PlayerViewState): void {
-    this.dismissHeroIntro();
+  private renderHeroIntro(snapshot: PlayerViewState): void {
     const rel = getRelativeSeats(snapshot.viewerSeat);
     const entries: ReadonlyArray<{ readonly seat: SeatIndex; readonly tag: string; readonly isSelf: boolean }> = [
       { seat: rel.left, tag: "左家", isSelf: false },
@@ -2940,11 +3160,15 @@ export class SkillPokerApp {
       { seat: rel.right, tag: "右家", isSelf: false },
     ];
 
-    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 三人登场`;
+    const confirmedCount = snapshot.introConfirmed.filter(Boolean).length;
+    const myConfirmed = snapshot.introConfirmed[snapshot.viewerSeat];
+
+    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 三人登场（已确认 ${confirmedCount}/3）`;
     this.heroIntroGrid.replaceChildren(
       ...entries.map(({ seat, tag, isSelf }) => {
         const seatView = snapshot.seats[seat];
         const def = getCharacterDefinition(seatView.characterId);
+        const ready = snapshot.introConfirmed[seat];
         const card = document.createElement("article");
         card.className = `hero-intro-card${isSelf ? " is-self" : ""}`;
 
@@ -2963,7 +3187,12 @@ export class SkillPokerApp {
         nameLine.className = "hero-intro-name";
         nameLine.textContent = def.nameZh;
         meta.append(seatLine, nameLine);
-        head.append(img, meta);
+
+        const statusPill = document.createElement("span");
+        statusPill.className = `hero-intro-status${ready ? " is-ready" : ""}`;
+        statusPill.textContent = ready ? "✓ 已确认" : "阅读中…";
+
+        head.append(img, meta, statusPill);
 
         const skillRow = document.createElement("div");
         skillRow.className = "hero-intro-skill-row";
@@ -2988,26 +3217,129 @@ export class SkillPokerApp {
     this.heroIntroPanel.hidden = false;
     this.app.dataset.intro = "1";
 
-    let remainingSec = this.spectateMode ? 2 : 20;
-    this.heroIntroBtnLabel.textContent = `开始抢地主 (${remainingSec}s)`;
-    this.heroIntroTimer = setInterval(() => {
-      remainingSec -= 1;
-      if (remainingSec <= 0) {
-        this.dismissHeroIntro();
-        return;
-      }
-      this.heroIntroBtnLabel.textContent = `开始抢地主 (${remainingSec}s)`;
-    }, 1000);
+    if (this.spectateMode) {
+      this.heroIntroContinueBtn.disabled = true;
+      this.heroIntroBtnLabel.textContent = `等待三人确认 (${confirmedCount}/3)`;
+    } else if (myConfirmed) {
+      this.heroIntroContinueBtn.disabled = true;
+      this.heroIntroBtnLabel.textContent = `已确认 · 等待其他玩家 (${confirmedCount}/3)`;
+    } else {
+      this.heroIntroContinueBtn.disabled = false;
+      this.heroIntroBtnLabel.textContent = `确认进入抢地主 (${confirmedCount}/3) ➜`;
+    }
+  }
+
+  private confirmHeroIntro(): void {
+    if (!this.snapshot || this.snapshot.phase !== "hero_intro") {
+      this.dismissHeroIntro();
+      return;
+    }
+    if (this.spectateMode || this.snapshot.introConfirmed[this.snapshot.viewerSeat]) return;
+    void this.dispatchAction({ type: "confirm_intro" });
   }
 
   private dismissHeroIntro(): void {
-    if (this.heroIntroTimer !== null) {
-      clearInterval(this.heroIntroTimer);
-      this.heroIntroTimer = null;
-    }
     this.heroIntroActive = false;
     this.heroIntroPanel.hidden = true;
     delete this.app.dataset.intro;
+  }
+
+  private renderResultHeroPicker(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
+    if (this.spectateMode) {
+      const picker = document.querySelector<HTMLElement>("#result-hero-picker");
+      if (picker) picker.hidden = true;
+      return;
+    }
+    const picker = document.querySelector<HTMLElement>("#result-hero-picker");
+    if (picker) picker.hidden = false;
+
+    const mySeat = snapshot.seats[snapshot.viewerSeat];
+    const currentDef = getCharacterDefinition(mySeat.characterId);
+    this.resultHeroCurrentEl.textContent = `下一局：${currentDef.cardCode} ${currentDef.nameZh}`;
+    this.resultHeroSkillNoteEl.textContent = `【${currentDef.skillNameZh}】${currentDef.summary}`;
+
+    if (!this.resultHeroPickerBound) {
+      this.resultHeroPickerBound = true;
+      this.resultHeroGrid.replaceChildren(
+        ...CHARACTER_REGISTRY.filter((d) => d.playable).map((def) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "result-hero-btn";
+          btn.dataset.resultHero = def.id;
+          btn.innerHTML = `<small>${def.cardCode}</small><span>${def.nameZh}</span>`;
+          btn.addEventListener("click", () => {
+            if (!this.snapshot || this.snapshot.phase !== "round_end") return;
+            PaperSound.play("ui_tap");
+            void this.dispatchAction({ type: "select_character", characterId: def.id });
+          });
+          return btn;
+        }),
+      );
+    }
+
+    for (const btn of this.resultHeroGrid.querySelectorAll<HTMLButtonElement>(".result-hero-btn")) {
+      btn.classList.toggle("is-active", btn.dataset.resultHero === mySeat.characterId);
+    }
+
+    if (roomInfo.mode === "online" && roomInfo.humanCount > 1) {
+      const humanSeats = snapshot.seats.filter((s) => !s.isAI);
+      const readyHumans = humanSeats.filter((s) => s.ready).length;
+      if (mySeat.ready) {
+        this.rematchBtn.disabled = true;
+        this.rematchBtnLabel.textContent = `已准备 (${readyHumans}/${humanSeats.length})`;
+      } else {
+        this.rematchBtn.disabled = false;
+        this.rematchBtnLabel.textContent = `准备下一局 (${readyHumans}/${humanSeats.length})`;
+      }
+    } else {
+      this.rematchBtn.disabled = false;
+      this.rematchBtnLabel.textContent = "再来一局";
+    }
+  }
+
+  private cancelCharlesSwitch(): void {
+    this.charlesSwitchMode = false;
+    this.lastDecreeKey = "";
+    if (this.snapshot && this.roomInfo) {
+      this.syncHUD(this.snapshot, this.roomInfo);
+    }
+  }
+
+  private openJokerRedWildDraft(): void {
+    if (!this.snapshot) return;
+    const selectedCards = this.getSelectedCards(this.snapshot);
+    const normalSelected = selectedCards.filter((c) => c.suit !== "JOKER");
+    if (normalSelected.length === 0) {
+      this.showToast("请先选中要打出的牌（须含至少 1 张普通牌），再点「百变小丑」选择伪装点数", 2400);
+      return;
+    }
+    this.wildDraft = { cardId: normalSelected[0]!.id, asRank: null };
+    PaperSound.play("ui_tab");
+    if (this.roomInfo) {
+      this.syncHUD(this.snapshot, this.roomInfo);
+    }
+  }
+
+  private cancelJokerRedWildDraft(): void {
+    this.wildDraft = null;
+    if (this.snapshot && this.roomInfo) {
+      this.syncHUD(this.snapshot, this.roomInfo);
+    }
+  }
+
+  private async confirmJokerRedWildPlay(): Promise<void> {
+    if (!this.snapshot || !this.wildDraft || !this.wildDraft.asRank) return;
+    const cardIds = this.snapshot.myHand
+      .filter((c) => this.selectedIds.has(c.id))
+      .map((c) => c.id);
+    if (cardIds.length === 0) return;
+    const wild = { cardId: this.wildDraft.cardId, asRank: this.wildDraft.asRank };
+    this.wildDraft = null;
+    await this.dispatchAction({
+      type: "play_cards",
+      cardIds,
+      options: { jokerRedWild: wild },
+    });
   }
 
   private startAlexandreHold(cards: readonly Card[]): void {
@@ -3406,14 +3738,14 @@ export class SkillPokerApp {
       case "hector":
         return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次焚稿升阶`;
       case "joker_red":
-        return `当前状态：剩余 ${sk.chargesLeft}/${sk.maxCharges} 次带刺蔷薇（已触发 ${sk.triggersCount} 次）`;
+        return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次百变小丑（出牌时可将 1 张普通牌伪装为 3~2，不可凑炸弹）`;
       case "joker_black":
         return `当前状态：剩余 ${sk.charges}/${sk.maxCharges} 次薛定谔的暗牌`;
       case "judith":
-        return `当前状态：常驻被动 · 本局已触发 ${sk.triggersCount} 次带刺蔷薇`;
+        return `当前状态：剩余 ${sk.chargesLeft}/${sk.maxCharges} 次带刺蔷薇（已触发 ${sk.triggersCount} 次）`;
       case "charles":
         return sk.chosenDecree
-          ? `当前敕令：【${getCharlesDecreeInfo(sk.chosenDecree).label}】${getCharlesDecreeInfo(sk.chosenDecree).description}`
+          ? `当前敕令：【${getCharlesDecreeInfo(sk.chosenDecree).label}】${getCharlesDecreeInfo(sk.chosenDecree).description}（剩余改敕 ${sk.switchesLeft}/${sk.maxSwitches} 次）`
           : "当前状态：开局待钦定全场敕令";
       default:
         return "当前状态：无特殊状态";
@@ -3615,10 +3947,22 @@ export class SkillPokerApp {
         this.layout();
         return;
       case "joker_red":
-        this.showToast(
-          `大王 带刺蔷薇（被动 3 次，剩 ${sk.chargesLeft} 次）· 被对手用高 ≥4 阶大牌或炸弹压死时，二选一随机抽对手 1 张手牌或弃自己手牌 1 张塞给对手`,
-          SKILL_TOAST_MS,
-        );
+        if (!isMyTurn) {
+          this.showToast(
+            `大王 百变小丑（主动 2 次，剩 ${sk.charges} 次）· 轮到你出牌时先选牌再点技能，将其中 1 张普通牌伪装成任意 3~2（不可凑炸弹）`,
+            SKILL_TOAST_MS,
+          );
+          return;
+        }
+        if (this.wildDraft) {
+          this.cancelJokerRedWildDraft();
+          return;
+        }
+        if (sk.charges <= 0) {
+          this.showToast("百变小丑次数已用尽", 3200);
+          return;
+        }
+        this.openJokerRedWildDraft();
         return;
       case "joker_black":
         if (!isMyTurn) {
@@ -3637,16 +3981,26 @@ export class SkillPokerApp {
         return;
       case "judith":
         this.showToast(
-          "♥Q 带刺蔷薇（被动）· 被高 ≥4 阶大牌或炸弹压制时自动开启反咬窗口：拿走对手最小 1 张或反塞 1 张",
+          `♥Q 带刺蔷薇（被动 3 次，剩 ${sk.chargesLeft} 次）· 被对手用高 ≥4 阶大牌或炸弹压死时，二选一随机抽对手 1 张手牌或弃自己手牌 1 张塞给对手`,
           SKILL_TOAST_MS,
         );
         return;
       case "charles":
+        if (isMyTurn && sk.chosenDecree && sk.switchesLeft > 0) {
+          this.charlesSwitchMode = !this.charlesSwitchMode;
+          this.lastDecreeKey = "";
+          PaperSound.play("ui_tab");
+          this.syncHUD(this.snapshot, this.roomInfo!);
+          return;
+        }
         if (sk.chosenDecree) {
           const info = getCharlesDecreeInfo(sk.chosenDecree);
-          this.showToast(`♥K 当前全场敕令【${info.label}】：${info.description}`, SKILL_TOAST_MS);
+          this.showToast(
+            `♥K 当前全场敕令【${info.label}】（剩改敕 ${sk.switchesLeft}/${sk.maxSwitches} 次，轮到自己出牌时点击技能即可改敕）：${info.description}`,
+            SKILL_TOAST_MS,
+          );
         } else {
-          this.showToast("♥K 律法雕刻 · 开局从 3 条强力帝国敕令中钦定 1 条全场生效", SKILL_TOAST_MS);
+          this.showToast("♥K 律法雕刻 · 开局从 3 条强力帝国敕令中钦定 1 条全场生效，自己出牌时还可改敕 3 次", SKILL_TOAST_MS);
         }
         return;
     }

@@ -25,7 +25,7 @@ interface FlightPath {
 }
 
 export interface AnimatedCard {
-  readonly card: Card;
+  card: Card;
   readonly id: string;
   readonly element: HTMLButtonElement;
   readonly face: HTMLElement;

@@ -3,11 +3,12 @@ import {
   NORMAL_RANKS,
   SUITS,
   createGeneratedCard,
-  createGeneratedCardFromSource,
   createStandardDeck,
+  createWildDisguisedCard,
   getCardById,
   nextRandom,
   nextSeat,
+  restoreRealCard,
   shuffleCards,
   sortCardsAsc,
   sortCardsDesc,
@@ -133,9 +134,13 @@ export function createGameState(options?: CreateGameOptions): GameState {
     currentSeat: options?.startingBidder ?? 0,
     turnDirection: 1,
     landlordSeat: null,
+    introConfirmed: [false, false, false],
     highestBid: 0,
     highestBidder: null,
     bids: [null, null, null],
+    bidEligibleSeats: [0, 1, 2],
+    bidTieRound: 0,
+    bidTieFloor: 0,
     doubleChoices: [null, null, null],
     seats: [seat0, seat1, seat2],
     bottomCards: [],
@@ -191,9 +196,13 @@ function cloneState(state: GameState): GameState {
     currentSeat: state.currentSeat,
     turnDirection: state.turnDirection,
     landlordSeat: state.landlordSeat,
+    introConfirmed: [state.introConfirmed[0], state.introConfirmed[1], state.introConfirmed[2]],
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
     bids: [state.bids[0], state.bids[1], state.bids[2]],
+    bidEligibleSeats: state.bidEligibleSeats.slice(),
+    bidTieRound: state.bidTieRound,
+    bidTieFloor: state.bidTieFloor,
     doubleChoices: [state.doubleChoices[0], state.doubleChoices[1], state.doubleChoices[2]],
     seats: state.seats.map((seat) => ({
       ...seat,
@@ -333,6 +342,38 @@ export function buildCaesarRuleContext(activeDecrees: readonly CharlesDecreeId[]
   };
 }
 
+/**
+ * Helper for Red Joker 【百变小丑】: returns all NormalCardRanks (3~2) that turn `selectedCards`
+ * (with `wildCardId` disguised) into a legal, non-bomb/non-rocket combo that satisfies current table beat & rule constraints.
+ */
+export function findValidJokerRedWildRanks(
+  selectedCards: readonly Card[],
+  wildCardId: string,
+  view: PlayerViewState,
+): readonly (Exclude<Card["rank"], "BJ" | "RJ">)[] {
+  const source = selectedCards.find((c) => c.id === wildCardId);
+  if (!source || source.suit === "JOKER") return [];
+
+  const isLead = view.tableCombo === null || view.lastPlaySeat === view.viewerSeat;
+  const ruleCtx = buildComboRuleContextFromView(view);
+  const beatTarget = getActiveBeatTarget(view, view.viewerSeat);
+  const valid: Exclude<Card["rank"], "BJ" | "RJ">[] = [];
+
+  for (const asRank of NORMAL_RANKS) {
+    if (asRank === source.rank) continue;
+    const wildCard = createWildDisguisedCard(source, asRank);
+    const effective = selectedCards.map((c) => (c.id === wildCardId ? wildCard : c));
+    const combo = analyzeCombo(effective, ruleCtx);
+    if (!combo || combo.kind === "bomb" || combo.kind === "rocket") continue;
+    if (!isLead) {
+      if (!canBeat(combo, beatTarget, ruleCtx)) continue;
+      if (!checkTableRuleConstraints(effective, combo, false, ruleCtx).ok) continue;
+    }
+    valid.push(asRank);
+  }
+  return valid;
+}
+
 export function computeMultiplier(
   bid: number,
   bombCount: number,
@@ -418,9 +459,13 @@ function dealRoundInternal(
   state.turnDirection = 1;
   state.generatedCardsCount = 0;
   state.landlordSeat = null;
+  state.introConfirmed = options.isRedeal ? [true, true, true] : [false, false, false];
   state.highestBid = 0;
   state.highestBidder = null;
   state.bids = [null, null, null];
+  state.bidEligibleSeats = [0, 1, 2];
+  state.bidTieRound = 0;
+  state.bidTieFloor = 0;
   state.doubleChoices = [null, null, null];
   state.bombCount = 0;
   state.rocketCount = 0;
@@ -449,8 +494,11 @@ function dealRoundInternal(
     }
   }
 
-  state.phase = "bidding";
+  state.phase = options.isRedeal ? "bidding" : "hero_intro";
   state.currentSeat = state.startingBidder;
+  if (options.isRedeal) {
+    events.push({ type: "BIDDING_STARTED", roundNumber: state.roundNumber });
+  }
 }
 
 function findNextPendingCharlesSeat(state: GameState, startSeat: SeatIndex): SeatIndex | null {
@@ -1062,54 +1110,97 @@ export function dispatch(
       return { ok: true, state, events };
     }
 
+    case "confirm_intro": {
+      if (state.phase !== "hero_intro") {
+        return fail(currentState, "INVALID_PHASE", "当前不在角色介绍确认阶段");
+      }
+      if (!state.introConfirmed[command.seat]) {
+        state.introConfirmed[command.seat] = true;
+        const confirmedCount = state.introConfirmed.filter(Boolean).length;
+        events.push({
+          type: "INTRO_CONFIRMED",
+          seat: command.seat,
+          confirmedCount,
+        });
+      }
+      if (state.introConfirmed[0] && state.introConfirmed[1] && state.introConfirmed[2]) {
+        state.phase = "bidding";
+        state.currentSeat = state.startingBidder;
+        state.bids = [null, null, null];
+        state.bidEligibleSeats = [0, 1, 2];
+        state.bidTieRound = 0;
+        state.bidTieFloor = 0;
+        events.push({
+          type: "BIDDING_STARTED",
+          roundNumber: state.roundNumber,
+        });
+      }
+      return { ok: true, state, events };
+    }
+
     case "place_bid": {
       if (state.phase !== "bidding") {
         return fail(currentState, "INVALID_PHASE", "当前不在叫地主阶段");
       }
-      if (command.seat !== state.currentSeat) {
-        return fail(currentState, "NOT_YOUR_TURN", "尚未轮到该席位叫分");
+      if (!state.bidEligibleSeats.includes(command.seat)) {
+        return fail(currentState, "NOT_ELIGIBLE_TO_BID", "本轮加抢仅并列最高倍率的席位参与");
       }
-      if (command.bid !== 0 && command.bid <= state.highestBid) {
-        return fail(currentState, "BID_TOO_LOW", `叫分必须高于当前最高分（${state.highestBid} 分）`);
+      if (state.bids[command.seat] !== null) {
+        return fail(currentState, "ALREADY_BID", "本轮已提交抢地主倍率");
       }
 
       state.bids[command.seat] = command.bid;
-      if (command.bid > state.highestBid) {
-        state.highestBid = command.bid;
-        state.highestBidder = command.seat;
-        state.multiplier = computeMultiplier(
-          command.bid,
-          0,
-          0,
-          1,
-          state.config.maxMultiplier,
-          0,
-        ).multiplier;
-      }
 
       events.push({
         type: "BID_PLACED",
         seat: command.seat,
         bid: command.bid,
         highestBid: state.highestBid,
+        sealed: true,
       });
 
-      if (command.bid === 6) {
-        finalizeLandlord(state, command.seat, 6, false, events);
+      const allEligibleBid = state.bidEligibleSeats.every((s) => state.bids[s] !== null);
+      if (!allEligibleBid) {
         return { ok: true, state, events };
       }
 
-      const allBid = state.bids[0] !== null && state.bids[1] !== null && state.bids[2] !== null;
-      if (allBid) {
-        if (state.highestBidder !== null && state.highestBid > 0) {
+      const resolvedBids: [number | null, number | null, number | null] = [
+        state.bids[0],
+        state.bids[1],
+        state.bids[2],
+      ];
+      let maxBid: BidValue = 0;
+      for (const s of state.bidEligibleSeats) {
+        const val = (state.bids[s] ?? 0) as BidValue;
+        if (val > maxBid) maxBid = val;
+      }
+      const topSeats = state.bidEligibleSeats.filter((s) => (state.bids[s] ?? 0) === maxBid);
+
+      events.push({
+        type: "BID_ROUND_RESOLVED",
+        bids: resolvedBids,
+        maxBid,
+        topSeats,
+        tieRound: state.bidTieRound,
+      });
+
+      if (maxBid === 0) {
+        if (state.bidTieRound > 0 && state.bidTieFloor > 0) {
+          const [nextRng, roll] = nextRandom(state.rngState);
+          state.rngState = nextRng;
+          const winner =
+            state.bidEligibleSeats[Math.floor(roll * state.bidEligibleSeats.length)] ??
+            state.bidEligibleSeats[0]!;
           finalizeLandlord(
             state,
-            state.highestBidder,
-            state.highestBid as Exclude<BidValue, 0>,
+            winner,
+            state.bidTieFloor as Exclude<BidValue, 0>,
             false,
             events,
           );
-        } else if (state.redealCount < 2) {
+          return { ok: true, state, events };
+        }
+        if (state.redealCount < 2) {
           state.redealCount += 1;
           dealRoundInternal(state, events, { isRedeal: true });
         } else {
@@ -1118,7 +1209,33 @@ export function dispatch(
         return { ok: true, state, events };
       }
 
-      state.currentSeat = nextSeat(state.currentSeat);
+      if (topSeats.length === 1) {
+        finalizeLandlord(state, topSeats[0]!, maxBid as Exclude<BidValue, 0>, false, events);
+        return { ok: true, state, events };
+      }
+
+      // Tie at highest multiplier: allow up to 2 runoff rounds before random tiebreak
+      if (state.bidTieRound < 2) {
+        state.bidTieRound = (state.bidTieRound + 1) as 1 | 2;
+        state.bidEligibleSeats = topSeats;
+        state.bidTieFloor = maxBid;
+        state.highestBid = maxBid;
+        state.highestBidder = null;
+        state.bids = [null, null, null];
+        events.push({
+          type: "BID_TIE_RUNOFF",
+          tiedSeats: topSeats,
+          tiedBid: maxBid,
+          tieRound: state.bidTieRound,
+          maxTieRounds: 2,
+        });
+        return { ok: true, state, events };
+      }
+
+      const [nextRng, roll] = nextRandom(state.rngState);
+      state.rngState = nextRng;
+      const winner = topSeats[Math.floor(roll * topSeats.length)] ?? topSeats[0]!;
+      finalizeLandlord(state, winner, maxBid as Exclude<BidValue, 0>, false, events);
       return { ok: true, state, events };
     }
 
@@ -1172,6 +1289,7 @@ export function dispatch(
         state.landlordSeat === null ||
         state.phase === "character_select" ||
         state.phase === "dealing" ||
+        state.phase === "hero_intro" ||
         state.phase === "bidding" ||
         state.phase === "round_end"
       ) {
@@ -1227,6 +1345,50 @@ export function dispatch(
       });
 
       enterNextOpeningSetupOrPlay(state, nextSeat(command.seat), events);
+      return { ok: true, state, events };
+    }
+
+    case "switch_decree": {
+      if (state.phase !== "turn_play" || state.landlordSeat === null) {
+        return fail(currentState, "INVALID_PHASE", "仅可在自己出牌回合转换敕令");
+      }
+      if (command.seat !== state.currentSeat) {
+        return fail(currentState, "NOT_YOUR_TURN", "仅可在轮到查理自己出牌时转换敕令");
+      }
+      const seatState = state.seats[command.seat];
+      if (seatState.skillState.kind !== "charles") {
+        return fail(currentState, "NOT_CHARLES", "仅查理可转换帝国敕令");
+      }
+      if (seatState.skillState.switchesLeft <= 0) {
+        return fail(currentState, "NO_DECREE_SWITCHES", "本局敕令转换次数（3次）已用尽");
+      }
+      if (seatState.skillState.chosenDecree === command.decreeId) {
+        return fail(currentState, "SAME_DECREE", "当前已是该敕令，请选择其他敕令");
+      }
+
+      seatState.skillState.chosenDecree = command.decreeId;
+      seatState.skillState.switchesLeft -= 1;
+
+      const nextDecrees: CharlesDecreeId[] = [];
+      for (const s of state.seats) {
+        if (s.skillState.kind === "charles" && s.skillState.chosenDecree) {
+          if (!nextDecrees.includes(s.skillState.chosenDecree)) {
+            nextDecrees.push(s.skillState.chosenDecree);
+          }
+        }
+      }
+      state.activeDecrees = nextDecrees;
+
+      const info = getCharlesDecreeInfo(command.decreeId);
+      events.push({
+        type: "CHARLES_DECREE_CHOSEN",
+        seat: command.seat,
+        decreeId: command.decreeId,
+        label: info.label,
+        description: info.description,
+        isSwitch: true,
+        switchesLeft: seatState.skillState.switchesLeft,
+      });
       return { ok: true, state, events };
     }
 
@@ -1566,6 +1728,29 @@ export function dispatch(
         }
       }
 
+      const wildSpec = opts?.jokerRedWild;
+      let wildOriginalCard: Card | null = null;
+      let wildDisguisedCard: Card | null = null;
+      let effectivePlayedCards: Card[] = playedCards;
+      if (wildSpec) {
+        if (seatState.skillState.kind !== "joker_red" || seatState.skillState.charges <= 0) {
+          return fail(currentState, "CANNOT_JOKER_RED_WILD", "红王百变小丑次数不足或角色不符");
+        }
+        if (!playedIdSet.has(wildSpec.cardId)) {
+          return fail(currentState, "WILD_CARD_NOT_IN_PLAY", "伪装的目标牌必须在本次打出的牌中");
+        }
+        const sourceCard = playedCards.find((c) => c.id === wildSpec.cardId);
+        if (!sourceCard || sourceCard.suit === "JOKER") {
+          return fail(currentState, "WILD_CANNOT_BE_JOKER", "百变小丑只能伪装普通牌，不能伪装大小王");
+        }
+        if (sourceCard.rank === wildSpec.asRank) {
+          return fail(currentState, "WILD_SAME_RANK", "请选择与原牌不同的目标点数");
+        }
+        wildOriginalCard = sourceCard;
+        wildDisguisedCard = createWildDisguisedCard(sourceCard, wildSpec.asRank);
+        effectivePlayedCards = playedCards.map((c) => (c.id === sourceCard.id ? wildDisguisedCard! : c));
+      }
+
       const effectiveRev = wantsRevolution
         ? !state.tableRuleState.revolutionActive
         : state.tableRuleState.revolutionActive;
@@ -1573,9 +1758,12 @@ export function dispatch(
         revolutionActive: effectiveRev,
       });
 
-      const baseCombo = analyzeCombo(playedCards, ruleCtx);
+      const baseCombo = analyzeCombo(effectivePlayedCards, ruleCtx);
       if (!baseCombo) {
         return fail(currentState, "INVALID_COMBO", "不是合法牌型");
+      }
+      if (wildDisguisedCard && (baseCombo.kind === "bomb" || baseCombo.kind === "rocket")) {
+        return fail(currentState, "WILD_CANNOT_FORM_BOMB", "百变小丑不可用来凑炸弹或王炸");
       }
 
       // Apply Hector burn rank boost (+2 per burned card in active order, capped at 2 / 3 under Revolution; never alters Jokers)
@@ -1677,7 +1865,7 @@ export function dispatch(
       const prevTableCombo = state.tableCombo;
       const prevLastPlaySeat = state.lastPlaySeat;
 
-      const sortedPlayed = sortCardsDesc(playedCards);
+      const sortedPlayed = sortCardsDesc(effectivePlayedCards);
       // On La Hire double-receive 2nd play, compare 1st & 2nd plays and keep the larger one on table for next seat
       const keepFirstOnTable =
         isDoubleReceiveSecond &&
@@ -1720,6 +1908,19 @@ export function dispatch(
           type: "OGIER_REVOLUTION_TRIGGERED",
           seat: command.seat,
           active: state.tableRuleState.revolutionActive,
+          chargesLeft: seatState.skillState.charges,
+        });
+      }
+
+      if (wildOriginalCard && wildDisguisedCard && wildSpec && seatState.skillState.kind === "joker_red") {
+        seatState.skillState.charges -= 1;
+        seatState.skillState.usedCount += 1;
+        events.push({
+          type: "JOKER_RED_WILD_PLAYED",
+          seat: command.seat,
+          originalCard: wildOriginalCard,
+          disguisedCard: wildDisguisedCard,
+          asRank: wildSpec.asRank,
           chargesLeft: seatState.skillState.charges,
         });
       }
@@ -1970,7 +2171,7 @@ export function dispatch(
         }
       }
 
-      // Judith / Red Joker 【带刺蔷薇】 passive response window when table play is crushed by bomb or >=4 rank jump
+      // Judith 【带刺蔷薇】 passive response window when table play is crushed by bomb or >=4 rank jump
       if (
         !isLead &&
         !trapTriggered &&
@@ -1981,8 +2182,8 @@ export function dispatch(
         const prevOwner = state.seats[prevLastPlaySeat];
         const canThorn =
           prevOwner.hand.length > 0 &&
-          (prevOwner.skillState.kind === "judith" ||
-            (prevOwner.skillState.kind === "joker_red" && prevOwner.skillState.chargesLeft > 0));
+          prevOwner.skillState.kind === "judith" &&
+          prevOwner.skillState.chargesLeft > 0;
         if (canThorn) {
           const rankJump =
             effectiveCompareRank(combo.mainRank, effectiveRev) -
@@ -2146,7 +2347,7 @@ export function dispatch(
           const remainingDiscard: Card[] = [];
           for (const c of state.discardPile) {
             if (prevSet.has(c.id)) {
-              penaltyCards.push(c);
+              penaltyCards.push(restoreRealCard(c));
               prevSet.delete(c.id);
             } else {
               remainingDiscard.push(c);
@@ -2155,7 +2356,7 @@ export function dispatch(
           state.discardPile = remainingDiscard;
         }
 
-        const returned = [...state.tableCards, ...penaltyCards];
+        const returned = [...state.tableCards.map(restoreRealCard), ...penaltyCards];
         owner.hand = sortCardsDesc([...owner.hand, ...returned]);
         state.tableCards = [];
         state.tableCombo = null;
@@ -2240,7 +2441,7 @@ export function dispatch(
       let affectedCard: Card | null = null;
       let effectiveChoice = command.choice;
 
-      if (judith.skillState.kind === "joker_red") {
+      if (judith.skillState.kind === "judith" && judith.skillState.chargesLeft > 0) {
         if (command.choice === "take_min") {
           if (beater.hand.length > 0) {
             const [nextRng, roll] = nextRandom(state.rngState);
@@ -2286,34 +2487,8 @@ export function dispatch(
             effectiveChoice = "skip";
           }
         }
-      } else if (command.choice === "take_min") {
-        const seq = nextAvailableGenSeq(state);
-        const copied = createGeneratedCardFromSource(pending.beaterMinCard, state.roundNumber, seq);
-        judith.hand = sortCardsDesc([...judith.hand, copied]);
-        state.generatedCardsCount += 1;
-        if (judith.skillState.kind === "judith") {
-          judith.skillState.triggersCount += 1;
-        }
-        affectedCard = copied;
-      } else if (command.choice === "give_prev") {
-        const targetCard = pending.judithPrevCard;
-        if (targetCard) {
-          const idx = state.discardPile.findIndex((c) => c.id === targetCard.id);
-          if (idx >= 0) {
-            const [moved] = state.discardPile.splice(idx, 1);
-            if (moved) {
-              beater.hand = sortCardsDesc([...beater.hand, moved]);
-              if (judith.skillState.kind === "judith") {
-                judith.skillState.triggersCount += 1;
-              }
-              affectedCard = moved;
-            }
-          } else {
-            effectiveChoice = "skip";
-          }
-        } else {
-          effectiveChoice = "skip";
-        }
+      } else {
+        effectiveChoice = "skip";
       }
 
       events.push({

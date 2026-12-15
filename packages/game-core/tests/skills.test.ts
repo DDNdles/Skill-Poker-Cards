@@ -37,8 +37,14 @@ function setupControlledPlayState(opts: {
   });
   let r = dispatch(base, { type: "start_round", seed: 42, startingBidder: opts.landlordSeat });
   expect(r.ok).toBe(true);
-  r = dispatch(r.state, { type: "place_bid", seat: opts.landlordSeat, bid: 6 });
-  expect(r.ok).toBe(true);
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "confirm_intro", seat: s });
+    expect(r.ok).toBe(true);
+  }
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "place_bid", seat: s, bid: s === opts.landlordSeat ? 6 : 0 });
+    expect(r.ok).toBe(true);
+  }
   r = dispatch(r.state, { type: "confirm_landlord" });
   expect(r.ok).toBe(true);
   while (r.state.phase === "doubling") {
@@ -70,14 +76,24 @@ function setupControlledPlayState(opts: {
   return state;
 }
 
-describe("Bidding & redeal rules", () => {
-  it("redeals up to 2 times when all 3 pass and forces 1-point landlord on the 3rd deal", () => {
+describe("Bidding, hero_intro gate, simultaneous comparison & tie runoffs", () => {
+  it("requires all 3 seats to confirm hero_intro before entering bidding, and redeals up to 2 times when all 3 pass", () => {
     let state = createGameState({ seed: 100 });
     let res = dispatch(state, { type: "start_round", seed: 100, startingBidder: 0 });
     expect(res.ok).toBe(true);
     state = res.state;
+    expect(state.phase).toBe("hero_intro");
 
-    // Deal 0: all 3 pass -> redealCount becomes 1
+    // Cannot bid before all 3 confirm intro
+    expect(dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).ok).toBe(false);
+    state = dispatch(state, { type: "confirm_intro", seat: 0 }).state;
+    expect(state.phase).toBe("hero_intro");
+    state = dispatch(state, { type: "confirm_intro", seat: 1 }).state;
+    expect(state.phase).toBe("hero_intro");
+    state = dispatch(state, { type: "confirm_intro", seat: 2 }).state;
+    expect(state.phase).toBe("bidding");
+
+    // Deal 0: all 3 pass -> redealCount becomes 1 (redeal skips hero_intro directly to bidding)
     for (const s of [0, 1, 2] as const) {
       res = dispatch(state, { type: "place_bid", seat: s, bid: 0 });
       expect(res.ok).toBe(true);
@@ -106,6 +122,44 @@ describe("Bidding & redeal rules", () => {
     expect(state.highestBid).toBe(1);
     expect(res.events.some((e) => e.type === "LANDLORD_DECIDED" && e.forced)).toBe(true);
     expect(verifyDeckConservation(state)).toEqual({ ok: true });
+  });
+
+  it("compares simultaneous bids after all 3 click and allows up to 2 tie runoff rounds before random tiebreak", () => {
+    let state = createGameState({ seed: 202 });
+    state = dispatch(state, { type: "start_round", seed: 202 }).state;
+    for (const s of [0, 1, 2] as const) state = dispatch(state, { type: "confirm_intro", seat: s }).state;
+
+    // Seat 2 clicks 6 first, then Seat 0 clicks 6 -> STILL waits for Seat 1!
+    let r = dispatch(state, { type: "place_bid", seat: 2, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("bidding");
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("bidding");
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 3 });
+    expect(r.ok).toBe(true);
+    // Seats 0 and 2 tied at 6 -> enters runoff 1/2!
+    expect(r.state.phase).toBe("bidding");
+    expect(r.state.bidTieRound).toBe(1);
+    expect(r.state.bidEligibleSeats).toEqual([0, 2]);
+    expect(r.events.some((e) => e.type === "BID_TIE_RUNOFF" && e.tieRound === 1)).toBe(true);
+    // Seat 1 cannot bid in runoff
+    expect(dispatch(r.state, { type: "place_bid", seat: 1, bid: 6 }).ok).toBe(false);
+
+    // Runoff 1/2: still tied at 6 -> enters runoff 2/2!
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("bidding");
+    expect(r.state.bidTieRound).toBe(2);
+
+    // Runoff 2/2: still tied at 6 -> deterministic random tiebreak between 0 and 2!
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 6 });
+    r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("landlord_reveal");
+    expect([0, 2]).toContain(r.state.landlordSeat);
+    expect(r.state.highestBid).toBe(6);
   });
 });
 
@@ -493,10 +547,14 @@ describe("Multiplier, Doubling, Surrender & Per-Card settlement formula", () => 
       ],
     });
     let r = dispatch(base, { type: "start_round", seed: 123, startingBidder: 0 });
+    for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 4 });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("bidding");
     r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 6 });
+    expect(r.ok).toBe(true);
+    expect(r.state.phase).toBe("bidding");
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 2 });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("landlord_reveal");
     expect(r.state.landlordSeat).toBe(1);
@@ -610,7 +668,10 @@ describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {
       ],
     });
     let r = dispatch(base, { type: "start_round", seed: 77, startingBidder: 0 });
+    for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
+    r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 0 });
+    r = dispatch(r.state, { type: "place_bid", seat: 2, bid: 0 });
     r = dispatch(r.state, { type: "confirm_landlord" });
     expect(r.ok).toBe(true);
     while (r.state.phase === "doubling") {

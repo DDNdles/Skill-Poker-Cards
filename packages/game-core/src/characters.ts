@@ -165,8 +165,8 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "CHARLES",
     skillNameZh: "律法雕刻",
     skillType: "active",
-    summary: "开局底牌定后，从 3 条强力帝国敕令（4张成顺/2连对/出K封下家/长牌×2）中钦定 1 条刻桌，全场共守。",
-    doubleEdgeNote: "敕令对全场公平生效，若对手手牌更契合则会反成资敌。",
+    summary: "开局底牌定后从 3 条备选敕令中钦定 1 条刻桌；此外每局有 3 次改敕机会，轮到自己出牌时可在全部 4 条敕令间转换（4张成顺/2连对/出K封下家/长牌×2）。",
+    doubleEdgeNote: "敕令对全场公平生效，转换时机不当可能反成资敌。",
     playable: true,
     accent: "red",
     suit: "H",
@@ -197,8 +197,8 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "JUDITH",
     skillNameZh: "带刺蔷薇",
     skillType: "passive",
-    summary: "被高 ≥4 阶大牌或炸弹压制时触发响应：可复制对手该手最小 1 张入手，或把你刚出的 1 张塞进对手手牌。",
-    doubleEdgeNote: "拿牌会拖慢清手，塞牌有风险帮对手凑对或补顺。",
+    summary: "被动 3 次：打出的牌被对手用高出 ≥4 个点阶的大牌或炸弹强行压死时，二选一：①随机从对手手牌抽走 1 张；②从自己手牌弃 1 张塞给对手。",
+    doubleEdgeNote: "随机抽牌可能拿到废牌拖慢清手，弃牌塞人也可能帮对手凑对或补顺。",
     playable: true,
     accent: "red",
     suit: "H",
@@ -275,10 +275,10 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     cardCode: "大王",
     nameZh: "红王",
     nameEn: "RED JOKER",
-    skillNameZh: "带刺蔷薇",
-    skillType: "passive",
-    summary: "被动 3 次：打出的牌被对手用高出 ≥4 个点阶的大牌或炸弹强行压死时，二选一：①随机从对手手牌抽走 1 张；②从自己手牌弃 1 张塞给对手。",
-    doubleEdgeNote: "随机抽牌可能拿到废牌拖慢清手，弃牌塞人也可能帮对手凑对或补顺。",
+    skillNameZh: "百变小丑",
+    skillType: "active",
+    summary: "主动 2 次：出牌时可将手里的 1 张普通牌伪装成任意普通点数（3~2），用来凑顺子/连对/飞机/三带/四带（不可用来凑炸弹或王炸）。",
+    doubleEdgeNote: "每局仅限 2 次且不可伪装成炸弹，需要挑最关键的断档牌型出手。",
     playable: true,
     accent: "red",
     suit: "JOKER",
@@ -357,12 +357,19 @@ export function createInitialSkillState(characterId: CharacterId): CharacterSkil
     case "d_j_hector":
       return { kind: "hector", charges: 2, maxCharges: 2 };
     case "joker_red":
-      return { kind: "joker_red", chargesLeft: 3, maxCharges: 3, triggersCount: 0 };
+      return { kind: "joker_red", charges: 2, maxCharges: 2, usedCount: 0 };
     case "joker_black":
       return { kind: "joker_black", charges: 2, maxCharges: 2 };
     case "h_q_judith":
-      return { kind: "judith", triggersCount: 0 };
+      return { kind: "judith", chargesLeft: 3, maxCharges: 3, triggersCount: 0 };
     case "h_k_charles":
-      return { kind: "charles", setupDone: false, offeredDecrees: [], chosenDecree: null };
+      return {
+        kind: "charles",
+        setupDone: false,
+        offeredDecrees: [],
+        chosenDecree: null,
+        switchesLeft: 3,
+        maxSwitches: 3,
+      };
   }
 }

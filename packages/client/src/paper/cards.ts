@@ -127,6 +127,7 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
   element.classList.toggle("red-card", card.isRed && !isBluffMask);
   element.classList.toggle("clubs", card.suit === "C" && !isBluffMask);
   element.classList.toggle("generated-card", Boolean(card.isGenerated));
+  element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
   element.classList.toggle("bluff-mask-card", isBluffMask);
   if (!preview && element instanceof HTMLButtonElement) {
     element.type = "button";
@@ -158,6 +159,8 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
     <g transform="rotate(180 60 86)">${corner}</g>${imagePath ? "" : spots(card)}</svg>
     ${imagePath ? `<span class="art">${fallbackCourtSvg(card)}</span>` : ""}${
       card.isGenerated ? `<span class="gen-stamp" aria-hidden="true">密</span>` : ""
+    }${
+      card.wildFromRank ? `<span class="wild-stamp" aria-hidden="true">变·原${card.wildFromRank}</span>` : ""
     }${
       !preview
         ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span>`

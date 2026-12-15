@@ -103,6 +103,10 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         if (!res1.ok) {
           return { ok: false, code: res1.error?.code, error: res1.error?.message };
         }
+        if (this.state.phase === "round_end") {
+          result = res1;
+          break;
+        }
         const [rightHero, leftHero] = pickDistinctOpponents(action.characterId);
         const rightDef = getCharacterDefinition(rightHero);
         const leftDef = getCharacterDefinition(leftHero);
@@ -117,6 +121,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         }
         break;
       }
+      case "confirm_intro":
+        result = engineDispatch(this.state, { type: "confirm_intro", seat: 0 });
+        break;
       case "place_bid":
         result = engineDispatch(this.state, { type: "place_bid", seat: 0, bid: action.bid });
         break;
@@ -128,6 +135,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         break;
       case "choose_decree":
         result = engineDispatch(this.state, { type: "choose_decree", seat: 0, decreeId: action.decreeId });
+        break;
+      case "switch_decree":
+        result = engineDispatch(this.state, { type: "switch_decree", seat: 0, decreeId: action.decreeId });
         break;
       case "confirm_traps":
         result = engineDispatch(this.state, { type: "confirm_traps", seat: 0, cardIds: action.cardIds });
@@ -287,19 +297,44 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     if (this.disposed || !this.state) return;
 
     const st = this.state;
-    if (st.phase === "bidding" && st.currentSeat !== 0) {
-      const seat = st.currentSeat;
-      this.aiTimer = setTimeout(() => {
-        if (this.disposed || !this.state || this.state.phase !== "bidding") return;
-        const view = projectStateForSeat(this.state, seat);
-        const bid = decideBid(view);
-        const res = engineDispatch(this.state, { type: "place_bid", seat, bid });
-        if (res.ok) {
-          this.state = res.state;
-          this.emit(res.events);
-          this.scheduleAI();
-        }
-      }, 1150);
+    if (st.phase === "hero_intro") {
+      const pendingAiSeat = ([1, 2] as const).find((s) => !st.introConfirmed[s]);
+      if (pendingAiSeat !== undefined) {
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "hero_intro") return;
+          const res = engineDispatch(this.state, { type: "confirm_intro", seat: pendingAiSeat });
+          if (res.ok) {
+            this.state = res.state;
+            this.emit(res.events);
+            this.scheduleAI();
+          }
+        }, 260);
+      }
+      return;
+    }
+
+    if (st.phase === "bidding") {
+      const pendingAiSeat = st.bidEligibleSeats.find((s) => s !== 0 && st.bids[s] === null);
+      if (pendingAiSeat !== undefined) {
+        this.aiTimer = setTimeout(() => {
+          if (
+            this.disposed ||
+            !this.state ||
+            this.state.phase !== "bidding" ||
+            this.state.bids[pendingAiSeat] !== null
+          ) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, pendingAiSeat);
+          const bid = decideBid(view);
+          const res = engineDispatch(this.state, { type: "place_bid", seat: pendingAiSeat, bid });
+          if (res.ok) {
+            this.state = res.state;
+            this.emit(res.events);
+            this.scheduleAI();
+          }
+        }, 680);
+      }
       return;
     }
 
@@ -371,6 +406,8 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           res = engineDispatch(this.state, { type: "rachel_draw", seat });
         } else if (decision.type === "rachel_pick") {
           res = engineDispatch(this.state, { type: "rachel_pick", seat, cardIds: decision.cardIds });
+        } else if (decision.type === "switch_decree") {
+          res = engineDispatch(this.state, { type: "switch_decree", seat, decreeId: decision.decreeId });
         } else if (decision.type === "play_cards") {
           res = engineDispatch(this.state, {
             type: "play_cards",

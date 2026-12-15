@@ -1,4 +1,4 @@
-import type { Card, CardId, CardRank, SeatIndex, Suit } from "./types.js";
+import type { Card, CardId, CardRank, NormalCardRank, SeatIndex, Suit } from "./types.js";
 
 export const SUITS: readonly Exclude<Suit, "JOKER">[] = ["S", "H", "D", "C"] as const;
 
@@ -194,6 +194,25 @@ export function createMaskedBluffCard(index: number): Card {
     isRed: false,
     label: "暗牌",
   });
+}
+
+export function createWildDisguisedCard(source: Card, asRank: NormalCardRank): Card {
+  const suitSymbol = source.suit === "JOKER" ? "" : SUIT_SYMBOL[source.suit];
+  return Object.freeze({
+    id: source.id,
+    suit: source.suit,
+    rank: asRank,
+    rankValue: RANK_VALUE_MAP[asRank],
+    isRed: source.isRed,
+    label: `${suitSymbol}${asRank}`,
+    ...(source.isGenerated ? { isGenerated: true } : {}),
+    wildFromRank: source.rank,
+  });
+}
+
+export function restoreRealCard(card: Card): Card {
+  if (!card.wildFromRank) return card;
+  return getCardById(card.id) ?? card;
 }
 
 export function createStandardDeck(): Card[] {

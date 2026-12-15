@@ -140,6 +140,15 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     ? state.tableCards.map((_, idx) => createMaskedBluffCard(idx))
     : state.tableCards.slice();
 
+  const projectedBids: [number | null, number | null, number | null] =
+    state.phase === "bidding"
+      ? ([0, 1, 2].map((s) => {
+          const val = state.bids[s as SeatIndex];
+          if (val === null) return null;
+          return s === viewerSeat ? val : -1;
+        }) as [number | null, number | null, number | null])
+      : [state.bids[0], state.bids[1], state.bids[2]];
+
   return {
     viewerSeat,
     phase: state.phase,
@@ -148,9 +157,13 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     currentSeat: state.currentSeat,
     turnDirection: state.turnDirection,
     landlordSeat: state.landlordSeat,
+    introConfirmed: [state.introConfirmed[0], state.introConfirmed[1], state.introConfirmed[2]],
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
-    bids: [state.bids[0], state.bids[1], state.bids[2]],
+    bids: projectedBids,
+    bidEligibleSeats: state.bidEligibleSeats.slice(),
+    bidTieRound: state.bidTieRound,
+    bidTieFloor: state.bidTieFloor,
     doubleChoices: [state.doubleChoices[0], state.doubleChoices[1], state.doubleChoices[2]],
     myHand: sortCardsDesc(viewer.hand),
     myReactionMode: viewer.reactionMode,
@@ -232,6 +245,9 @@ export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: 
         ...ev,
         cards: ev.cards.map((_, idx) => createMaskedBluffCard(idx)),
       };
+    }
+    if (ev.type === "BID_PLACED" && ev.sealed && ev.seat !== viewerSeat) {
+      return { ...ev, bid: 0 };
     }
     return ev;
   });

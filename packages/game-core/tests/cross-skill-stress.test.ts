@@ -49,7 +49,12 @@ function setupTurnPlay(options: {
     ],
   });
   let r = dispatch(base, { type: "start_round", seed: 12345, startingBidder: options.landlordSeat });
-  r = dispatch(r.state, { type: "place_bid", seat: options.landlordSeat, bid: 6 });
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "confirm_intro", seat: s });
+  }
+  for (const s of [0, 1, 2] as const) {
+    r = dispatch(r.state, { type: "place_bid", seat: s, bid: s === options.landlordSeat ? 6 : 0 });
+  }
   r = dispatch(r.state, { type: "confirm_landlord" });
   while (r.state.phase === "doubling") {
     r = dispatch(r.state, { type: "choose_double", seat: r.state.currentSeat, factor: 1 });
@@ -389,10 +394,10 @@ describe("Targeted Cross-Skill Bug Regression Tests", () => {
     assertAllStateInvariants(r.state, "argine-after-rachel-seq2");
   });
 
-  it("Red Joker × Pallas: stealing Pallas's trapped card prunes Pallas's trappedCardIds cleanly", () => {
+  it("Judith × Pallas: stealing Pallas's trapped card prunes Pallas's trappedCardIds cleanly", () => {
     const state = setupTurnPlay({
       landlordSeat: 0,
-      characters: ["joker_red", "s_q_pallas", "s_k_david"],
+      characters: ["h_q_judith", "s_q_pallas", "s_k_david"],
       hands: [
         ["S-3", "S-4", "S-5"],
         ["H-A", "D-7"],
@@ -405,19 +410,19 @@ describe("Targeted Cross-Skill Bug Regression Tests", () => {
       state.seats[1].skillState.trappedCardIds = ["D-7"];
       state.seats[1].skillState.placedCount = 1;
     }
-    // Red Joker plays S-3, Pallas crushes with H-A (leaving only trapped D-7 in hand)
+    // Judith plays S-3, Pallas crushes with H-A (leaving only trapped D-7 in hand)
     let r = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["S-3"] });
     r = dispatch(r.state, { type: "play_cards", seat: 1, cardIds: ["H-A"] });
     expect(r.ok).toBe(true);
     expect(r.state.pendingResolve?.kind).toBe("judith_thorn");
 
-    // Red Joker steals Pallas's only remaining card D-7 -> Pallas wins AND trappedCardIds has no orphan!
+    // Judith steals Pallas's only remaining card D-7 -> Pallas wins AND trappedCardIds has no orphan!
     r = dispatch(r.state, { type: "judith_thorn", seat: 0, choice: "take_min" });
     expect(r.ok).toBe(true);
     if (r.state.seats[1].skillState.kind === "pallas") {
       expect(r.state.seats[1].skillState.trappedCardIds).toEqual([]);
     }
-    assertAllStateInvariants(r.state, "red-joker-steals-pallas-trap");
+    assertAllStateInvariants(r.state, "judith-steals-pallas-trap");
   });
 
   it("Black Joker × Pallas: unchallenged bluff over Pallas's trap triggers trap instead of deleting it", () => {
@@ -624,8 +629,11 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
         }
 
         let res;
-        if (state.phase === "bidding") {
-          const seat = state.currentSeat;
+        if (state.phase === "hero_intro") {
+          const seat = ([0, 1, 2] as const).find((s) => !state.introConfirmed[s])!;
+          res = dispatch(state, { type: "confirm_intro", seat });
+        } else if (state.phase === "bidding") {
+          const seat = state.bidEligibleSeats.find((s) => state.bids[s] === null)!;
           const bid = decideBid(projectStateForSeat(state, seat));
           res = dispatch(state, { type: "place_bid", seat, bid });
         } else if (state.phase === "landlord_reveal") {
@@ -702,7 +710,7 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
             let cardId = dec.cardId;
             if (rng() < 0.35 && view.myHand.length > 0) {
               choice = rng() < 0.5 ? "take_min" : "give_prev";
-              if (choice === "give_prev" && view.seats[pr.responderSeat].skillState.kind === "joker_red") {
+              if (choice === "give_prev" && view.seats[pr.responderSeat].skillState.kind === "judith") {
                 cardId = view.myHand[Math.floor(rng() * view.myHand.length)]!.id;
               }
             }
@@ -764,6 +772,8 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
               res = dispatch(state, { type: "rachel_draw", seat });
             } else if (dec.type === "rachel_pick") {
               res = dispatch(state, { type: "rachel_pick", seat, cardIds: dec.cardIds });
+            } else if (dec.type === "switch_decree") {
+              res = dispatch(state, { type: "switch_decree", seat, decreeId: dec.decreeId });
             } else {
               res = dispatch(state, { type: "pass", seat });
             }

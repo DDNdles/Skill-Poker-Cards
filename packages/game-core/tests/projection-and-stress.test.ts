@@ -30,6 +30,11 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     state = dispatch(state, { type: "set_reaction_mode", seat: 1, mode: "OFF" }).state;
     state = dispatch(state, { type: "set_reaction_mode", seat: 2, mode: "ON" }).state;
     state = dispatch(state, { type: "start_round", seed: 2026 }).state;
+    expect(state.phase).toBe("hero_intro");
+    for (const s of [0, 1, 2] as const) {
+      state = dispatch(state, { type: "confirm_intro", seat: s }).state;
+    }
+    expect(state.phase).toBe("bidding");
 
     const view0 = projectStateForSeat(state, 0);
     const serialized = JSON.stringify(view0);
@@ -54,6 +59,11 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     }
 
     state = dispatch(state, { type: "place_bid", seat: 0, bid: 6 }).state;
+    // Sealed bid: seat 1 sees -1 for seat 0 while bidding is still in progress
+    expect(projectStateForSeat(state, 1).bids[0]).toBe(-1);
+    expect(projectStateForSeat(state, 0).bids[0]).toBe(6);
+    state = dispatch(state, { type: "place_bid", seat: 1, bid: 0 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 2, bid: 0 }).state;
     const revealedView = projectStateForSeat(state, 1);
     expect(revealedView.revealedBottomCards).toHaveLength(3);
   });
@@ -68,7 +78,12 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
       ],
     });
     state = dispatch(state, { type: "start_round", seed: 3030, startingBidder: 0 }).state;
+    for (const s of [0, 1, 2] as const) {
+      state = dispatch(state, { type: "confirm_intro", seat: s }).state;
+    }
     state = dispatch(state, { type: "place_bid", seat: 0, bid: 6 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 1, bid: 0 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 2, bid: 0 }).state;
     state = dispatch(state, { type: "confirm_landlord" }).state;
     while (state.phase === "doubling") {
       state = dispatch(state, { type: "choose_double", seat: state.currentSeat, factor: 1 }).state;
@@ -156,8 +171,13 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
         totalSteps += 1;
         expect(steps).toBeLessThan(800);
 
-        if (state.phase === "bidding") {
-          const seat = state.currentSeat;
+        if (state.phase === "hero_intro") {
+          const seat = ([0, 1, 2] as const).find((s) => !state.introConfirmed[s])!;
+          res = dispatch(state, { type: "confirm_intro", seat });
+          expect(res.ok, res.error?.message).toBe(true);
+          state = res.state;
+        } else if (state.phase === "bidding") {
+          const seat = state.bidEligibleSeats.find((s) => state.bids[s] === null)!;
           const view = projectStateForSeat(state, seat);
           const t0 = performance.now();
           const bid = decideBid(view);
@@ -249,6 +269,8 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
             res = dispatch(state, { type: "rachel_draw", seat });
           } else if (action.type === "rachel_pick") {
             res = dispatch(state, { type: "rachel_pick", seat, cardIds: action.cardIds });
+          } else if (action.type === "switch_decree") {
+            res = dispatch(state, { type: "switch_decree", seat, decreeId: action.decreeId });
           } else if (action.type === "play_cards") {
             res = dispatch(state, {
               type: "play_cards",
