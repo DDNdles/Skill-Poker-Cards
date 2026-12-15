@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "echo \"No unit tests in client; verified via typecheck, build, and browser E2E\""
+    "test": "vitest run src/paper/audio/logic.test.ts"
   },
   "dependencies": {
     "@skill-poker/game-core": "workspace:*",

@@ -198,6 +198,54 @@
         </svg>
         <span class="caption">声音开</span>
       </button>
+      <button
+        class="audio-mixer-toggle"
+        id="audio-mixer-toggle"
+        type="button"
+        aria-label="打开音量调节"
+        aria-expanded="false"
+        aria-controls="audio-mixer"
+        title="音量调节"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16"/>
+          <circle cx="9" cy="6" r="2"/>
+          <circle cx="15" cy="12" r="2"/>
+          <circle cx="8" cy="18" r="2"/>
+        </svg>
+      </button>
+      <section
+        class="audio-mixer"
+        id="audio-mixer"
+        aria-labelledby="audio-mixer-title"
+        aria-label="音量调节"
+        hidden
+      >
+        <div class="audio-mixer-card">
+          <div class="audio-mixer-heading">
+            <h2 id="audio-mixer-title">剧场音量</h2>
+            <button class="audio-mixer-close" type="button" data-audio-close aria-label="关闭音量调节">×</button>
+          </div>
+          <label class="audio-slider-row" for="audio-master-volume">
+            <span>总音量</span>
+            <input id="audio-master-volume" type="range" min="0" max="1" step="0.01" />
+            <output data-audio-value="audio-master-volume">72%</output>
+          </label>
+          <label class="audio-slider-row" for="audio-sfx-volume">
+            <span>牌局音效</span>
+            <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" />
+            <output data-audio-value="audio-sfx-volume">76%</output>
+          </label>
+          <label class="audio-slider-row" for="audio-bgm-volume">
+            <span>剧场配乐</span>
+            <input id="audio-bgm-volume" type="range" min="0" max="1" step="0.01" />
+            <output data-audio-value="audio-bgm-volume">30%</output>
+          </label>
+          <button class="audio-bgm-toggle" id="audio-bgm-toggle" type="button" aria-pressed="false">
+            仅关配乐
+          </button>
+        </div>
+      </section>
 
       <section class="character-screen" aria-labelledby="character-title">
         <div class="selection-heading">

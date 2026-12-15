@@ -1114,6 +1114,7 @@ export class PaperVfxEngine {
      HeroCutInBanner — Reusable P5 Ultimate (780-900ms) & Snap (460-540ms)
      -------------------------------------------------------------------------- */
   playHeroCutIn(spec: HeroCutInSpec): void {
+    PaperSound.playHeroStinger(spec.characterId, spec.side ?? "center");
     if (this.activeCutIn && this.activeCutIn.isConnected) {
       const prev = this.activeCutIn;
       prev.classList.add("is-out");
@@ -1179,8 +1180,8 @@ export class PaperVfxEngine {
   /* --------------------------------------------------------------------------
      1. COMBO VFX (Bomb / Rocket / Straight / Double Straight / David Harp / Airplane / 4+2 / Long Surge)
      -------------------------------------------------------------------------- */
-  playBomb(multiplier: number): void {
-    PaperSound.play("bomb");
+  playBomb(multiplier: number, side: VfxSeatSide = "player"): void {
+    PaperSound.play("bomb", { seat: side, multiplier });
     const anchors = this.getAnchors();
     const localCx = anchors.mat.width / 2;
     const localCy = anchors.mat.height * 0.49;
@@ -1225,8 +1226,8 @@ export class PaperVfxEngine {
     });
   }
 
-  playRocket(multiplier: number): void {
-    PaperSound.play("rocket");
+  playRocket(multiplier: number, side: VfxSeatSide = "player"): void {
+    PaperSound.play("rocket", { seat: side });
     const anchors = this.getAnchors();
     const localCx = anchors.mat.width / 2;
     const localCy = anchors.mat.height * 0.49;
@@ -1325,7 +1326,7 @@ export class PaperVfxEngine {
       return;
     }
 
-    PaperSound.play("straight");
+    PaperSound.play("combo_straight", { seat: side, cardCount: cards.length });
     const anchors = this.getAnchors();
     const isDouble = kind === "double_straight";
 
@@ -1426,7 +1427,7 @@ export class PaperVfxEngine {
   }
 
   playDavidHarpStraight(cards: readonly Card[], side: VfxSeatSide = "player"): void {
-    PaperSound.play("harp");
+    PaperSound.play("harp", { seat: side, cardCount: cards.length });
     const anchors = this.getAnchors();
     const sorted = [...cards].sort((a, b) => a.rankValue - b.rankValue);
     const ranks = sorted.length > 0 ? sorted.map((c) => c.rank) : ["3", "5", "7", "9", "J"];
@@ -1501,7 +1502,7 @@ export class PaperVfxEngine {
     kind: "airplane" | "airplane_single" | "airplane_pair",
     side: VfxSeatSide = "player",
   ): void {
-    PaperSound.play("plane");
+    PaperSound.play("combo_airplane", { seat: side, fromSeat: side, toSeat: side === "left" ? "right" : "left" });
     const anchors = this.getAnchors();
     const reverseDir = side === "right";
 
@@ -1616,8 +1617,8 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  playLongComboSurge(multiplier: number): void {
-    PaperSound.play("stamp");
+  playLongComboSurge(multiplier: number, side: VfxSeatSide = "player"): void {
+    PaperSound.play("multiplier_surge", { seat: side, multiplier });
     const anchors = this.getAnchors();
     this.bounceMultiplier(true);
     this.kickShake("light", -1, 1);
@@ -1653,6 +1654,7 @@ export class PaperVfxEngine {
      2. BIDDING & LANDLORD CORONATION
      -------------------------------------------------------------------------- */
   playBid(side: VfxSeatSide, bid: BidValue, characterId: CharacterId): void {
+    PaperSound.playBid(bid, side);
     const anchors = this.getAnchors();
     const seatPt = anchors.seats[side];
     const ax = clamp(
@@ -1667,7 +1669,6 @@ export class PaperVfxEngine {
     );
 
     if (bid === 0) {
-      PaperSound.play("pass");
       const stamp = document.createElement("div");
       stamp.className = "vfx-bid-stamp";
       stamp.style.setProperty("--ax", `${ax}px`);
@@ -1679,7 +1680,6 @@ export class PaperVfxEngine {
     }
 
     if (bid <= 4) {
-      PaperSound.play("stamp");
       const stamp = document.createElement("div");
       stamp.className = "vfx-bid-stamp";
       stamp.style.setProperty("--ax", `${ax}px`);
@@ -2676,7 +2676,7 @@ export class PaperVfxEngine {
      5. TWO BOUNDED EXPANSIONS: Low-Card Alert & Settlement Victory/Defeat Finale
      -------------------------------------------------------------------------- */
   playLowCardAlert(side: VfxSeatSide, remaining: 1 | 2): void {
-    PaperSound.play("stamp");
+    PaperSound.playLowCardAlert(side, remaining);
     const anchors = this.getAnchors();
     const pt = anchors.seats[side];
     const ax = clamp(
@@ -2703,7 +2703,7 @@ export class PaperVfxEngine {
   }
 
   playRoundSettlement(won: boolean): void {
-    PaperSound.play(won ? "bell" : "stamp");
+    PaperSound.playRoundSettlement(won);
     const anchors = this.getAnchors();
 
     // Dual side confetti cannons on Canvas
@@ -2769,10 +2769,10 @@ export class PaperVfxEngine {
   ): void {
     switch (combo.kind) {
       case "bomb":
-        if (!skipBombBecauseEventHandlesIt) this.playBomb(multiplier);
+        if (!skipBombBecauseEventHandlesIt) this.playBomb(multiplier, side);
         break;
       case "rocket":
-        if (!skipBombBecauseEventHandlesIt) this.playRocket(multiplier);
+        if (!skipBombBecauseEventHandlesIt) this.playRocket(multiplier, side);
         break;
       case "straight":
         this.playStraight(cards, "straight", characterId, side);

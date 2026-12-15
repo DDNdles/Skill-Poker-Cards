@@ -37,7 +37,7 @@ import {
   resolveAssetUrl,
 } from "../paper/cards.js";
 import { Motion, createPose, type AnimatedCard, type CardPose, type CardZone } from "../paper/motion.js";
-import { PaperSound } from "../paper/sound.js";
+import { bindAudioMixer, PaperSound } from "../paper/sound.js";
 import {
   PaperVfxEngine,
   type ShakeTier,
@@ -262,6 +262,8 @@ export class SkillPokerApp {
   private lastRachelPoolKey = "";
   private lastDecreeKey = "";
   private readonly vfx: PaperVfxEngine;
+  private countdownTimerKey = "";
+  private lastCountdownSecond = -1;
 
   constructor(options?: SkillPokerAppOptions) {
     this.spectateMode = Boolean(options?.spectate);
@@ -289,6 +291,7 @@ export class SkillPokerApp {
     this.measure();
     this.initCards();
     this.bindEvents();
+    bindAudioMixer(PaperSound);
     this.updateSelectScreenUI();
     this.layout();
     this.exposeDebugHandle();
@@ -330,7 +333,7 @@ export class SkillPokerApp {
       btn.addEventListener("click", () => {
         if (!isPlayableCharacterId(def.id)) return;
         this.selectedHero = def.id;
-        PaperSound.play("slide");
+        PaperSound.play("ui_tap");
         this.updateSelectScreenUI();
         if (this.session && this.snapshot?.phase === "character_select") {
           void this.dispatchAction({ type: "select_character", characterId: def.id });
@@ -376,7 +379,7 @@ export class SkillPokerApp {
         return;
       }
       this.hovered = animated;
-      PaperSound.play("slide");
+      PaperSound.play("card_hover", { seat: "player" });
       this.layout();
     });
     animated.element.addEventListener("pointerleave", () => {
@@ -480,7 +483,7 @@ export class SkillPokerApp {
         const nextMode = tab.dataset.playMode === "online" ? "online" : "local";
         if (nextMode === this.playMode) return;
         this.playMode = nextMode;
-        PaperSound.play("slide");
+        PaperSound.play("ui_tab");
         this.onlineStatus.textContent = "";
         this.updateSelectScreenUI();
       });
@@ -501,7 +504,7 @@ export class SkillPokerApp {
       button.addEventListener("click", () => {
         const factor = Number(button.dataset.double);
         if (factor === 1 || factor === 2 || factor === 4) {
-          PaperSound.play(factor > 1 ? "stamp" : "pass");
+          PaperSound.play("ui_tap");
           void this.dispatchAction({ type: "choose_double", factor: factor as DoubleFactor });
         }
       });
@@ -525,7 +528,7 @@ export class SkillPokerApp {
       button.addEventListener("click", () => {
         const mode = button.dataset.reactionMode as ReactionMode | undefined;
         if (mode !== "AUTO" && mode !== "ON" && mode !== "OFF") return;
-        PaperSound.play("slide");
+        PaperSound.play("ui_tab");
         void this.dispatchAction({ type: "set_reaction_mode", mode });
       });
     }
@@ -588,8 +591,14 @@ export class SkillPokerApp {
 
     for (const button of document.querySelectorAll<HTMLElement>("[data-action]")) {
       const key = button.dataset.action;
-      if (key && actionHandlers[key]) {
-        button.addEventListener("click", actionHandlers[key]);
+      const handler = key ? actionHandlers[key] : undefined;
+      if (key && handler) {
+        button.addEventListener("click", () => {
+          if (key !== "audio") {
+            PaperSound.play(key === "surrender" ? "ui_warn" : "ui_tap");
+          }
+          handler();
+        });
       }
     }
   }
@@ -820,7 +829,7 @@ export class SkillPokerApp {
           this.resetLocalSkillDrafts();
           this.lastKnownAwakened = false;
           this.dealingAnimationActive = true;
-          PaperSound.play("riffle");
+          PaperSound.playDealSequence(10, "center");
           if (event.redealCount > 0) {
             this.showToast(`无人叫地主 · 第 ${event.redealCount} 次重新发牌`);
           }
@@ -832,9 +841,12 @@ export class SkillPokerApp {
           break;
         }
         case "LANDLORD_DECIDED": {
-          PaperSound.play("riffle");
           const side = this.getRelativeSeatKey(event.landlordSeat);
           const charId = this.getSeatCharacterId(event.landlordSeat);
+          PaperSound.play("landlord_fanfare", {
+            seat: side,
+            intensity: Math.max(0.5, event.bid / 3),
+          });
           this.vfx.playLandlordDecided(side, charId, event.bid);
           if (event.forced) {
             this.showToast("连续无人叫地主 · 首家以 1× 接任地主", 2800);
@@ -844,13 +856,16 @@ export class SkillPokerApp {
         case "DOUBLE_CHOSEN": {
           const text =
             event.factor === 4 ? "超级加倍 ×4!!" : event.factor === 2 ? "加倍 ×2!" : "不加倍";
-          PaperSound.play(event.factor > 1 ? "stamp" : "pass");
+          PaperSound.play(
+            event.factor === 4 ? "bid_3" : event.factor === 2 ? "bid_2" : "bid_0",
+            { seat: this.getRelativeSeatKey(event.seat) },
+          );
           this.showSeatBubbleByAbsoluteSeat(event.seat, text, 1800, event.factor > 1);
           break;
         }
         case "PLAYER_SURRENDERED": {
           const label = this.getRelativeLabelForSeat(event.seat);
-          PaperSound.play("pass");
+          PaperSound.play("ui_warn", { seat: this.getRelativeSeatKey(event.seat) });
           this.showToast(`${label}选择投降 · 本局提前按剩余手牌结算！`, 3400);
           break;
         }
@@ -862,19 +877,13 @@ export class SkillPokerApp {
           };
           const side = this.getRelativeSeatKey(event.seat);
           const charId = this.getSeatCharacterId(event.seat);
-          const hasDedicatedAudio =
-            !event.faceDown &&
-            (event.combo.kind === "bomb" ||
-              event.combo.kind === "rocket" ||
-              event.combo.kind === "straight" ||
-              event.combo.kind === "double_straight" ||
-              event.combo.kind === "airplane" ||
-              event.combo.kind === "airplane_single" ||
-              event.combo.kind === "airplane_pair" ||
-              event.combo.kind === "four_two_singles" ||
-              event.combo.kind === "four_two_pairs");
-          if (!hasDedicatedAudio) {
-            PaperSound.play("slam");
+          if (!event.faceDown) {
+            PaperSound.playCardPlay(
+              event.combo.kind,
+              event.cards.length,
+              side,
+              this.snapshot?.tableCombo !== null && this.snapshot?.tableCombo !== undefined,
+            );
           }
           if (!event.faceDown) {
             this.vfx.playCombo(
@@ -895,10 +904,12 @@ export class SkillPokerApp {
           break;
         }
         case "BOMB_TRIGGERED":
+          {
+          const side = this.getRelativeSeatKey(event.seat);
           if (event.kind === "rocket") {
-            this.vfx.playRocket(event.multiplier);
+            this.vfx.playRocket(event.multiplier, side);
           } else {
-            this.vfx.playBomb(event.multiplier);
+            this.vfx.playBomb(event.multiplier, side);
           }
           this.showToast(
             event.kind === "rocket"
@@ -907,8 +918,9 @@ export class SkillPokerApp {
             1900,
           );
           break;
+          }
         case "LONG_COMBO_SURGED":
-          this.vfx.playLongComboSurge(event.multiplier);
+          this.vfx.playLongComboSurge(event.multiplier, this.getRelativeSeatKey(event.seat));
           this.showToast(`📜 长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
           break;
         case "PASSED": {
@@ -953,7 +965,7 @@ export class SkillPokerApp {
               this.cutTargetIds.clear();
               this.snipIcon();
             }
-            PaperSound.play("slide");
+            PaperSound.play("ui_tap", { seat: this.getRelativeSeatKey(event.responderSeat) });
           }
           break;
         case "CAESAR_CUT": {
@@ -976,6 +988,9 @@ export class SkillPokerApp {
           break;
         }
         case "REACTION_HESITATED":
+          if (this.getSeatCharacterId(event.seat) === "caesar") {
+            PaperSound.playCaesarHesitation(this.getRelativeSeatKey(event.seat));
+          }
           this.showSeatBubbleByAbsoluteSeat(event.seat, "✂ 暂且放过…", 750, true);
           break;
         case "RESPONSE_WINDOW_CLOSED":
@@ -1016,7 +1031,7 @@ export class SkillPokerApp {
           }
           break;
         case "PALLAS_TRAPS_PLACED": {
-          PaperSound.play("slide");
+          PaperSound.play("ui_tap", { seat: this.getRelativeSeatKey(event.seat) });
           const label = this.getRelativeLabelForSeat(event.seat);
           if (event.placedCount > 0) {
             this.showSeatBubbleByAbsoluteSeat(event.seat, `伏兵 ×${event.placedCount}`, 1200);
@@ -1242,6 +1257,13 @@ export class SkillPokerApp {
     const prevScreen = this.screen;
     this.snapshot = snapshot;
     this.roomInfo = roomInfo;
+    PaperSound.updateGameState({
+      phase: snapshot.phase,
+      multiplier: snapshot.multiplier,
+      handCounts: snapshot.seats.map((seat) => seat.handCount),
+      revolutionActive: snapshot.tableRuleState.revolutionActive,
+      responseWindowActive: snapshot.pendingResolve !== null,
+    });
 
     if (snapshot.phase === "character_select") {
       this.screen = "select";
@@ -2396,7 +2418,7 @@ export class SkillPokerApp {
             btn.addEventListener("click", () => {
               if (this.rachelDraftIds.has(card.id)) this.rachelDraftIds.delete(card.id);
               else this.rachelDraftIds.add(card.id);
-              PaperSound.play("slide");
+              PaperSound.play("card_select", { selectedCount: this.rachelDraftIds.size });
               this.syncInteractionControls(snapshot);
             });
             return btn;
@@ -2664,7 +2686,14 @@ export class SkillPokerApp {
     this.clearCountdownInterval();
     const timer = roomInfo.timer;
     if (!timer || timer.kind !== "pending_resolve" || timer.seat !== roomInfo.mySeat) {
+      this.countdownTimerKey = "";
+      this.lastCountdownSecond = -1;
       return;
+    }
+    const timerKey = `${timer.startedAt}:${timer.durationMs}:${timer.seat}`;
+    if (timerKey !== this.countdownTimerKey) {
+      this.countdownTimerKey = timerKey;
+      this.lastCountdownSecond = -1;
     }
 
     const ring = this.isMyCaesarWindow()
@@ -2688,7 +2717,12 @@ export class SkillPokerApp {
       const remainingMs = endTime - Date.now();
       if (remainingMs <= 2000 && remainingMs > 0) {
         ring.hidden = false;
-        secEl.textContent = String(Math.ceil(remainingMs / 1000));
+        const seconds = Math.ceil(remainingMs / 1000);
+        secEl.textContent = String(seconds);
+        if (seconds !== this.lastCountdownSecond) {
+          this.lastCountdownSecond = seconds;
+          PaperSound.play("countdown", { seat: this.getRelativeSeatKey(timer.seat) });
+        }
       } else {
         ring.hidden = true;
       }
@@ -2752,7 +2786,7 @@ export class SkillPokerApp {
     if (!this.isMyTrapSetup()) return;
     if (this.trapDraftIds.has(id)) {
       this.trapDraftIds.delete(id);
-      PaperSound.play("slide");
+      PaperSound.play("card_deselect", { selectedCount: this.trapDraftIds.size + 1 });
       return;
     }
     if (this.trapDraftIds.size >= 2) {
@@ -2760,7 +2794,7 @@ export class SkillPokerApp {
       return;
     }
     this.trapDraftIds.add(id);
-    PaperSound.play("slide");
+    PaperSound.play("card_select", { selectedCount: this.trapDraftIds.size });
   }
 
   private async confirmTrapSetup(skip: boolean): Promise<void> {
@@ -2784,7 +2818,7 @@ export class SkillPokerApp {
     }
     if (this.hectorBurnIds.has(id)) {
       this.hectorBurnIds.delete(id);
-      PaperSound.play("slide");
+      PaperSound.play("card_deselect", { selectedCount: this.hectorBurnIds.size + 1 });
       return;
     }
     if (this.hectorBurnIds.size >= 2) {
@@ -2792,7 +2826,7 @@ export class SkillPokerApp {
       return;
     }
     this.hectorBurnIds.add(id);
-    PaperSound.play("slide");
+    PaperSound.play("card_select", { selectedCount: this.hectorBurnIds.size });
   }
 
   private cancelHectorBurn(): void {
@@ -2865,7 +2899,7 @@ export class SkillPokerApp {
     const kind = this.bluffDraft.kindOptions[this.bluffDraft.kindIdx]!;
     const [minR, maxR] = bluffRankBoundsForKind(kind);
     this.bluffDraft.mainRank = Math.max(minR, Math.min(maxR, this.bluffDraft.mainRank));
-    PaperSound.play("slide");
+    PaperSound.play("ui_tab");
     if (this.snapshot) this.syncInteractionControls(this.snapshot);
   }
 
@@ -2874,7 +2908,7 @@ export class SkillPokerApp {
     const kind = this.bluffDraft.kindOptions[this.bluffDraft.kindIdx]!;
     const [minR, maxR] = bluffRankBoundsForKind(kind);
     this.bluffDraft.mainRank = Math.max(minR, Math.min(maxR, this.bluffDraft.mainRank + delta));
-    PaperSound.play("slide");
+    PaperSound.play("ui_tab");
     if (this.snapshot) this.syncInteractionControls(this.snapshot);
   }
 
@@ -2923,6 +2957,7 @@ export class SkillPokerApp {
       .map((c) => c.id);
     if (cardIds.length === 0) {
       this.showToast("请先点击或划选要打出的手牌");
+      PaperSound.play("ui_invalid");
       return;
     }
 
@@ -2935,6 +2970,7 @@ export class SkillPokerApp {
     if (res && !res.ok) {
       this.ogierRevolutionArmed = prevRev;
       this.syncHUD(this.snapshot, this.roomInfo!);
+      PaperSound.play("ui_invalid");
     }
   }
 
@@ -2970,7 +3006,7 @@ export class SkillPokerApp {
     if (rawMoves.length === 0) {
       this.selectedIds.clear();
       this.layout();
-      PaperSound.play("pass");
+      PaperSound.play("ui_invalid");
       this.showToast("当前没有可压过桌面的合法牌，可点击「过牌」", 2400);
       return;
     }
@@ -3002,7 +3038,7 @@ export class SkillPokerApp {
     this.hintCursor = (this.hintCursor + 1) % scored.length;
 
     this.selectedIds = new Set(chosen.move.map((c) => c.id));
-    PaperSound.play("slide");
+    PaperSound.play("card_select", { selectedCount: this.selectedIds.size });
     this.layout();
   }
 
@@ -3023,7 +3059,7 @@ export class SkillPokerApp {
       this.surrenderConfirmUntil = now + 3500;
       this.surrenderBtn.classList.add("is-confirming");
       this.surrenderBtn.textContent = "确认投降?";
-      PaperSound.play("slide");
+      PaperSound.play("ui_warn");
       this.showToast("再次点击「确认投降?」将立即认输并按当前余牌结算", 3200);
       if (this.surrenderResetTimer !== null) clearTimeout(this.surrenderResetTimer);
       this.surrenderResetTimer = setTimeout(() => this.resetSurrenderConfirm(), 3600);
@@ -3040,7 +3076,7 @@ export class SkillPokerApp {
       return;
     }
     this.inspectedSeat = side;
-    PaperSound.play("slide");
+    PaperSound.play("ui_tap", { seat: side });
     this.renderHeroInspector();
   }
 
@@ -3136,7 +3172,7 @@ export class SkillPokerApp {
       }
       this.cutTargetIds.add(animated.id);
     }
-    PaperSound.play("slide");
+    PaperSound.play("card_select", { selectedCount: this.cutTargetIds.size });
     this.layout();
   }
 
@@ -3211,7 +3247,7 @@ export class SkillPokerApp {
           return;
         }
         this.ogierRevolutionArmed = !this.ogierRevolutionArmed;
-        PaperSound.play("slide");
+        PaperSound.play("ui_tab");
         this.showToast(
           this.ogierRevolutionArmed
             ? this.snapshot.tableRuleState.revolutionActive
@@ -3286,7 +3322,7 @@ export class SkillPokerApp {
         }
         this.hectorBurnMode = true;
         this.hectorBurnIds.clear();
-        PaperSound.play("slide");
+        PaperSound.play("ui_tab");
         this.layout();
         return;
       case "joker_red":
@@ -3330,9 +3366,10 @@ export class SkillPokerApp {
   private toggleHandCardSelection(id: string, force?: boolean): void {
     const next = force ?? !this.selectedIds.has(id);
     if (this.selectedIds.has(id) === next) return;
+    const countBefore = this.selectedIds.size;
     if (next) this.selectedIds.add(id);
     else this.selectedIds.delete(id);
-    PaperSound.play("slide");
+    PaperSound.playCardSelection(next, next ? this.selectedIds.size : countBefore, "player");
   }
 
   private clearSelections(): void {
@@ -3918,5 +3955,12 @@ export class SkillPokerApp {
       }),
       triggerVfxDemo: (name: string) => this.triggerVfxDemo(name),
     });
+    if (this.sandboxEnabled) {
+      window.__SKILL_POKER_AUDIO__ = Object.freeze({
+        play: (cue, options) => PaperSound.play(cue, options),
+        setBgmMood: (mood) => PaperSound.setBgmMood(mood),
+        getDiagnostics: () => PaperSound.getDiagnostics(),
+      });
+    }
   }
 }
