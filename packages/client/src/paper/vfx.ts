@@ -2553,7 +2553,7 @@ export class PaperVfxEngine {
     side: VfxSeatSide,
     summary: string,
   ): void {
-    PaperSound.play(caughtLying ? "bomb" : "bell");
+    PaperSound.play(caughtLying ? "bomb" : "bell", { seat: side });
     const anchors = this.getAnchors();
 
     const launch = (): void => {

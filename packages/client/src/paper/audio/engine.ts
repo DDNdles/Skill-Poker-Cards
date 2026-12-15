@@ -229,13 +229,19 @@ export class PaperSoundEngine {
     try {
       const context = new AudioContext();
       this.context = context;
-      this.buses = new AudioBusSystem(context);
+      const buses = new AudioBusSystem(context);
+      this.buses = buses;
       this.initialPreferences = this.buses.currentPreferences;
       this.synthBank = new SynthBank(context);
       this.sampleLoader ??= new SampleLoader();
-      this.instrumentBank = new InstrumentBank(this.sampleLoader);
+      const sampleLoader = this.sampleLoader;
+      const instrumentBank = new InstrumentBank(sampleLoader);
+      this.instrumentBank = instrumentBank;
       void this.synthBank.prepare().catch(() => {});
-      void this.sampleLoader.decodeAll(context).catch(() => {});
+      void sampleLoader
+        .decodeAll(context)
+        .then(() => instrumentBank.prepare(context, buses))
+        .catch(() => {});
       this.bindVisibility();
     } catch {
       this.context = null;
@@ -612,43 +618,7 @@ export class PaperSoundEngine {
     track: AudioTrack,
     seat: AudioSeat,
   ): void {
-    const context = this.context;
-    const buses = this.buses;
-    const buffers = this.instrumentBank?.get(instrument) ?? [];
-    const anchorMidis: Readonly<Record<"harp" | "brass" | "pizzicato", readonly number[]>> = {
-      harp: [48, 52, 55, 72, 76],
-      brass: [24, 38, 41, 45, 48],
-      pizzicato: [24, 48, 62, 52, 55],
-    };
-    if (!context || !buses || context.state !== "running" || buffers.length === 0) return;
-
-    const targetMidi = 69 + 12 * Math.log2(frequency / 440);
-    const anchors = anchorMidis[instrument];
-    let selectedIndex = 0;
-    let smallestDistance = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < buffers.length; index += 1) {
-      const distance = Math.abs((anchors[index] ?? 60) - targetMidi);
-      if (distance < smallestDistance) {
-        selectedIndex = index;
-        smallestDistance = distance;
-      }
-    }
-    const buffer = buffers[selectedIndex];
-    if (!buffer) return;
-    const source = context.createBufferSource();
-    const envelope = context.createGain();
-    source.buffer = buffer;
-    source.playbackRate.value = 2 ** ((targetMidi - (anchors[selectedIndex] ?? 60)) / 12);
-    envelope.gain.setValueAtTime(0.0001, time);
-    envelope.gain.linearRampToValueAtTime(level, time + 0.004);
-    envelope.gain.setTargetAtTime(0.0001, time + 0.035, Math.max(0.025, duration / 5));
-    source.connect(envelope);
-    const route = buses.createVoiceRoute(track, seat, 0.08);
-    envelope.connect(route.panner);
-    const endTime = time + Math.min(duration, buffer.duration) + 0.02;
-    this.trackVoice(source, [envelope], route, endTime);
-    source.start(time);
-    source.stop(endTime);
+    this.instrumentBank?.play(instrument, frequency, time, duration, level, seat);
   }
 
   private playBrass(

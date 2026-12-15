@@ -57,8 +57,10 @@ settings. Their target peak is -6 dBFS.
 
 `manifest.ts` registers all hover, tap, card flick, card slide, card slam, chip
 clink, wood knock, and instrument files. The loader prefetches local bytes before
-audio unlock and decodes them after the first user gesture. Runtime sample
-requests use the configured Vite base path and do not contact a CDN.
+audio unlock and decodes them after the first user gesture. `smplr` receives the
+decoded harp, horn, and pizzicato anchor buffers directly and routes its output
+through the stinger bus and seat panners. No preset URL or remote soundfont is
+used.
 
 These requested recordings were not present in the obtainable Kenney pack or
 the selected VSCO-2-CE folders and remain unregistered:
