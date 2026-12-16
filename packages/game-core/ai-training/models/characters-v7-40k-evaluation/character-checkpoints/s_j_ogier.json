@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "s_j_ogier",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -12.3372,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.8664614,
+      0.6250453,
+      0.23222588,
+      0.54099977,
+      1.17131793,
+      0.25048974,
+      2.5,
+      1.64736032,
+      -0.18221642
+    ]
+  }
+}

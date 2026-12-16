@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "c_k_alexandre",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": 17.2302,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.73259664,
+      0.04742445,
+      1.01480496,
+      0.71463686,
+      -0.49974176,
+      0.55210173,
+      1.30303621,
+      0.05508273,
+      -0.18546975
+    ]
+  }
+}

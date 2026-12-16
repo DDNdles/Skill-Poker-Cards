@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "s_k_david",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -14.6253,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.77478158,
+      0.57132053,
+      0.55276948,
+      0.34100908,
+      -0.02809434,
+      -0.30179039,
+      2.09525728,
+      0.00883881,
+      -0.17652534
+    ]
+  }
+}

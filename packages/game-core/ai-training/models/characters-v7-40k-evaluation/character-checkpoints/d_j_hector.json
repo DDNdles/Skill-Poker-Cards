@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "d_j_hector",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": 90.8184,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.46332157,
+      0.72301328,
+      0.87003428,
+      0.42692658,
+      0.77907586,
+      -0.08495128,
+      2.5,
+      2.5,
+      -0.22838171
+    ]
+  }
+}

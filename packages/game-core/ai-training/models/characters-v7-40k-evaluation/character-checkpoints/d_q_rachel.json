@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "d_q_rachel",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -36.3086,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.34249556,
+      0.39772239,
+      0.48840043,
+      1.20149851,
+      0.25961709,
+      0.1387696,
+      -0.40306434,
+      -0.54927665,
+      -0.04067776
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "s_q_pallas",
+  "trainingGames": 40000,
+  "evaluationSeed": 3718278273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -13.34,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.56736743,
+      0.79859817,
+      0.7691443,
+      0.31153366,
+      0.57360148,
+      0.34904587,
+      1.1442976,
+      -0.3451941,
+      -0.16914333
+    ]
+  }
+}
