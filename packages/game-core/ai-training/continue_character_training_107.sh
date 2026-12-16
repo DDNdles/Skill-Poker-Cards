@@ -29,5 +29,10 @@ for GAMES_PER_CHARACTER in 40000 60000 80000 100000; do
     --baseline "$PROJECT_DIR/models/strong.json"
   cp "$OUTPUT_DIR/character-policies.json" \
     "$OUTPUT_DIR/character-policies-$GAMES_PER_CHARACTER.json"
+  if "$PYTHON" -c 'import json, sys; from pathlib import Path; report = json.loads(Path(sys.argv[1]).read_text()); sys.exit(not report["passesEveryCharacterTarget"])' \
+    "$OUTPUT_DIR/evaluation-140000-10000-per-character-deterministic-scale-1.json"; then
+    echo "All 14 character policies passed the 10,000-game target."
+    break
+  fi
 done
 date -Is
