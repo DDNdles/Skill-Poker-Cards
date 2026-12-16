@@ -45,7 +45,6 @@ const HERO_CUES: Readonly<Record<HeroCue, true>> = {
 
 const HARP_NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51] as const;
 const PENTATONIC = HARP_NOTES;
-const SELECT_MARIMBA_NOTES = [392, 440, 493.88, 587.33, 659.25, 783.99, 880, 987.77] as const;
 
 export class PaperSoundEngine {
   private context: AudioContext | null = null;
@@ -332,28 +331,17 @@ export class PaperSoundEngine {
       case "card_deselect": {
         const pitch = selectionPitchRatio(options.selectedCount ?? 1, name === "card_deselect");
         const isSelect = name === "card_select";
+        const naturalRate = isSelect
+          ? Math.min(1.18, 0.98 + (pitch - 1) * 0.45)
+          : 0.86;
         this.playAsset(
           "card_slide",
           "sfx",
           seat,
-          isSelect ? 0.36 : 0.3,
+          isSelect ? 0.42 : 0.34,
           now,
-          0.08,
-          isSelect ? pitch : 0.88,
-        );
-        const noteIndex = Math.max(
-          0,
-          Math.min(SELECT_MARIMBA_NOTES.length - 1, (options.selectedCount ?? 1) - 1),
-        );
-        const marimbaNote = SELECT_MARIMBA_NOTES[noteIndex] ?? 392;
-        this.playInstrumentNote(
-          "marimba",
-          isSelect ? marimbaNote : marimbaNote * 0.78,
-          now + 0.008,
-          0.22,
-          isSelect ? 0.1 : 0.075,
-          "ui",
-          seat,
+          0.07,
+          naturalRate,
         );
         return;
       }
@@ -382,8 +370,8 @@ export class PaperSoundEngine {
         this.playAsset("card_place", "sfx", seat, 0.38, now, 0.09, 1.14);
         return;
       case "pass":
-        this.playAsset("wood_knock", "sfx", seat, 0.4, now, 0.09, 0.96);
-        this.playAsset("wood_knock", "sfx", seat, 0.3, now + 0.095, 0.09, 0.88);
+        this.playAsset("felt_pat", "sfx", seat, 0.34, now, 0.08, 0.94);
+        this.playAsset("pass_brush", "sfx", seat, 0.32, now + 0.018, 0.08, 0.98);
         return;
       case "countdown":
         this.playAsset("claves_hit", "ui", seat, 0.64, now, 0.06, 1.16);

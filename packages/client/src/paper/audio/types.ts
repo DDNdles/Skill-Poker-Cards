@@ -61,6 +61,8 @@ export type AudioAssetKey =
   | "book_flip"
   | "blade_slice"
   | "metal_latch"
+  | "pass_brush"
+  | "felt_pat"
   // VSCO-2-CE / VCSL CC0 orchestral percussion one-shots
   | "timpani_lo"
   | "timpani_mid"

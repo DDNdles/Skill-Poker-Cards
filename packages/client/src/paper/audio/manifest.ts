@@ -67,6 +67,14 @@ export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readon
       "audio/sfx/metal-latch-01.ogg",
       "audio/sfx/metal-latch-02.ogg",
     ],
+    pass_brush: [
+      "audio/sfx/pass-brush-01.ogg",
+      "audio/sfx/pass-brush-02.ogg",
+    ],
+    felt_pat: [
+      "audio/sfx/felt-pat-01.ogg",
+      "audio/sfx/felt-pat-02.ogg",
+    ],
 
     // VSCO-2-CE CC0 orchestral percussion one-shots
     timpani_lo: ["audio/sfx/timpani-lo.ogg"],

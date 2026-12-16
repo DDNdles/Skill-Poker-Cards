@@ -1,6 +1,6 @@
 # Audio Asset Ledger
 
-The client bundles **105 local mono Ogg Vorbis recordings** at 44.1 kHz (~1.06 MB total). Vite copies `public/audio/` to the client build output, and runtime URLs use `import.meta.env.BASE_URL`.
+The client bundles **109 local mono Ogg Vorbis recordings** at 44.1 kHz (~1.08 MB total). Vite copies `public/audio/` to the client build output, and runtime URLs use `import.meta.env.BASE_URL`.
 
 All bundled recordings are **CC0 1.0 Universal (Public Domain)**, commercial-safe with zero royalty or attribution restrictions.
 
@@ -9,7 +9,7 @@ All bundled recordings are **CC0 1.0 Universal (Public Domain)**, commercial-saf
 1. **Kenney.nl CC0 Audio Packs** (*Casino Audio*, *Impact Sounds*, *RPG Audio*):
    - Studio-recorded poker cards (`card-place-01..04`, `card-shove-01..03`, `card-slide-01..04`, `card-fan-01..02`, `card-shuffle-01`)
    - Casino chips (`chip-lay-01..03`, `chip-stack-01..02`, `chip-collide-01..02`)
-   - Tabletop wood, book/cardstock, and clean metallic foley (`wood-knock-01..03`, `table-slam-01..02`, `impact-heavy-01..02`, `book-stamp-01..02`, `book-flip-01..02`, `blade-slice-01..02`, `metal-latch-01..02`)
+   - Tabletop wood, felt, book/cardstock, and clean metallic foley (`wood-knock-01..03`, `table-slam-01..02`, `impact-heavy-01..02`, `felt-pat-01..02`, `pass-brush-01..02`, `book-stamp-01..02`, `book-flip-01..02`, `blade-slice-01..02`, `metal-latch-01..02`)
 2. **VSCO-2-CE** (`sgossner/VSCO-2-CE`, CC0 1.0 Universal):
    - Sampled real acoustic instruments: `harp` (5 notes), `brass` (7 notes), `pizzicato` (5 notes), `violin` spiccato (7 notes), `marimba` (5 notes), `bassoon` staccato (5 notes), `clarinet` staccato (5 notes)
    - Orchestral percussion one-shots: `timpani-lo/mid/hi`, `bdrum-heavy/med`, `cymbal-crash`, `gong-hit`, `tubular-g4/c5`, `glock-c5/g5`, `anvil-hit`, `claves-hit`, `bell-theatre-01`, `snare-roll-01`
