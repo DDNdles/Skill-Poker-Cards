@@ -1,7 +1,6 @@
 import {
   CHARACTER_REGISTRY,
   CHARLES_DECREES,
-  NORMAL_RANKS,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
   boostRankInOrder,
@@ -12,7 +11,6 @@ import {
   checkAlexandreSacredCut,
   checkTableRuleConstraints,
   effectiveCompareRank,
-  findLegalCaesarCuts,
   findValidJokerRedWildRanks,
   formatComboLabel,
   generateLegalMoves,
@@ -176,7 +174,6 @@ export class SkillPokerApp {
   private readonly decreeSwitchActionsEl = queryRequired<HTMLElement>("#decree-switch-actions");
   private readonly wildBar = queryRequired<HTMLElement>("#wild-bar");
   private readonly wildPreviewEl = queryRequired<HTMLElement>("#wild-preview");
-  private readonly wildSourceRow = queryRequired<HTMLElement>("#wild-source-row");
   private readonly wildRankRow = queryRequired<HTMLElement>("#wild-rank-row");
   private readonly wildConfirmBtn = queryRequired<HTMLButtonElement>("#wild-confirm");
   private readonly trapBar = queryRequired<HTMLElement>("#trap-bar");
@@ -208,7 +205,6 @@ export class SkillPokerApp {
   private readonly judithTimerSec = queryRequired<HTMLElement>("#judith-timer-sec");
   private readonly caesarBar = queryRequired<HTMLElement>("#caesar-bar");
   private readonly caesarPreviewEl = queryRequired<HTMLElement>("#caesar-preview");
-  private readonly caesarPresetsEl = queryRequired<HTMLElement>("#caesar-presets");
   private readonly caesarConfirmBtn = queryRequired<HTMLButtonElement>("#caesar-confirm");
   private readonly caesarPassBtn = queryRequired<HTMLButtonElement>("#caesar-pass");
   private readonly caesarTimerRing = queryRequired<HTMLElement>("#caesar-timer-ring");
@@ -280,7 +276,6 @@ export class SkillPokerApp {
   private surrenderConfirmUntil = 0;
   private surrenderResetTimer: ReturnType<typeof setTimeout> | null = null;
   private inspectedSeat: RelativeSeatKey | null = null;
-  private lastCaesarPresetsKey = "";
   private hovered: AnimatedCard | null = null;
   private drag: DragState | null = null;
   private desk!: DeskMetrics;
@@ -452,6 +447,8 @@ export class SkillPokerApp {
           this.toggleTrapDraft(animated.id);
         } else if (this.hectorBurnMode) {
           this.toggleHectorBurnCard(animated.id);
+        } else if (this.wildDraft) {
+          this.handleWildDraftHandCardTap(animated);
         } else {
           this.toggleHandCardSelection(animated.id);
         }
@@ -824,7 +821,6 @@ export class SkillPokerApp {
     this.hintStateKey = "";
     this.lastRachelPoolKey = "";
     this.lastDecreeKey = "";
-    this.lastCaesarPresetsKey = "";
     this.resetSurrenderConfirm();
     this.closeHeroInspector();
   }
@@ -1886,6 +1882,23 @@ export class SkillPokerApp {
     });
   }
 
+  private isBottomSkillDockActive(): boolean {
+    if (this.spectateMode || this.screen !== "table" || !this.snapshot) return false;
+    const isMyTurn =
+      this.snapshot.phase === "turn_play" && this.snapshot.currentSeat === this.snapshot.viewerSeat;
+    const mySkill = this.snapshot.seats[this.snapshot.viewerSeat]?.skillState;
+    return (
+      this.isMyCaesarWindow() ||
+      this.isMyChallengeWindow() ||
+      this.isMyJudithWindow() ||
+      this.isMyTrapSetup() ||
+      (isMyTurn && this.wildDraft !== null && mySkill?.kind === "joker_red") ||
+      (isMyTurn && this.hectorBurnMode) ||
+      (isMyTurn && this.bluffDraft !== null) ||
+      (isMyTurn && mySkill?.kind === "rachel" && mySkill.draftPool.length > 0)
+    );
+  }
+
   private targetPose(card: AnimatedCard, zone: CardZone, index: number, length: number): CardPose {
     const { width, height, mat, deck, middle, stack, seats, compact, handStart, handEnd } = this.desk;
     const offset = index - (length - 1) / 2;
@@ -1901,12 +1914,17 @@ export class SkillPokerApp {
       const spread = Math.max(size, handEnd - handStart - size);
       const step = Math.min(size * 0.76, spread / Math.max(1, columns - 1));
       const focus = this.hovered === card && !this.drag;
+      const isWildTarget = this.wildDraft?.cardId === card.id;
       const raised =
         this.selectedIds.has(card.id) ||
         this.trapDraftIds.has(card.id) ||
         this.hectorBurnIds.has(card.id) ||
         (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id);
-      const lift = raised ? size * (compact ? 0.24 : 0.275) : focus ? size * 0.115 : 0;
+      const lift = raised
+        ? size * (compact ? 0.24 : 0.275) + (isWildTarget ? size * 0.075 : 0)
+        : focus
+          ? size * 0.115
+          : 0;
       const x = (handStart + handEnd) / 2 + position * step;
       const y = height * (compact ? 0.825 : 0.83);
       return createPose(
@@ -1924,16 +1942,21 @@ export class SkillPokerApp {
       if (this.screen === "result" || this.screen === "select") {
         return { ...middle, alpha: 0, lift: 0 };
       }
-      const size = middle.size * (length > 9 ? 0.83 : 1);
+      const dockActive = this.isBottomSkillDockActive();
+      const baseSize = middle.size * (length > 9 ? 0.83 : 1);
+      const size = dockActive && compact ? Math.max(44, baseSize * 0.88) : baseSize;
       const step = Math.min(
         size * 1.075,
         (mat.width * (compact ? 0.72 : 0.61) - size) / Math.max(1, length - 1),
       );
       const spread = length < 5 ? 6 : 4;
       const isMarkedCut = this.cutTargetIds.has(card.id);
+      const baseY = dockActive
+        ? mat.y + mat.height * (compact ? 0.34 : 0.39)
+        : middle.y;
       return createPose(
         middle.x + offset * step,
-        middle.y + Math.abs(unit) * size * 0.057 - (isMarkedCut ? size * 0.18 : 0),
+        baseY + Math.abs(unit) * size * 0.057 - (isMarkedCut ? size * (compact ? 0.12 : 0.16) : 0),
         size,
         unit * spread - 1.35 + (isMarkedCut ? -4 : 0),
         0,
@@ -2004,6 +2027,10 @@ export class SkillPokerApp {
       ...(this.roomInfo?.openMandatoryCardIds ?? []),
     ]);
 
+    const isMyWild = !this.spectateMode && this.wildDraft !== null && this.screen === "table";
+    const judithGiveId =
+      !this.spectateMode && this.isMyRedJokerThornWindow() ? this.getSelectedRedJokerGiveCardId() : null;
+
     for (const zone of ["discard", "left", "right", "stock", "played", "hand"] as const) {
       const pile = this.zones[zone];
       pile.forEach((card, index) => {
@@ -2021,6 +2048,8 @@ export class SkillPokerApp {
           isHandZone && (this.trapDraftIds.has(card.id) || confirmedTraps.has(card.id));
         const isBurn = zone === "hand" && this.hectorBurnIds.has(card.id);
         const isMandatory = isHandZone && mandatoryIds.has(card.id);
+        const isWildTarget = isMyWild && zone === "hand" && this.wildDraft?.cardId === card.id;
+        const isGiveTarget = zone === "hand" && judithGiveId === card.id;
         card.element.dataset.zone = zone;
         card.element.style.zIndex = String(ZONE_DEPTHS[zone] + index);
         card.element.style.pointerEvents = interactive ? "auto" : "none";
@@ -2029,11 +2058,14 @@ export class SkillPokerApp {
           "aria-hidden",
           String(zone !== "hand" && !(zone === "played" && this.screen === "table")),
         );
-        card.element.setAttribute("aria-pressed", String(isSelected));
+        card.element.setAttribute("aria-pressed", String(isSelected || this.cutTargetIds.has(card.id)));
         card.element.classList.toggle("selected", isSelected);
         card.element.classList.toggle("is-trapped", isTrapped);
         card.element.classList.toggle("burn-target", isBurn);
         card.element.classList.toggle("mandatory-card", isMandatory);
+        card.element.classList.toggle("wild-target", isWildTarget);
+        card.element.classList.toggle("give-target", isGiveTarget);
+        card.element.classList.toggle("cut-selectable", canCutTable && zone === "played");
         card.element.classList.toggle("cut-target", this.cutTargetIds.has(card.id));
         card.zone = zone;
 
@@ -2717,7 +2749,7 @@ export class SkillPokerApp {
       this.decreeBar.hidden = true;
     }
 
-    // 1b. Red Joker Wild Disguise Bar (百变小丑)
+    // 1b. Red Joker Wild Disguise Bar (百变小丑 — direct hand-card selection + legal ranks only)
     if (this.wildDraft && isMyTurn && this.screen === "table" && mySeat.skillState.kind === "joker_red") {
       const selectedCards = this.getSelectedCards(snapshot);
       const normalSelected = selectedCards.filter((c) => c.suit !== "JOKER");
@@ -2726,7 +2758,7 @@ export class SkillPokerApp {
         this.wildBar.hidden = true;
       } else {
         if (!normalSelected.some((c) => c.id === this.wildDraft!.cardId)) {
-          this.wildDraft = { cardId: normalSelected[0]!.id, asRank: null };
+          this.wildDraft = this.pickBestWildDraft(selectedCards, normalSelected, snapshot);
         }
         const wildCard = normalSelected.find((c) => c.id === this.wildDraft!.cardId) ?? normalSelected[0]!;
         const validRanks = findValidJokerRedWildRanks(selectedCards, wildCard.id, snapshot);
@@ -2738,31 +2770,15 @@ export class SkillPokerApp {
         }
 
         this.wildBar.hidden = false;
-        this.wildSourceRow.replaceChildren(
-          ...normalSelected.map((c) => {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = `wild-chip${c.isRed ? " is-red" : ""}${c.id === wildCard.id ? " is-selected" : ""}`;
-            btn.textContent = c.label;
-            btn.addEventListener("click", () => {
-              this.wildDraft = { cardId: c.id, asRank: null };
-              PaperSound.play("ui_tap");
-              this.syncInteractionControls(snapshot);
-            });
-            return btn;
-          }),
-        );
-
+        this.wildRankRow.hidden = validRanks.length === 0;
         this.wildRankRow.replaceChildren(
-          ...NORMAL_RANKS.map((rank) => {
-            const legal = validSet.has(rank);
+          ...validRanks.map((rank) => {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.className = `wild-chip${legal ? " is-legal" : ""}${this.wildDraft?.asRank === rank ? " is-selected" : ""}`;
+            btn.className = `wild-chip is-legal${this.wildDraft?.asRank === rank ? " is-selected" : ""}`;
             btn.textContent = rank;
-            btn.disabled = !legal;
             btn.addEventListener("click", () => {
-              if (!this.wildDraft || !legal) return;
+              if (!this.wildDraft) return;
               this.wildDraft.asRank = rank;
               PaperSound.play("card_select", { selectedCount: 1 });
               this.syncInteractionControls(snapshot);
@@ -2771,12 +2787,13 @@ export class SkillPokerApp {
           }),
         );
 
+        const switchTip = normalSelected.length > 1 ? " · 点已选手牌可换变身牌" : "";
         if (this.wildDraft.asRank) {
-          this.wildPreviewEl.textContent = `大王 百变小丑 · 将 ${wildCard.label} 伪装成 ${this.wildDraft.asRank}（不可凑炸弹）`;
+          this.wildPreviewEl.textContent = `${wildCard.label} → 伪装成 ${this.wildDraft.asRank}${switchTip}`;
           this.wildPreviewEl.className = "caesar-preview is-legal";
           this.wildConfirmBtn.disabled = false;
         } else {
-          this.wildPreviewEl.textContent = `当前选中 ${wildCard.label} 尚无合法非炸弹伪装方案 · 请切换要变身的牌或增减选牌`;
+          this.wildPreviewEl.textContent = `${wildCard.label} 暂无合法非炸弹变身 · 点手牌切换或增减选牌`;
           this.wildPreviewEl.className = "caesar-preview is-illegal";
           this.wildConfirmBtn.disabled = true;
         }
@@ -2914,68 +2931,20 @@ export class SkillPokerApp {
       this.judithBar.hidden = true;
     }
 
-    // 8. Caesar Cut Response Bar (enlarged + 1-click quick-cut presets!)
+    // 8. Caesar Cut Response Bar (slim dock — tap table cards directly to mark & cut)
     if (isCaesarWindow && snapshot.pendingResolve?.kind === "caesar_cut") {
       this.caesarBar.hidden = false;
       const maxRem = snapshot.pendingResolve.maxRemovable;
-      const presetKey = `${snapshot.tableCards.map((c) => c.id).join(",")}|${maxRem}`;
       const caesarCtx = buildCaesarRuleContext(snapshot.activeDecrees);
-      if (presetKey !== this.lastCaesarPresetsKey) {
-        this.lastCaesarPresetsKey = presetKey;
-        const legalCuts = findLegalCaesarCuts(snapshot.tableCards, maxRem, 28, caesarCtx);
-        const dedupedPresets: typeof legalCuts = [];
-        const seenComboSig = new Set<string>();
-        // Sort so the strongest reductions (fewest remaining cards, then lowest rank) appear first
-        const sortedCuts = legalCuts.slice().sort((a, b) => {
-          if (a.remainingCards.length !== b.remainingCards.length) {
-            return a.remainingCards.length - b.remainingCards.length;
-          }
-          return a.remainingCombo.mainRank - b.remainingCombo.mainRank;
-        });
-        for (const opt of sortedCuts) {
-          const sig = `${opt.remainingCombo.kind}:${opt.remainingCombo.mainRank}:${opt.remainingCards.length}`;
-          if (!seenComboSig.has(sig)) {
-            seenComboSig.add(sig);
-            dedupedPresets.push(opt);
-            if (dedupedPresets.length >= 4) break;
-          }
-        }
-        this.caesarPresetsEl.replaceChildren(
-          ...dedupedPresets.map((opt) => {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.className = "caesar-preset-btn";
-            const comboSpan = document.createElement("span");
-            comboSpan.className = "preset-combo";
-            comboSpan.textContent = `裁成 ${formatComboLabel(opt.remainingCombo)}`;
-            const cutSpan = document.createElement("span");
-            cutSpan.className = "preset-cut";
-            cutSpan.textContent = `-${opt.removeIds.length}张`;
-            btn.append(comboSpan, cutSpan);
-            btn.addEventListener("pointerenter", () => this.setCaesarHoverPreview(opt.removeIds));
-            btn.addEventListener("pointerleave", () => this.setCaesarHoverPreview([]));
-            btn.addEventListener("blur", () => this.setCaesarHoverPreview([]));
-            btn.addEventListener("click", () => {
-              this.setCaesarHoverPreview([]);
-              void this.dispatchAction({
-                type: "caesar_cut",
-                removeCardIds: [...opt.removeIds],
-              });
-            });
-            return btn;
-          }),
-        );
-      }
-
       const selectedList = [...this.cutTargetIds];
       if (selectedList.length === 0) {
-        this.caesarPreviewEl.textContent = `点选快捷裁切方案，或直接点选 1–${maxRem} 张桌牌`;
+        this.caesarPreviewEl.textContent = `直接点选场上 1–${maxRem} 张牌裁切`;
         this.caesarPreviewEl.className = "caesar-preview";
         this.caesarConfirmBtn.disabled = true;
       } else {
         const preview = previewCaesarCut(snapshot.tableCards, selectedList, maxRem, caesarCtx);
         if (preview.legal && preview.remainingCombo) {
-          this.caesarPreviewEl.textContent = `已选裁去 ${selectedList.length} 张 → ${formatComboLabel(preview.remainingCombo)}`;
+          this.caesarPreviewEl.textContent = `剪去 ${selectedList.length} 张 → ${formatComboLabel(preview.remainingCombo)}`;
           this.caesarPreviewEl.className = "caesar-preview is-legal";
           this.caesarConfirmBtn.disabled = false;
         } else {
@@ -2986,9 +2955,7 @@ export class SkillPokerApp {
       }
       this.caesarPassBtn.disabled = false;
     } else {
-      this.setCaesarHoverPreview([]);
       this.caesarBar.hidden = true;
-      this.lastCaesarPresetsKey = "";
     }
 
     // Double-receive banner
@@ -3070,7 +3037,7 @@ export class SkillPokerApp {
       } else if (isJudithWindow) {
         this.statusEl.textContent = "♥Q 带刺蔷薇响应窗口 · 选择摘刺或塞刺";
       } else if (isCaesarWindow) {
-        this.statusEl.textContent = "分而治之响应窗口 · 选择快捷方案或点选桌牌后确认裁切";
+        this.statusEl.textContent = "分而治之 · 直接点选场上牌后确认剪牌";
       } else if (snapshot.phase === "pending_resolve" && snapshot.pendingResolve) {
         const who = this.getRelativeLabelForSeat(snapshot.pendingResolve.responderSeat);
         const actionText =
@@ -3509,6 +3476,48 @@ export class SkillPokerApp {
     }
   }
 
+  private pickBestWildDraft(
+    selectedCards: readonly Card[],
+    normalSelected: readonly Card[],
+    snapshot: PlayerViewState,
+  ): { cardId: CardId; asRank: NormalCardRank | null } {
+    for (const c of normalSelected) {
+      const ranks = findValidJokerRedWildRanks(selectedCards, c.id, snapshot);
+      if (ranks.length > 0) {
+        return { cardId: c.id, asRank: ranks[0]! };
+      }
+    }
+    return { cardId: normalSelected[0]!.id, asRank: null };
+  }
+
+  private handleWildDraftHandCardTap(card: AnimatedCard): void {
+    if (!this.snapshot || !this.wildDraft) return;
+    if (this.selectedIds.has(card.id)) {
+      if (card.card.suit === "JOKER") {
+        this.toggleHandCardSelection(card.id, false);
+        this.showToast("大小王不可伪装变身，已取消选中", 1500);
+        return;
+      }
+      if (this.wildDraft.cardId === card.id) {
+        this.toggleHandCardSelection(card.id, false);
+        return;
+      }
+      // Directly switch which selected normal card is disguised
+      this.wildDraft = { cardId: card.id, asRank: null };
+      PaperSound.play("card_select", { selectedCount: 1, seat: "player" });
+      return;
+    }
+    // Tap an unselected hand card to include it in the combo
+    this.toggleHandCardSelection(card.id, true);
+    if (!this.wildDraft.asRank) {
+      const selectedCards = this.getSelectedCards(this.snapshot);
+      const normalSelected = selectedCards.filter((c) => c.suit !== "JOKER");
+      if (normalSelected.length > 0) {
+        this.wildDraft = this.pickBestWildDraft(selectedCards, normalSelected, this.snapshot);
+      }
+    }
+  }
+
   private openJokerRedWildDraft(): void {
     if (!this.snapshot) return;
     const selectedCards = this.getSelectedCards(this.snapshot);
@@ -3517,11 +3526,12 @@ export class SkillPokerApp {
       this.showToast("请先选中要打出的牌（须含至少 1 张普通牌），再点「百变小丑」选择伪装点数", 2400);
       return;
     }
-    this.wildDraft = { cardId: normalSelected[0]!.id, asRank: null };
+    this.wildDraft = this.pickBestWildDraft(selectedCards, normalSelected, this.snapshot);
     PaperSound.play("ui_tab");
     if (this.roomInfo) {
       this.syncHUD(this.snapshot, this.roomInfo);
     }
+    this.layout();
   }
 
   private cancelJokerRedWildDraft(): void {
@@ -3529,6 +3539,7 @@ export class SkillPokerApp {
     if (this.snapshot && this.roomInfo) {
       this.syncHUD(this.snapshot, this.roomInfo);
     }
+    this.layout();
   }
 
   private async confirmJokerRedWildPlay(): Promise<void> {
@@ -4031,7 +4042,7 @@ export class SkillPokerApp {
       case "caesar":
         if (this.isMyCaesarWindow()) {
           if (this.cutTargetIds.size > 0) void this.confirmCaesarCut();
-          else this.showToast("请直接点击一键剪牌按钮，或点选桌牌后确认削牌", SKILL_TOAST_MS);
+          else this.showToast("请直接点击场上的牌标记裁切，再点「确认剪牌」", SKILL_TOAST_MS);
         } else {
           this.showToast(
             `♦K 分而治之 · 剩余 ${sk.charges} 次 / ${sk.quota} 张削牌额度，在他人出牌后响应窗口内发动`,
@@ -4225,6 +4236,7 @@ export class SkillPokerApp {
     this.trapDraftIds.clear();
     this.hectorBurnMode = false;
     this.hectorBurnIds.clear();
+    this.wildDraft = null;
     this.bluffDraft = null;
     this.layout();
   }
@@ -4251,6 +4263,11 @@ export class SkillPokerApp {
     }
     if (this.hectorBurnMode) {
       this.toggleHectorBurnCard(card.id);
+      this.layout();
+      return;
+    }
+    if (this.wildDraft) {
+      this.handleWildDraftHandCardTap(card);
       this.layout();
       return;
     }
@@ -4381,13 +4398,6 @@ export class SkillPokerApp {
       },
       () => blades.forEach((blade) => blade.style.removeProperty("transform")),
     );
-  }
-
-  private setCaesarHoverPreview(cardIds: readonly string[]): void {
-    const previewSet = new Set(cardIds);
-    for (const card of this.zones.played) {
-      card.element.classList.toggle("cut-preview", previewSet.has(card.id));
-    }
   }
 
   private splitCardAnimation(card: AnimatedCard): void {

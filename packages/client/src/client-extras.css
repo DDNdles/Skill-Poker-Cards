@@ -62,8 +62,8 @@
 /* Corner AUTO / ON / OFF paper switch */
 .reaction-toggle {
   position: absolute;
-  top: 4.1%;
-  right: 11.4%;
+  top: 3.2%;
+  right: calc(3.5% + min(calc(5.5 * var(--sw)), calc(8.5 * var(--sh))) + 128px);
   z-index: 55;
   display: inline-flex;
   align-items: center;
@@ -708,35 +708,56 @@
   color: var(--card);
 }
 
-/* Inline Skill Bars on Felt Table */
+/* Unobstructed Skill Dock Layer (sibling of .table, above .hand-zone cards, constrained to table width) */
+.skill-dock-layer {
+  position: absolute;
+  z-index: 40;
+  top: var(--mat-top);
+  left: 50%;
+  translate: -50% 0;
+  width: var(--mat-width);
+  height: var(--mat-height);
+  pointer-events: none;
+}
+
+/* Inline Skill Bars anchored on lower felt rim above cards */
 .caesar-bar {
   position: absolute;
-  z-index: 36;
+  z-index: 40;
   left: 50%;
-  bottom: 6.4%;
+  bottom: 2.2%;
   translate: -50% 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: .55em .75em;
-  max-width: 88%;
-  padding: .48em .9em;
+  gap: .45em .68em;
+  max-width: 96%;
+  padding: .46em .86em;
   background: var(--card);
+  border: 2px solid var(--blue);
+  box-shadow: 3px 4px 0 rgb(41 78 143 / .34);
   clip-path: polygon(0.6% 2%, 99.4% 0, 99.4% 98%, 0.6% 100%);
   filter: url(#die) var(--raised);
-  animation: bubble-pop .25s var(--spring);
+  pointer-events: auto;
+  animation: bubble-pop .22s var(--spring);
 }
 
 .table-status {
   z-index: 26;
 }
 
-.toast {
-  z-index: 32;
-  max-width: min(86%, 720px);
+.toast.stage-toast {
+  position: absolute;
+  z-index: 48;
+  left: 50%;
+  top: calc(var(--mat-top) + var(--mat-height) - calc(3.2 * var(--sh)));
+  bottom: auto;
+  translate: -50% -100%;
+  max-width: min(calc(var(--mat-width) * 0.92), 680px);
   white-space: normal;
   text-align: center;
+  pointer-events: none;
 }
 
 .caesar-preview {
@@ -756,6 +777,7 @@
   display: inline-flex;
   align-items: center;
   gap: .42em;
+  flex-shrink: 0;
 }
 
 /* Enlarged Charles Decree Tablet Selector */
@@ -763,8 +785,8 @@
   bottom: auto;
   top: 50%;
   translate: -50% -50%;
-  width: min(92%, 860px);
-  max-width: 94%;
+  width: min(94%, 860px);
+  max-width: 96%;
   padding: 1.05em 1.25em;
   flex-direction: column;
   gap: .85em;
@@ -831,89 +853,33 @@
   }
 }
 
-/* Redesigned Layered Paper-Cut Caesar Tailor Cut Board */
+/* Slim Direct Tap-to-Cut Caesar Dock */
 .caesar-cut-bar {
-  bottom: 3.4%;
-  padding: .72em 1.15em .78em;
-  gap: .58em;
-  max-width: min(94%, 760px);
-  flex-direction: column;
-  background: var(--card);
-  border: 2.5px solid var(--blue);
-  box-shadow: 4px 5px 0 var(--blue), 8px 9px 0 rgb(27 28 30 / .24);
-  clip-path: polygon(0.5% 2%, 99.5% 0, 99.6% 98%, 0.4% 100%);
-}
-
-.caesar-head {
-  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: .55em .75em;
-  width: 100%;
-  padding-bottom: .45em;
-  border-bottom: 1.5px dashed rgb(41 78 143 / .38);
+  gap: .45em .7em;
+  padding: .5em .95em;
+  max-width: min(96%, 680px);
+  border: 2.5px solid var(--blue);
+  box-shadow: 3px 4px 0 var(--blue), 7px 8px 0 rgb(27 28 30 / .22);
 }
 
 .caesar-badge {
   display: inline-flex;
   align-items: center;
-  padding: .24em .68em;
+  flex-shrink: 0;
+  padding: .22em .62em;
   background: var(--red);
   color: var(--card);
-  font: 900 clamp(12px, calc(1.55 * var(--sh)), 15px)/1.1 var(--sans);
+  font: 900 clamp(11px, calc(1.48 * var(--sh)), 14px)/1.1 var(--sans);
   letter-spacing: .04em;
   clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
 }
 
 .caesar-cut-bar .caesar-preview {
-  font: 800 clamp(13px, calc(1.72 * var(--sh)), 16px)/1.25 var(--sans);
-}
-
-.caesar-presets {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .52em;
-}
-
-.caesar-preset-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: .5em;
-  padding: .42em .78em .44em .86em;
-  background: var(--paper);
-  color: var(--ink);
-  border: 2px solid var(--blue);
-  font: 900 clamp(12px, calc(1.6 * var(--sh)), 15px)/1.15 var(--sans);
-  clip-path: polygon(2% 0, 98% 3%, 99% 97%, 1% 100%);
-  box-shadow: 2px 3px 0 rgb(41 78 143 / .28);
-  transition: translate .16s var(--spring), background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
-}
-
-.caesar-preset-btn .preset-cut {
-  padding: .16em .46em;
-  background: var(--red);
-  color: var(--card);
-  font: 900 .84em/1.1 var(--mono);
-  clip-path: polygon(6% 0, 98% 5%, 94% 100%, 0 95%);
-}
-
-.caesar-preset-btn:hover {
-  translate: 0 -3px;
-  background: var(--blue);
-  border-color: var(--red);
-  color: var(--card);
-  box-shadow: 3px 5px 0 rgb(225 78 59 / .42);
-}
-
-.caesar-preset-btn:hover .preset-cut {
-  background: var(--mint);
-  color: var(--ink);
-}
-
-.caesar-bar-actions-lg {
-  gap: .7em;
+  font: 800 clamp(12px, calc(1.6 * var(--sh)), 15px)/1.2 var(--sans);
 }
 
 .paper-btn.btn-lg {
@@ -923,9 +889,9 @@
 }
 
 .countdown-ring-lg {
-  width: 2.15em;
-  height: 2.15em;
-  font: 900 clamp(13px, calc(1.75 * var(--sh)), 16px)/1 var(--mono);
+  width: 2em;
+  height: 2em;
+  font: 900 clamp(12px, calc(1.6 * var(--sh)), 15px)/1 var(--mono);
 }
 
 /* 0~6x Wide Bidding Chips & Doubling Panel */
@@ -996,8 +962,9 @@
   margin: .9em 0 .6em;
 }
 
-/* Action Rail Hint Button */
+/* Action Rail Hint Button & Guaranteed Above-Cards Stacking */
 .action-rail {
+  z-index: 42;
   gap: calc(1.05 * var(--sh));
 }
 
@@ -1227,14 +1194,16 @@
   50% { transform: scale(1.12); box-shadow: 0 0 0 6px rgb(225 78 59 / 0); }
 }
 
-.table:has(.caesar-bar:not([hidden])) .table-status,
-.table:has(.caesar-bar:not([hidden])) .double-receive {
+#app:has(.caesar-bar:not([hidden])) .table-status,
+#app:has(.caesar-bar:not([hidden])) .double-receive,
+#app:has(.caesar-bar:not([hidden])) .table-rules-strip,
+#app:has(.caesar-bar:not([hidden])) .play-origin-badge {
   visibility: hidden;
 }
 
-.table:has(.caesar-bar:not([hidden])) .toast {
-  top: 29%;
-  bottom: auto;
+#app:has(.caesar-bar:not([hidden])) .toast.stage-toast {
+  top: calc(var(--mat-top) + calc(1.2 * var(--sh)));
+  translate: -50% 0;
 }
 
 .action-cut .skill-ticket {
@@ -1244,6 +1213,19 @@
   justify-content: center;
   gap: 2px;
   line-height: 1.05;
+}
+
+.card.cut-selectable {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.card.cut-selectable:not(.cut-target) .face {
+  box-shadow: inset 0 0 0 2.5px rgb(225 78 59 / .78), 0 0 0 2px rgb(253 253 251 / .75);
+}
+
+.card.cut-selectable:hover .face {
+  box-shadow: inset 0 0 0 3px var(--red), 0 0 0 2px var(--card);
 }
 
 .card.cut-target .face,
@@ -1376,6 +1358,8 @@
 .trap-seal,
 .burn-seal,
 .mandatory-seal,
+.wild-pick-seal,
+.give-seal,
 .gen-stamp,
 .bluff-stamp {
   position: absolute;
@@ -1392,7 +1376,9 @@
 
 .trap-seal,
 .burn-seal,
-.mandatory-seal {
+.mandatory-seal,
+.wild-pick-seal,
+.give-seal {
   display: none;
   top: 42%;
   left: 4px;
@@ -1414,14 +1400,44 @@
   color: var(--card);
 }
 
+.wild-pick-seal {
+  top: 42%;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  background: var(--red);
+  color: var(--card);
+  border: 1.5px solid var(--card);
+}
+
+.give-seal {
+  top: 42%;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  background: var(--mint);
+  color: var(--ink);
+  border: 1.5px solid var(--blue);
+}
+
 .card.is-trapped .trap-seal,
 .card.burn-target .burn-seal,
-.card.mandatory-card .mandatory-seal {
+.card.mandatory-card .mandatory-seal,
+.card.wild-target .wild-pick-seal,
+.card.give-target .give-seal {
   display: inline-flex;
 }
 
 .card.is-trapped .face {
   box-shadow: inset 0 0 0 3.5px var(--red), inset -1px -3px #9c2b1f;
+}
+
+.card.wild-target .face {
+  box-shadow: inset 0 0 0 4px var(--red), inset -1px -3px #9c2b1f;
+}
+
+.card.give-target .face {
+  box-shadow: inset 0 0 0 3.5px var(--blue), inset -1px -3px #203c6c;
 }
 
 .card.burn-target .face {
@@ -1817,42 +1833,62 @@
 
 .wild-bar {
   flex-direction: column;
-  gap: 7px;
-  max-width: min(94%, 660px);
+  gap: 5px;
+  max-width: min(96%, 620px);
+  padding: .46em .86em;
 }
 
-.wild-source-row,
+.wild-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wild-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  max-width: 100%;
+}
+
 .wild-rank-row {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 5px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px 2px;
+  scrollbar-width: thin;
 }
 
 .wild-chip {
-  padding: 4px 9px;
+  flex: 0 0 auto;
+  min-width: 30px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 2px solid var(--blue);
   background: var(--card);
   color: var(--ink);
-  font: 800 13px/1.1 var(--mono);
+  font: 900 13px/1 var(--mono);
   cursor: pointer;
   clip-path: polygon(4% 0, 98% 5%, 96% 100%, 0 95%);
   transition: transform 0.12s ease, background 0.12s ease;
-}
-
-.wild-chip.is-red {
-  color: var(--red);
 }
 
 .wild-chip.is-selected {
   background: var(--red);
   border-color: var(--red);
   color: var(--card);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .wild-chip.is-legal {
-  border-color: var(--mint);
+  border-color: var(--blue);
   background: #e9f6f0;
 }
 
@@ -1860,11 +1896,6 @@
   background: var(--red);
   border-color: var(--red);
   color: var(--card);
-}
-
-.wild-chip:disabled {
-  opacity: 0.34;
-  cursor: not-allowed;
 }
 
 /* Hero Intro 3/3 Confirmation Status Pill */
@@ -2016,13 +2047,19 @@
   rotate: -2deg;
 }
 
-/* Shift player's clock to right side of bottom rim when an inline skill bar or center phase panel is open */
-#app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"],
+/* Shift player's clock to upper-right pocket when an inline skill bar is open, or right rim during center phase panels */
 #app[data-screen="auction"] .turn-clock[data-seat="player"],
 #app[data-screen="landlord"] .turn-clock[data-seat="player"],
 #app[data-screen="doubling"] .turn-clock[data-seat="player"] {
   left: calc(50% + var(--mat-width) * 0.38);
   top: calc(var(--mat-top) + var(--mat-height) - calc(1.2 * var(--sh)));
+  translate: -50% -50%;
+  rotate: 4deg;
+}
+
+#app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"] {
+  left: calc(50% + var(--mat-width) * 0.43);
+  top: calc(var(--mat-top) + var(--mat-height) * 0.34);
   translate: -50% -50%;
   rotate: 4deg;
 }
@@ -2710,12 +2747,17 @@ html[data-compact-landscape="1"] .table-status {
   bottom: 16.5%;
 }
 
-html[data-compact-landscape="1"] #app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"],
 html[data-compact-landscape="1"] #app[data-screen="auction"] .turn-clock[data-seat="player"],
 html[data-compact-landscape="1"] #app[data-screen="landlord"] .turn-clock[data-seat="player"],
 html[data-compact-landscape="1"] #app[data-screen="doubling"] .turn-clock[data-seat="player"] {
   left: calc(50% + var(--mat-width) * 0.39);
   top: calc(var(--mat-top) + var(--mat-height) - calc(1 * var(--sh)));
+  translate: -50% -50%;
+}
+
+html[data-compact-landscape="1"] #app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"] {
+  left: calc(50% + var(--mat-width) * 0.43);
+  top: calc(var(--mat-top) + var(--mat-height) * 0.34);
   translate: -50% -50%;
 }
 
@@ -2817,24 +2859,46 @@ html[data-compact-landscape="1"] .toast {
 }
 
 html[data-compact-landscape="1"] .caesar-bar {
-  bottom: 3%;
-  padding: 5px 9px;
-  gap: 5px 7px;
-  max-width: 94%;
+  bottom: -4.5%;
+  padding: 5px 8px;
+  gap: 4px 6px;
+  max-width: 98%;
+}
+
+html[data-compact-landscape="1"] .caesar-bar .paper-btn {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 11px;
 }
 
 html[data-compact-landscape="1"] .caesar-preview {
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 html[data-compact-landscape="1"] .caesar-badge {
-  font-size: 11px;
+  font-size: 10.5px;
   padding: 2px 6px;
 }
 
-html[data-compact-landscape="1"] .caesar-preset-btn {
-  font-size: 11px;
-  padding: 4px 7px;
+html[data-compact-landscape="1"] .wild-bar {
+  gap: 3px;
+  padding: 4px 8px;
+}
+
+html[data-compact-landscape="1"] .wild-controls {
+  gap: 4px 6px;
+}
+
+html[data-compact-landscape="1"] .wild-chip {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+}
+
+html[data-compact-landscape="1"] .rachel-pick-card {
+  width: 38px;
+  height: 54px;
 }
 
 html[data-compact-landscape="1"] .paper-btn.btn-lg {

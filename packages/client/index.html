@@ -412,8 +412,11 @@
 
         <div id="table-rules-strip" class="table-rules-strip" hidden></div>
         <div id="double-receive" class="double-receive" hidden>下家需双接 · 1/2</div>
+        <div id="status" class="table-status" role="status" aria-live="polite"></div>
+      </section>
 
-        <!-- Inline Skill Bars on Felt Table (only one active at a time) -->
+      <!-- Unobstructed Skill Dock Layer (above .hand-zone cards, constrained to table width) -->
+      <div id="skill-dock-layer" class="skill-dock-layer">
         <div id="decree-bar" class="caesar-bar decree-bar" hidden>
           <span class="caesar-preview decree-heading" id="decree-heading">♥K 查理 · 律法雕刻：钦定 1 条全场帝国敕令</span>
           <div class="decree-choices" id="decree-choices"></div>
@@ -423,12 +426,16 @@
         </div>
 
         <div id="wild-bar" class="caesar-bar wild-bar" hidden>
-          <span class="caesar-preview" id="wild-preview">大王 百变小丑 · 选择 1 张普通牌伪装为 3~2（不可凑炸弹）</span>
-          <div class="wild-source-row" id="wild-source-row"></div>
-          <div class="wild-rank-row" id="wild-rank-row"></div>
-          <div class="caesar-bar-actions">
-            <button type="button" class="paper-btn primary" id="wild-confirm" data-action="wild-confirm" disabled>伪装出牌</button>
-            <button type="button" class="paper-btn" id="wild-cancel" data-action="wild-cancel">取消</button>
+          <div class="wild-head">
+            <span class="caesar-badge">大王 变身</span>
+            <span class="caesar-preview" id="wild-preview">点选已选手牌切换变身目标，选择目标点数</span>
+          </div>
+          <div class="wild-controls">
+            <div class="wild-rank-row" id="wild-rank-row" role="group" aria-label="可伪装点数"></div>
+            <div class="caesar-bar-actions">
+              <button type="button" class="paper-btn primary" id="wild-confirm" data-action="wild-confirm" disabled>伪装出牌</button>
+              <button type="button" class="paper-btn ghost" id="wild-cancel" data-action="wild-cancel">取消</button>
+            </div>
           </div>
         </div>
 
@@ -489,21 +496,17 @@
         </div>
 
         <div id="caesar-bar" class="caesar-bar caesar-cut-bar" hidden>
-          <div class="caesar-head">
-            <span class="caesar-badge">♦K 分而治之</span>
-            <span class="caesar-preview" id="caesar-preview">点选快捷裁切方案，或直接点选桌牌</span>
-            <span class="countdown-ring countdown-ring-lg" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
-          </div>
-          <div class="caesar-presets" id="caesar-presets"></div>
-          <div class="caesar-bar-actions caesar-bar-actions-lg">
-            <button type="button" class="paper-btn primary btn-lg" id="caesar-confirm" data-action="caesar-confirm" disabled>确认裁切</button>
-            <button type="button" class="paper-btn ghost btn-lg" id="caesar-pass" data-action="caesar-pass">暂不裁切</button>
+          <span class="caesar-badge">♦K 剪牌</span>
+          <span class="caesar-preview" id="caesar-preview">直接点选场上牌裁切</span>
+          <span class="countdown-ring countdown-ring-lg" id="caesar-timer-ring" hidden><strong id="caesar-timer-sec">2</strong></span>
+          <div class="caesar-bar-actions">
+            <button type="button" class="paper-btn primary" id="caesar-confirm" data-action="caesar-confirm" disabled>确认剪牌</button>
+            <button type="button" class="paper-btn ghost" id="caesar-pass" data-action="caesar-pass">不剪</button>
           </div>
         </div>
+      </div>
 
-        <div id="status" class="table-status" role="status" aria-live="polite"></div>
-        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-      </section>
+      <div class="toast stage-toast" id="toast" role="status" aria-live="polite" hidden></div>
 
       <section class="seat opponent opponent-left" data-seat="left" aria-label="左家">
         <div class="seat-meta seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家技能"><span class="seat-label" id="left-name">左家</span><span class="seat-skill" id="left-skill" hidden></span></div>
