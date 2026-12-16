@@ -1,5 +1,10 @@
 import type { PhysicalTexture } from "./types.js";
 
+/**
+ * Minimal preserved procedural textures used strictly by the approved
+ * classic cues (combo_straight, round_win, round_loss). All other SFX
+ * use real CC0 recordings and sampled orchestral instruments.
+ */
 const TEXTURE_PRESETS: readonly {
   readonly name: PhysicalTexture;
   readonly centerHz: number;
@@ -9,28 +14,17 @@ const TEXTURE_PRESETS: readonly {
   readonly bodyLevel: number;
 }[] = [
   { name: "cardFlick", centerHz: 2350, q: 0.92, duration: 0.12, bodyHz: 148, bodyLevel: 0.12 },
-  { name: "feltSlide", centerHz: 940, q: 0.62, duration: 0.25, bodyHz: 112, bodyLevel: 0.06 },
-  { name: "woodTap", centerHz: 490, q: 1.9, duration: 0.19, bodyHz: 132, bodyLevel: 0.36 },
-  { name: "scissors", centerHz: 4100, q: 2.7, duration: 0.23, bodyHz: 510, bodyLevel: 0.16 },
   { name: "ceramic", centerHz: 5900, q: 3.1, duration: 0.32, bodyHz: 930, bodyLevel: 0.21 },
-  { name: "waxSeal", centerHz: 540, q: 1.1, duration: 0.25, bodyHz: 116, bodyLevel: 0.42 },
-  { name: "brushSnare", centerHz: 1700, q: 0.56, duration: 0.31, bodyHz: 178, bodyLevel: 0.05 },
-  { name: "paperTear", centerHz: 3150, q: 0.78, duration: 0.3, bodyHz: 174, bodyLevel: 0.09 },
 ];
 
 const VARIANT_COUNT = 4;
 const GAP_SECONDS = 0.075;
 
-/**
- * Sample-first fallback bank: external recordings registered in manifest.ts always take
- * priority in PaperSoundEngine.playTexture(), while unregistered Foley slots (such as
- * scissors or paperTear before local recordings are dropped in) stay audible and crisp.
- */
 export class SynthBank {
   private readonly buffers = new Map<PhysicalTexture, readonly AudioBuffer[]>();
   private preparation: Promise<void> | null = null;
 
-  constructor(private readonly context: AudioContext) {}
+  constructor(private readonly context: BaseAudioContext) {}
 
   async prepare(): Promise<void> {
     if (this.preparation) return this.preparation;
@@ -76,7 +70,7 @@ export class SynthBank {
         source.buffer = noise;
         const lowPass = offline.createBiquadFilter();
         lowPass.type = "lowpass";
-        lowPass.frequency.value = preset.name === "feltSlide" ? 4400 : 9800;
+        lowPass.frequency.value = 9800;
         lowPass.Q.value = 0.48;
         const resonator = offline.createBiquadFilter();
         resonator.type = "bandpass";
@@ -97,7 +91,7 @@ export class SynthBank {
         if (preset.bodyLevel > 0) {
           const body = offline.createOscillator();
           const bodyEnvelope = offline.createGain();
-          body.type = preset.name === "scissors" || preset.name === "ceramic" ? "triangle" : "sine";
+          body.type = preset.name === "ceramic" ? "triangle" : "sine";
           body.frequency.setValueAtTime(
             preset.bodyHz * (0.98 + variant * 0.014),
             startTime,

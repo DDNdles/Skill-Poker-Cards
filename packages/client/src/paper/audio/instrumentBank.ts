@@ -1,28 +1,68 @@
 import { Sampler, Scheduler } from "smplr";
 import type { AudioBusSystem } from "./bus.js";
 import type { SampleLoader } from "./sampleLoader.js";
-import type { AudioSeat } from "./types.js";
+import type { AudioAssetKey, AudioSeat } from "./types.js";
 
-export type LocalInstrument = "harp" | "brass" | "pizzicato";
+export type LocalInstrument =
+  | "harp"
+  | "brass"
+  | "pizzicato"
+  | "harpsichord"
+  | "vibes"
+  | "violin"
+  | "marimba"
+  | "bassoon"
+  | "clarinet";
+
 type SeatSampler = ReturnType<typeof Sampler>;
+
+const ALL_INSTRUMENTS: readonly LocalInstrument[] = [
+  "harp",
+  "brass",
+  "pizzicato",
+  "harpsichord",
+  "vibes",
+  "violin",
+  "marimba",
+  "bassoon",
+  "clarinet",
+];
 
 const NOTE_ANCHORS: Readonly<Record<LocalInstrument, readonly string[]>> = {
   harp: ["C3", "E3", "G3", "C5", "E5"],
   brass: ["C1", "D2", "F2", "A2", "C3", "D4", "F4"],
   pizzicato: ["C1", "C3", "D4", "E3", "G3"],
+  harpsichord: ["C2", "E2", "C3", "E3", "C4", "E4", "C5"],
+  vibes: ["F2", "C3", "G3", "D4", "A4", "E5"],
+  violin: ["A2", "C3", "A3", "C4", "A4", "C5", "A5"],
+  marimba: ["C2", "G2", "C4", "G4", "C6"],
+  bassoon: ["C2", "E2", "A2", "C3", "C4"],
+  clarinet: ["D2", "A#2", "D3", "A#3", "A#4"],
 };
 
 const MIDI_BOUNDS: Readonly<Record<LocalInstrument, readonly [number, number]>> = {
   harp: [36, 92],
   brass: [20, 77],
   pizzicato: [24, 76],
+  harpsichord: [36, 84],
+  vibes: [41, 88],
+  violin: [45, 93],
+  marimba: [36, 96],
+  bassoon: [36, 72],
+  clarinet: [38, 82],
 };
 
-const SAMPLE_KEYS = {
+const SAMPLE_KEYS: Readonly<Record<LocalInstrument, AudioAssetKey>> = {
   harp: "harp_samples",
   brass: "brass",
   pizzicato: "pizzicato",
-} as const;
+  harpsichord: "harpsichord",
+  vibes: "vibes",
+  violin: "violin",
+  marimba: "marimba",
+  bassoon: "bassoon",
+  clarinet: "clarinet",
+};
 
 export class InstrumentBank {
   private readonly samplers = new Map<
@@ -33,10 +73,9 @@ export class InstrumentBank {
   constructor(private readonly samples: SampleLoader) {}
 
   async prepare(context: BaseAudioContext, buses: AudioBusSystem): Promise<void> {
-    const instruments: readonly LocalInstrument[] = ["harp", "brass", "pizzicato"];
     const scheduler = Scheduler(context, { lookaheadMs: 4000 });
     await Promise.all(
-      instruments.map(async (instrument) => {
+      ALL_INSTRUMENTS.map(async (instrument) => {
         const buffers = this.samples.get(SAMPLE_KEYS[instrument]);
         const anchors = NOTE_ANCHORS[instrument];
         if (buffers.length === 0) return;

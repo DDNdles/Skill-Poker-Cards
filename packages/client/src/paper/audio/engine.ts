@@ -11,7 +11,7 @@ import {
   selectionPitchRatio,
 } from "./logic.js";
 import { SampleLoader } from "./sampleLoader.js";
-import { InstrumentBank } from "./instrumentBank.js";
+import { InstrumentBank, type LocalInstrument } from "./instrumentBank.js";
 import { SynthBank } from "./synthBank.js";
 import type {
   AudioAssetKey,
@@ -45,6 +45,8 @@ const HERO_CUES: Readonly<Record<HeroCue, true>> = {
 
 const HARP_NOTES = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51] as const;
 const PENTATONIC = HARP_NOTES;
+const SELECT_MARIMBA_NOTES = [392, 440, 493.88, 587.33, 659.25, 783.99, 880, 987.77] as const;
+
 export class PaperSoundEngine {
   private context: AudioContext | null = null;
   private buses: AudioBusSystem | null = null;
@@ -56,7 +58,6 @@ export class PaperSoundEngine {
   );
   private readonly lastVariant = new Map<PhysicalTexture, number>();
   private readonly assetLastVariant = new Map<AudioAssetKey, number>();
-  private readonly reversedBuffers = new WeakMap<AudioBuffer, AudioBuffer>();
   private mood: BgmMood = "lobby";
   private initialPreferences = loadAudioPreferences();
   private activeVoices = 0;
@@ -179,16 +180,21 @@ export class PaperSoundEngine {
   ): void {
     const priority =
       comboKind === "four_two_singles" || comboKind === "four_two_pairs" ? 68 : undefined;
-    this.play("card_play", {
-      comboKind,
-      cardCount,
-      seat,
-      coversTableCard,
-    }, priority);
+    this.play(
+      "card_play",
+      {
+        comboKind,
+        cardCount,
+        seat,
+        coversTableCard,
+      },
+      priority,
+    );
   }
 
   playBid(bid: number, seat: AudioSeat): void {
-    const cue: PaperSoundName = bid >= 3 ? "bid_3" : bid === 2 ? "bid_2" : bid === 1 ? "bid_1" : "bid_0";
+    const cue: PaperSoundName =
+      bid >= 3 ? "bid_3" : bid === 2 ? "bid_2" : bid === 1 ? "bid_1" : "bid_0";
     this.play(cue, { seat, intensity: Math.max(0.35, Math.min(1.2, bid / 3)) });
   }
 
@@ -200,12 +206,11 @@ export class PaperSoundEngine {
   playCaesarHesitation(seat: AudioSeat): void {
     if (!this.context || !this.buses || !this.isEnabled) return;
     const time = this.context.currentTime + 0.01;
-    if (this.playAsset("scissors_open", "stinger", seat, 0.34, time, 0.16, 0.96)) {
-      this.playAsset("scissors_open", "stinger", seat, 0.2, time + 0.19, 0.14, 0.84);
-      return;
-    }
-    this.playTexture("scissors", "stinger", seat, 0.22, time, false, 0.18, 0.86);
-    this.playTexture("scissors", "stinger", seat, 0.13, time + 0.19, false, 0.16, 0.72);
+    // Real pizzicato string double-pluck + subtle CC0 mechanical metal click
+    this.playInstrumentNote("pizzicato", 329.63, time, 0.24, 0.14, "stinger", seat);
+    this.playInstrumentNote("pizzicato", 311.13, time + 0.17, 0.22, 0.11, "stinger", seat);
+    this.playAsset("metal_latch", "stinger", seat, 0.22, time + 0.01, 0.12, 1.08);
+    this.playAsset("metal_latch", "stinger", seat, 0.15, time + 0.18, 0.12, 0.94);
   }
 
   playLowCardAlert(seat: AudioSeat, remaining: 1 | 2): void {
@@ -290,82 +295,82 @@ export class PaperSoundEngine {
     const now = this.context.currentTime + 0.012;
 
     switch (name) {
+      // --- Warm Soft-Mallet Vibraphone Bell (sound toggle) ---
       case "bell":
-        this.playModal([1244, 1864, 2490], now, 0.5, 0.095, "stinger", seat, 0.22);
+        this.playInstrumentNote("vibes", 392.0, now, 0.72, 0.22, "stinger", seat);
+        this.playInstrumentNote("vibes", 587.33, now + 0.065, 0.78, 0.16, "stinger", seat);
         return;
+
+      // --- Caesar Cut (Real Violin Spiccato + Pizzicato + CC0 Blade Slice) ---
       case "cut":
-        // Caesar skill: keep new scissors + theatre bell recordings
-        this.playTexture("scissors", "sfx", seat, 0.64, now, false, 0.13);
-        this.playTexture("scissors", "sfx", seat, 0.5, now + 0.047, false, 0.13, 1.08);
-        this.playAsset("bell_theatre", "sfx", seat, 0.14, now + 0.052, 0.12, 1.35);
+        this.playInstrumentNote("violin", 440.0, now, 0.28, 0.22, "stinger", seat);
+        this.playInstrumentNote("pizzicato", 659.25, now + 0.012, 0.28, 0.16, "stinger", seat);
+        this.playAsset("blade_slice", "sfx", seat, 0.42, now, 0.12, 1.04);
+        this.playInstrumentNote("violin", 587.33, now + 0.075, 0.34, 0.24, "stinger", seat);
+        this.playAsset("blade_slice", "sfx", seat, 0.34, now + 0.075, 0.12, 1.18);
         return;
+
+      // --- CC0 Kenney Tabletop Impacts & Card Handling ---
       case "slam":
+        this.playAsset("table_slam", "sfx", seat, 0.54, now, 0.12, 0.98);
+        this.playAsset("card_shove", "sfx", seat, 0.34, now + 0.018, 0.1, 0.96);
+        return;
       case "stamp":
-        this.playTexture("waxSeal", "sfx", seat, name === "slam" ? 0.82 : 0.74, now, false, 0.13, 1, undefined, true);
-        this.playTexture("cardFlick", "sfx", seat, 0.26, now + 0.026, false, 0.1, 1, undefined, true);
+        this.playAsset("book_stamp", "sfx", seat, 0.38, now, 0.12, 0.96);
+        this.playAsset("wood_knock", "sfx", seat, 0.22, now + 0.024, 0.1, 0.85);
         return;
       case "riffle":
+        this.playAsset("card_shuffle", "sfx", seat, 0.48, now, 0.1, 1.0);
+        return;
       case "slide":
-        this.playTexture(
-          name === "riffle" ? "feltSlide" : "cardFlick",
-          "sfx",
-          seat,
-          0.44,
-          now,
-          false,
-          0.1,
-          1,
-          undefined,
-          true,
-        );
+        this.playAsset("card_fan", "sfx", seat, 0.44, now, 0.1, 1.04);
         return;
       case "card_hover":
-        this.playTexture("cardFlick", "ui", seat, 0.12, now, false, 0.08, 1, undefined, true);
+        this.playAsset("card_slide", "ui", seat, 0.24, now, 0.06, 1.14);
         return;
       case "card_select":
       case "card_deselect": {
         const pitch = selectionPitchRatio(options.selectedCount ?? 1, name === "card_deselect");
-        const basePitch = name === "card_select" ? 1 : 0.9;
-        this.playTexture(
-          "cardFlick",
+        const isSelect = name === "card_select";
+        this.playAsset(
+          "card_slide",
           "sfx",
           seat,
-          0.35,
+          isSelect ? 0.36 : 0.3,
           now,
-          false,
-          0.11,
-          pitch * basePitch,
-          undefined,
-          true,
+          0.08,
+          isSelect ? pitch : 0.88,
         );
-        const note =
-          PENTATONIC[Math.max(0, Math.min(PENTATONIC.length - 1, (options.selectedCount ?? 1) - 1))] ??
-          523.25;
-        this.playTone(
-          now,
-          0.12,
-          name === "card_select" ? note : note * 0.78,
-          note * 0.995,
-          0.042,
-          "triangle",
+        const noteIndex = Math.max(
+          0,
+          Math.min(SELECT_MARIMBA_NOTES.length - 1, (options.selectedCount ?? 1) - 1),
+        );
+        const marimbaNote = SELECT_MARIMBA_NOTES[noteIndex] ?? 392;
+        this.playInstrumentNote(
+          "marimba",
+          isSelect ? marimbaNote : marimbaNote * 0.78,
+          now + 0.008,
+          0.22,
+          isSelect ? 0.1 : 0.075,
           "ui",
           seat,
-          0.12,
         );
         return;
       }
       case "ui_tap":
-        this.playTexture("cardFlick", "ui", seat, 0.3, now, false, 0.08, 1, undefined, true);
+        this.playAsset("chip_lay", "ui", seat, 0.62, now, 0.06, 1.18);
         return;
       case "ui_tab":
-        this.playTexture("feltSlide", "ui", seat, 0.23, now, false, 0.08, 1, undefined, true);
+        this.playAsset("book_flip", "ui", seat, 0.36, now, 0.08, 1.08);
         return;
       case "ui_invalid":
-        this.playTexture("woodTap", "ui", seat, 0.33, now, false, 0.1, 1, undefined, true);
-        this.playTexture("woodTap", "ui", seat, 0.27, now + 0.105, false, 0.1, 1, undefined, true);
+        this.playAsset("wood_knock", "ui", seat, 0.36, now, 0.08, 0.84);
+        this.playAsset("wood_knock", "ui", seat, 0.3, now + 0.11, 0.08, 0.76);
         return;
       case "ui_warn":
-        this.playTexture("woodTap", "ui", seat, 0.34, now, false, 0.11, 1, undefined, true);
+        this.playAsset("claves_hit", "ui", seat, 0.58, now, 0.08, 1.0);
+        this.playAsset("claves_hit", "ui", seat, 0.46, now + 0.11, 0.08, 0.88);
+        this.playInstrumentNote("marimba", 293.66, now + 0.015, 0.28, 0.16, "ui", seat);
         return;
       case "deal":
         this.playDealVoices(options.cardCount ?? 10, seat, now);
@@ -374,8 +379,18 @@ export class PaperSoundEngine {
         this.playCardPlayVoices(options, now);
         return;
       case "paper_cover":
-        this.playTexture("cardFlick", "sfx", seat, 0.28, now, false, 0.11, 1.18, undefined, false);
+        this.playAsset("card_place", "sfx", seat, 0.38, now, 0.09, 1.14);
         return;
+      case "pass":
+        this.playAsset("wood_knock", "sfx", seat, 0.4, now, 0.09, 0.96);
+        this.playAsset("wood_knock", "sfx", seat, 0.3, now + 0.095, 0.09, 0.88);
+        return;
+      case "countdown":
+        this.playAsset("claves_hit", "ui", seat, 0.64, now, 0.06, 1.16);
+        this.playAsset("metal_latch", "ui", seat, 0.24, now + 0.005, 0.06, 1.32);
+        return;
+
+      // --- Bidding, Landlord Fanfare & Multiplier Surge (CC0 Chips + Real Instruments) ---
       case "bid_0":
       case "bid_1":
       case "bid_2":
@@ -383,31 +398,59 @@ export class PaperSoundEngine {
         this.playBidVoices(name, seat, now, options.intensity ?? 0.7);
         return;
       case "landlord_fanfare":
-        this.duckBgm();
-        this.playSynthBrass([392, 523.25, 659.25, 783.99], now, seat, 0.16);
-        this.playModal([1046.5, 1318.51, 1567.98], now + 0.12, 0.56, 0.055, "stinger", seat, 0.24);
-        this.playTexture("ceramic", "stinger", seat, 0.3, now + 0.25, false, 0.24, 1, undefined, true);
+        this.playAsset("timpani_mid", "stinger", seat, 0.46, now, 0.16, 1.0);
+        this.playBrass([392.0, 523.25, 659.25, 783.99], now + 0.02, seat, 0.16, 0.065);
+        this.playAsset("chip_stack", "sfx", seat, 0.34, now + 0.26, 0.14, 1.04);
         return;
       case "multiplier_surge": {
-        const force = Math.min(1.45, 1 + Math.log2(Math.max(1, options.multiplier ?? 1)) * 0.08);
-        this.duckBgm(0.34);
-        this.playTexture("ceramic", "stinger", seat, 0.32 * force, now, false, 0.22, 1, undefined, true);
-        this.playTexture("ceramic", "stinger", seat, 0.27 * force, now + 0.08, false, 0.22, 1.13, undefined, true);
-        this.playModal([659.25, 783.99, 987.77], now + 0.05, 0.4, 0.05 * force, "stinger", seat, 0.22);
+        const force = Math.min(1.25, 1 + Math.log2(Math.max(1, options.multiplier ?? 1)) * 0.06);
+        this.playAsset("chip_stack", "sfx", seat, 0.42 * force, now, 0.14, 1.02);
+        this.playInstrumentNote("marimba", 523.25, now + 0.02, 0.32, 0.15 * force, "stinger", seat);
+        this.playInstrumentNote("vibes", 659.25, now + 0.085, 0.48, 0.17 * force, "stinger", seat);
+        this.playInstrumentNote("vibes", 783.99, now + 0.15, 0.56, 0.18 * force, "stinger", seat);
+        this.playAsset("glock_g5", "stinger", seat, 0.24 * force, now + 0.2, 0.18, 1.0);
         return;
       }
+      case "low_card_alert":
+        this.playAsset("tubular_g4", "stinger", seat, 0.3, now, 0.18, 1.0);
+        this.playInstrumentNote("vibes", 523.25, now + 0.015, 0.46, 0.18, "stinger", seat);
+        this.playInstrumentNote("vibes", 659.25, now + 0.16, 0.5, 0.19, "stinger", seat);
+        if (options.cardCount === 1) {
+          this.playAsset("tubular_c5", "stinger", seat, 0.32, now + 0.28, 0.2, 1.0);
+          this.playAsset("glock_g5", "stinger", seat, 0.26, now + 0.31, 0.2, 1.0);
+          this.playInstrumentNote("vibes", 783.99, now + 0.31, 0.56, 0.2, "stinger", seat);
+        }
+        return;
+
+      // --- PRESERVED APPROVED CUES (DO NOT ALTER): straight, airplane, harp, win, loss ---
       case "straight":
       case "combo_straight":
         this.playOriginalStraightSequence(now, seat, options.cardCount ?? 6);
         return;
       case "harp":
-        // David skill: keep new recorded harp sequence
         this.playDavidHarpSequence(now, seat, options.cardCount ?? 6);
         return;
       case "plane":
       case "combo_airplane":
         this.playAirplaneSound(now, options);
         return;
+      case "round_win":
+        this.playSynthBrass([392, 493.88, 587.33, 783.99], now, seat, 0.2);
+        this.playSynthPluckSequence(
+          [523.25, 659.25, 783.99, 1046.5, 1318.51],
+          now + 0.11,
+          seat,
+          0.18,
+          0.075,
+        );
+        this.playSynthTexture("ceramic", "stinger", seat, 0.36, now + 0.76, 0.24, 1);
+        return;
+      case "round_loss":
+        this.playSynthPluckSequence([392, 369.99, 349.23, 311.13], now, seat, 0.22, 0.062);
+        this.playSynthTexture("cardFlick", "sfx", seat, 0.32, now + 0.95, 0.11, 0.78);
+        return;
+
+      // --- Acoustic Orchestral Bomb & Rocket (Real Bass Drum + Timpani + Crash/Gong + Brass) ---
       case "bomb":
       case "combo_bomb":
         this.playBombSound(now, options.multiplier ?? 1, seat);
@@ -416,80 +459,61 @@ export class PaperSoundEngine {
       case "combo_rocket":
         this.playRocketSound(now, seat);
         return;
+
+      // --- Dramatic Orchestral Skill Cut-In ---
       case "cutin":
-        // Hero skill cut-in: keep new paper-rip + brass recordings
-        this.playTexture("paperTear", "stinger", seat, 0.3, now, false, 0.18);
-        this.playBrassChord([523.25, 659.25], now + 0.018, 0.18, 0.065, "stinger", seat, 0.18);
-        this.duckBgm();
+        this.playAsset("timpani_mid", "stinger", seat, 0.42, now, 0.15, 1.04);
+        this.playAsset("book_flip", "sfx", seat, 0.32, now, 0.1, 1.12);
+        this.playInstrumentNote("violin", 293.66, now + 0.015, 0.32, 0.22, "stinger", seat);
+        this.playInstrumentNote("violin", 587.33, now + 0.032, 0.36, 0.22, "stinger", seat);
+        this.playBrassChord([293.66, 440.0], now + 0.035, 0.32, 0.12, "stinger", seat, 0.18);
         return;
-      case "pass":
-        this.playTexture("woodTap", "sfx", seat, 0.48, now, false, 0.1, 1, undefined, true);
-        this.playTone(now, 0.1, 215, 88, 0.12, "sine", "sfx", seat, 0.1);
-        return;
-      case "low_card_alert":
-        this.playModal([1046.5, 1318.51], now, 0.46, 0.06, "stinger", seat, 0.22);
-        if (options.cardCount === 1) {
-          this.playTone(now + 0.17, 0.36, 1567.98, 1555, 0.065, "sine", "stinger", seat, 0.22);
-        }
-        return;
-      case "countdown":
-        this.playTexture("woodTap", "ui", seat, 0.22, now, false, 0.1, 1, undefined, true);
-        this.playTone(now, 0.12, 132, 94, 0.07, "sine", "ui", seat, 0.1);
-        return;
-      case "round_win":
-        this.duckBgm();
-        this.playSynthBrass([392, 493.88, 587.33, 783.99], now, seat, 0.2);
-        this.playSynthPluckSequence([523.25, 659.25, 783.99, 1046.5, 1318.51], now + 0.11, seat, 0.18, 0.075);
-        this.playTexture("ceramic", "stinger", seat, 0.36, now + 0.76, false, 0.24, 1, undefined, true);
-        return;
-      case "round_loss":
-        this.duckBgm();
-        this.playSynthPluckSequence([392, 369.99, 349.23, 311.13], now, seat, 0.22, 0.062);
-        this.playTexture("cardFlick", "sfx", seat, 0.32, now + 0.95, false, 0.11, 0.78, undefined, true);
-        return;
+
       case "hero_stinger":
         if (options.characterId && isHeroCue(options.characterId)) {
           this.playHeroSignature(options.characterId, now, seat, options.intensity ?? 1);
         }
-        this.duckBgm();
         return;
     }
   }
 
   private playDealVoices(count: number, seat: AudioSeat, now: number): void {
     const safeCount = Math.max(8, Math.min(12, Math.trunc(count)));
-    this.playTexture("feltSlide", "sfx", seat, 0.28, now, false, 0.1, 1, undefined, true);
+    this.playAsset("card_fan", "sfx", seat, 0.32, now, 0.08, 1.02);
     for (let index = 0; index < safeCount; index += 1) {
-      const time = now + 0.07 + index * 0.043;
-      const pitch = 0.92 + index * 0.018;
-      this.playTexture("cardFlick", "sfx", seat, 0.27, time, false, 0.1, pitch, undefined, true);
-      if (index % 3 === 2) {
-        const frequency = PENTATONIC[Math.min(PENTATONIC.length - 1, index)] ?? 783.99;
-        this.playTone(time, 0.07, frequency, frequency * 0.985, 0.025, "triangle", "sfx", seat, 0.1);
-      }
+      const time = now + 0.075 + index * 0.048;
+      const pitch = 0.94 + index * 0.016;
+      this.playAsset(
+        index % 2 === 0 ? "card_slide" : "card_place",
+        "sfx",
+        seat,
+        0.26,
+        time,
+        0.07,
+        pitch,
+      );
     }
   }
 
   private playCardPlayVoices(options: PaperSoundOptions, now: number): void {
     const seat = options.seat ?? "center";
     const count = Math.max(1, options.cardCount ?? 1);
-    // Crisp physical paper/cardstock sounds (recorded card_flick & card_slam samples, no wood knock)
+    // Clean, noise-free, volume-balanced Kenney CC0 casino card recordings
     if (count === 1) {
-      this.playTexture("cardFlick", "sfx", seat, 0.48, now, false, 0.12, 1, undefined, false);
+      this.playAsset("card_place", "sfx", seat, 0.44, now, 0.09, 1.0);
     } else if (count === 2) {
-      this.playTexture("cardFlick", "sfx", seat, 0.46, now, false, 0.12, 0.96, undefined, false);
-      this.playTexture("cardFlick", "sfx", seat, 0.34, now + 0.022, false, 0.12, 1.12, undefined, false);
+      this.playAsset("card_place", "sfx", seat, 0.38, now, 0.09, 0.96);
+      this.playAsset("card_place", "sfx", seat, 0.32, now + 0.038, 0.09, 1.08);
     } else if (count < 5) {
-      this.playTexture("waxSeal", "sfx", seat, 0.54, now, false, 0.13, 1.04, undefined, false);
-      this.playTexture("cardFlick", "sfx", seat, 0.32, now + 0.024, false, 0.12, 1.08, undefined, false);
+      this.playAsset("card_shove", "sfx", seat, 0.38, now, 0.1, 1.02);
+      this.playAsset("card_place", "sfx", seat, 0.24, now + 0.032, 0.09, 1.06);
     } else {
-      this.playTexture("waxSeal", "sfx", seat, 0.66, now, false, 0.14, 0.96, undefined, false);
-      this.playTexture("cardFlick", "sfx", seat, 0.32, now + 0.026, false, 0.12, 1.04, undefined, false);
-      this.playTexture("cardFlick", "sfx", seat, 0.26, now + 0.056, false, 0.12, 1.16, undefined, false);
+      this.playAsset("card_shove", "sfx", seat, 0.4, now, 0.1, 0.96);
+      this.playAsset("card_fan", "sfx", seat, 0.28, now + 0.028, 0.1, 1.05);
     }
 
     if (options.coversTableCard) {
-      this.playTexture("cardFlick", "sfx", seat, 0.18, now + 0.026, false, 0.1, 1.24, undefined, false);
+      this.playAsset("card_place", "sfx", seat, 0.14, now + 0.028, 0.08, 1.16);
     }
   }
 
@@ -500,36 +524,50 @@ export class PaperSoundEngine {
     intensity: number,
   ): void {
     if (cue === "bid_0") {
-      this.playTexture("woodTap", "sfx", seat, 0.27, now, false, 0.12, 1, undefined, true);
+      this.playAsset("wood_knock", "sfx", seat, 0.34, now, 0.09, 0.95);
       return;
     }
-    const step = cue === "bid_1" ? 0 : cue === "bid_2" ? 1 : 2;
-    const notes = [392, 493.88, 587.33] as const;
-    const frequency = notes[step] ?? 392;
-    this.playTexture("cardFlick", "sfx", seat, 0.26 + intensity * 0.08, now, false, 0.14, 1, undefined, true);
-    this.playModal([frequency, frequency * 1.25, frequency * 1.5], now + 0.014, 0.19, 0.045, "stinger", seat, 0.17);
+    const level = Math.max(0.7, Math.min(1.15, intensity));
+    if (cue === "bid_1") {
+      this.playAsset("chip_lay", "sfx", seat, 0.42, now, 0.1, 1.0);
+      this.playInstrumentNote("marimba", 392.0, now + 0.015, 0.28, 0.16 * level, "stinger", seat);
+      return;
+    }
+    if (cue === "bid_2") {
+      this.playAsset("chip_collide", "sfx", seat, 0.44, now, 0.12, 1.02);
+      this.playInstrumentNote("marimba", 392.0, now + 0.01, 0.26, 0.15 * level, "stinger", seat);
+      this.playInstrumentNote("marimba", 493.88, now + 0.075, 0.3, 0.18 * level, "stinger", seat);
+      return;
+    }
+    this.playAsset("chip_stack", "sfx", seat, 0.46, now, 0.14, 1.04);
+    this.playInstrumentNote("marimba", 493.88, now + 0.01, 0.26, 0.16 * level, "stinger", seat);
+    this.playInstrumentNote("vibes", 587.33, now + 0.075, 0.42, 0.18 * level, "stinger", seat);
+    this.playInstrumentNote("vibes", 783.99, now + 0.145, 0.48, 0.2 * level, "stinger", seat);
   }
 
+  // --- PRESERVED APPROVED STRAIGHT ---
   private playOriginalStraightSequence(now: number, seat: AudioSeat, cardCount: number): void {
     const noteCount = Math.max(3, Math.min(12, cardCount));
     for (let index = 0; index < noteCount; index += 1) {
       const note = PENTATONIC[Math.min(PENTATONIC.length - 1, index)] ?? 1318.51;
       const time = now + index * 0.036;
       this.playKarplusStrong(note, time, 0.13, 0.07, "sfx", seat, 0.22);
-      this.playTexture("cardFlick", "sfx", seat, 0.12, time, false, 0.13, 0.88 + index * 0.035, undefined, true);
+      this.playSynthTexture("cardFlick", "sfx", seat, 0.12, time, 0.13, 0.88 + index * 0.035);
     }
   }
 
+  // --- PRESERVED APPROVED DAVID HARP STRAIGHT ---
   private playDavidHarpSequence(now: number, seat: AudioSeat, cardCount: number): void {
     const noteCount = Math.max(3, Math.min(12, cardCount));
     for (let index = 0; index < noteCount; index += 1) {
       const note = HARP_NOTES[Math.min(HARP_NOTES.length - 1, index)] ?? 1318.51;
       const time = now + index * 0.046;
       this.playInstrumentNote("harp", note, time, 0.46, 0.12, "stinger", seat);
-      this.playTexture("cardFlick", "sfx", seat, 0.12, time, false, 0.13, 0.88 + index * 0.035);
+      this.playAsset("rachel_flick", "sfx", seat, 0.12, time, 0.13, 0.88 + index * 0.035);
     }
   }
 
+  // --- PRESERVED APPROVED AIRPLANE ---
   private playAirplaneSound(now: number, options: PaperSoundOptions): void {
     const context = this.context;
     const buses = this.buses;
@@ -539,18 +577,11 @@ export class PaperSoundEngine {
     const toPan = seatPan(toSeat);
 
     // 1. Crisp paper-wing launch snap
-    this.playTexture(
-      "cardFlick",
-      "sfx",
-      fromSeat,
-      0.34,
-      now,
-      false,
-      0.14,
-      1.18,
-      { from: fromPan, to: toPan, duration: 0.26 },
-      false,
-    );
+    this.playAsset("rachel_flick", "sfx", fromSeat, 0.34, now, 0.14, 1.18, {
+      from: fromPan,
+      to: toPan,
+      duration: 0.26,
+    });
 
     if (!context || !buses || context.state !== "running") return;
 
@@ -615,7 +646,7 @@ export class PaperSoundEngine {
     noiseSrc.start(now);
     noiseSrc.stop(now + duration + 0.02);
 
-    // 3. Ascending turbine / jet-lift pitch whine (accelerating upward into the sky)
+    // 3. Ascending turbine / jet-lift pitch whine
     const jetOsc = context.createOscillator();
     const jetHarmonic = context.createOscillator();
     const jetFilter = context.createBiquadFilter();
@@ -655,96 +686,214 @@ export class PaperSoundEngine {
   }
 
   private playBombSound(now: number, multiplier: number, seat: AudioSeat): void {
-    this.duckBgm(0.39);
-    const force = Math.min(1.5, 1 + Math.log2(Math.max(1, multiplier)) * 0.085);
-    this.playTexture("paperTear", "stinger", seat, 0.18, now, true, 0.14, 0.88, undefined, true);
-    const impact = now + 0.05;
-    this.playTone(impact, 0.37, 152, 32, 0.32 * force, "sine", "stinger", seat, 0.16);
-    this.playTone(impact + 0.005, 0.29, 84, 29, 0.15 * force, "triangle", "stinger", seat, 0.14);
-    this.playTexture("waxSeal", "stinger", seat, 0.74 * force, impact, false, 0.15, 1, undefined, true);
-    this.playTexture("paperTear", "stinger", seat, 0.45 * force, impact + 0.012, false, 0.18, 1, undefined, true);
-    this.playTexture("ceramic", "stinger", seat, Math.min(0.6, 0.22 * force), impact + 0.075, false, 0.22, 1, undefined, true);
-    this.playSynthBrass([523.25, 622.25, 739.99, 987.77], impact + 0.035, seat, 0.085 * force);
+    const force = Math.min(1.18, 1 + Math.log2(Math.max(1, multiplier)) * 0.05);
+    // Real orchestral percussion & brass bomb impact (zero electronic sine sweep)
+    this.playAsset("timpani_hi", "stinger", seat, 0.26 * force, now, 0.14, 1.05);
+    const impact = now + 0.045;
+    this.playAsset("bdrum_heavy", "stinger", seat, 0.44 * force, impact, 0.18, 0.95);
+    this.playAsset("timpani_lo", "stinger", seat, 0.36 * force, impact + 0.01, 0.18, 0.92);
+    this.playAsset("impact_heavy", "sfx", seat, 0.32 * force, impact, 0.14, 0.92);
+    this.playAsset("cymbal_crash", "stinger", seat, 0.2 * force, impact + 0.015, 0.22, 1.0);
+    this.playBrassChord([130.81, 196.0, 261.63, 311.13], impact + 0.03, 0.48, 0.15 * force, "stinger", seat, 0.2);
   }
 
   private playRocketSound(now: number, seat: AudioSeat): void {
-    this.duckBgm(0.46);
-    this.playTexture("paperTear", "stinger", seat, 0.34, now, true, 0.18, 0.9, undefined, true);
-    this.playTone(now, 0.09, 300, 1170, 0.095, "triangle", "stinger", seat, 0.17);
-    const impact = now + 0.08;
-    this.playTone(impact, 0.4, 160, 28, 0.38, "sine", "stinger", seat, 0.17);
-    this.playTone(impact + 0.07, 0.4, 134, 25, 0.3, "sine", "stinger", seat, 0.17);
-    this.playTexture("waxSeal", "stinger", seat, 0.78, impact, false, 0.16, 1, undefined, true);
-    this.playTexture("paperTear", "stinger", seat, 0.6, impact + 0.012, false, 0.18, 1, undefined, true);
-    this.playSynthBrass([523.25, 622.25, 739.99, 987.77], impact + 0.035, seat, 0.12);
+    // Grand double-strike Concert Bass Drum + Timpani + Crash + Gong + Heroic Brass fanfare
+    this.playAsset("timpani_lo", "stinger", seat, 0.32, now, 0.16, 0.96);
+    this.playAsset("timpani_hi", "stinger", seat, 0.36, now + 0.095, 0.16, 1.08);
+    const impact = now + 0.17;
+    this.playAsset("bdrum_heavy", "stinger", seat, 0.48, impact, 0.2, 0.92);
+    this.playAsset("impact_heavy", "sfx", seat, 0.36, impact, 0.16, 0.88);
+    this.playAsset("cymbal_crash", "stinger", seat, 0.28, impact + 0.012, 0.24, 1.0);
+    this.playAsset("gong_hit", "stinger", seat, 0.34, impact + 0.03, 0.24, 0.98);
+    this.playAsset("bdrum_med", "stinger", seat, 0.34, impact + 0.18, 0.2, 0.98);
+    this.playBrassChord([130.81, 196.0, 261.63, 329.63, 523.25], impact + 0.04, 0.75, 0.16, "stinger", seat, 0.22);
   }
 
   private playHeroSignature(characterId: HeroCue, now: number, seat: AudioSeat, intensity: number): void {
-    const level = Math.max(0.35, Math.min(1.3, intensity));
+    const level = Math.max(0.35, Math.min(1.25, intensity));
     switch (characterId) {
-      case "caesar":
-        this.playTexture("scissors", "stinger", seat, 0.53 * level, now, false, 0.18);
-        this.playTexture("paperTear", "stinger", seat, 0.34 * level, now + 0.065, false, 0.17);
-        this.playAsset("bell_theatre", "stinger", seat, 0.22 * level, now + 0.1, 0.2, 1.32);
-        return;
-      case "h_k_charles":
-        if (!this.playAsset("wax_stamp", "stinger", seat, 0.68 * level, now, 0.2)) {
-          this.playTexture("waxSeal", "stinger", seat, 0.65 * level, now, false, 0.22);
-        }
-        this.playBrass([392, 523.25, 587.33], now + 0.04, seat, 0.125 * level);
-        return;
-      case "c_k_alexandre":
-        this.playTexture("scissors", "stinger", seat, 0.54 * level, now, true, 0.18);
-        this.playTexture("ceramic", "stinger", seat, 0.34 * level, now + 0.08, false, 0.22);
-        return;
+      // --- PRESERVED APPROVED HEROES (6): lahire, s_k_david, c_q_argine, d_q_rachel, c_j_lancelot (+ harp above) ---
       case "lahire":
-        if (!this.playAsset("snare_roll", "stinger", seat, 0.62 * level, now, 0.18)) {
-          for (let index = 0; index < 4; index += 1) {
-            this.playTexture("brushSnare", "stinger", seat, 0.26 * level, now + index * 0.048, false, 0.2);
-          }
-        }
+        this.playAsset("snare_roll", "stinger", seat, 0.62 * level, now, 0.18);
         this.playBrass([392, 523.25, 659.25], now + 0.22, seat, 0.125 * level);
-        return;
-      case "d_j_hector":
-        this.playTexture("paperTear", "stinger", seat, 0.6 * level, now, false, 0.17);
-        return;
-      case "s_j_ogier":
-        this.playTexture("paperTear", "stinger", seat, 0.43 * level, now, true, 0.18);
-        this.playBrassChord([587.33, 440, 293.66], now + 0.045, 0.34, 0.08 * level, "stinger", seat, 0.2);
         return;
       case "s_k_david":
         this.playPluckSequence([523.25, 659.25, 783.99, 1046.5, 1318.51], now, seat, 0.17, 0.09);
         return;
       case "c_q_argine":
-        this.playTexture("ceramic", "stinger", seat, 0.3 * level, now, false, 0.22);
-        this.playTexture("ceramic", "stinger", seat, 0.22 * level, now + 0.075, false, 0.22, 1.18);
+        this.playAsset("bell_theatre", "stinger", seat, 0.3 * level, now, 0.22, 1.0);
+        this.playAsset("bell_theatre", "stinger", seat, 0.22 * level, now + 0.075, 0.22, 1.18);
         this.playPluckSequence([523.25, 783.99, 1046.5], now + 0.1, seat, 0.06, 0.085 * level);
         return;
       case "d_q_rachel":
-        this.playTexture("feltSlide", "stinger", seat, 0.37 * level, now, false, 0.19);
-        this.playTexture("cardFlick", "stinger", seat, 0.31 * level, now + 0.09, false, 0.17);
-        this.playTexture("cardFlick", "stinger", seat, 0.24 * level, now + 0.16, false, 0.16, 1.14);
+        this.playAsset("rachel_slide", "stinger", seat, 0.37 * level, now, 0.19, 1.0);
+        this.playAsset("rachel_flick", "stinger", seat, 0.31 * level, now + 0.09, 0.17, 1.0);
+        this.playAsset("rachel_flick", "stinger", seat, 0.24 * level, now + 0.16, 0.16, 1.14);
         return;
       case "c_j_lancelot":
         this.playBrassChord([392, 493.88, 587.33], now, 0.48, 0.085 * level, "stinger", seat, 0.24);
-        this.playTexture("ceramic", "stinger", seat, 0.22 * level, now + 0.22, false, 0.24);
+        this.playAsset("bell_theatre", "stinger", seat, 0.22 * level, now + 0.22, 0.24, 1.0);
         return;
+
+      // --- REDESIGNED REAL ACOUSTIC INSTRUMENT HERO SIGNATURES (9) ---
+      case "caesar":
+        // Imperial Roman division: Timpani + razor Violin Spiccato + Brass authority + clean CC0 blade snip
+        this.playAsset("timpani_hi", "stinger", seat, 0.44 * level, now, 0.16, 1.02);
+        this.playAsset("blade_slice", "sfx", seat, 0.36 * level, now + 0.02, 0.12, 1.08);
+        this.playInstrumentNote("violin", 293.66, now + 0.02, 0.26, 0.2 * level, "stinger", seat);
+        this.playInstrumentNote("violin", 440.0, now + 0.085, 0.28, 0.22 * level, "stinger", seat);
+        this.playInstrumentNote("violin", 587.33, now + 0.15, 0.38, 0.24 * level, "stinger", seat);
+        this.playBrassChord([293.66, 440.0], now + 0.14, 0.45, 0.13 * level, "stinger", seat, 0.2);
+        return;
+
+      case "h_k_charles":
+        // Regal French Court Decree: French Harpsichord arpeggio + solemn Timpani + Tubular Bell
+        this.playAsset("timpani_lo", "stinger", seat, 0.44 * level, now, 0.18, 0.96);
+        this.playInstrumentSequence(
+          "harpsichord",
+          [261.63, 329.63, 392.0, 523.25, 659.25],
+          now + 0.02,
+          0.055,
+          0.72,
+          0.18 * level,
+          seat,
+        );
+        this.playAsset("tubular_c5", "stinger", seat, 0.28 * level, now + 0.24, 0.22, 1.0);
+        return;
+
+      case "c_k_alexandre":
+        // Gordian Knot Slash: Blazing Violin Spiccato ascending run + CC0 blade slice + Anvil & Timpani cleave
+        this.playInstrumentSequence(
+          "violin",
+          [293.66, 369.99, 440.0, 587.33],
+          now,
+          0.042,
+          0.26,
+          0.22 * level,
+          seat,
+        );
+        this.playAsset("blade_slice", "sfx", seat, 0.36 * level, now + 0.1, 0.12, 1.16);
+        this.playAsset("anvil_hit", "stinger", seat, 0.28 * level, now + 0.145, 0.18, 1.06);
+        this.playAsset("timpani_mid", "stinger", seat, 0.4 * level, now + 0.15, 0.16, 1.04);
+        return;
+
+      case "d_j_hector":
+        // Trojan Burn & Ascend: Heroic Timpani double-beat + rising Brass fifth + bright Harpsichord flame flourish
+        this.playAsset("timpani_lo", "stinger", seat, 0.42 * level, now, 0.16, 0.98);
+        this.playAsset("timpani_hi", "stinger", seat, 0.44 * level, now + 0.12, 0.16, 1.06);
+        this.playBrass([174.61, 261.63, 349.23], now + 0.13, seat, 0.145 * level, 0.055);
+        this.playInstrumentSequence(
+          "harpsichord",
+          [349.23, 440.0, 523.25, 698.46],
+          now + 0.16,
+          0.048,
+          0.55,
+          0.16 * level,
+          seat,
+        );
+        return;
+
+      case "s_j_ogier":
+        // Court Revolution Inversion: Descending French Harpsichord overturn + dark Brass reversal + Timpani
+        this.playInstrumentSequence(
+          "harpsichord",
+          [783.99, 622.25, 523.25, 392.0, 261.63],
+          now,
+          0.052,
+          0.58,
+          0.19 * level,
+          seat,
+        );
+        this.playAsset("timpani_lo", "stinger", seat, 0.44 * level, now + 0.18, 0.18, 0.92);
+        this.playBrassChord([196.0, 261.63, 311.13], now + 0.18, 0.56, 0.13 * level, "stinger", seat, 0.22);
+        return;
+
       case "s_q_pallas":
-        if (!this.playAsset("latch_click", "stinger", seat, 0.42 * level, now, 0.16)) {
-          this.playTexture("woodTap", "stinger", seat, 0.23 * level, now, false, 0.16);
-        }
-        this.playTexture("scissors", "stinger", seat, 0.22 * level, now + 0.15, false, 0.15);
+        // Tactical Opening Ambush: Stealthy Pizzicato motif + crisp CC0 mechanical latch + cool Vibraphone shimmer
+        this.playInstrumentSequence(
+          "pizzicato",
+          [164.81, 246.94, 329.63],
+          now,
+          0.068,
+          0.34,
+          0.18 * level,
+          seat,
+        );
+        this.playAsset("metal_latch", "sfx", seat, 0.34 * level, now + 0.14, 0.12, 1.04);
+        this.playInstrumentNote("vibes", 329.63, now + 0.17, 0.65, 0.16 * level, "stinger", seat);
+        this.playInstrumentNote("vibes", 493.88, now + 0.22, 0.68, 0.18 * level, "stinger", seat);
         return;
+
       case "h_q_judith":
-      case "joker_red":
-        this.playPluckSequence([392, 523.25, 659.25], now, seat, 0.28, 0.065);
-        this.playTexture("paperTear", "stinger", seat, 0.2 * level, now + 0.06, false, 0.18);
+        // Thorny Rose Counter-Riposte: Fierce Baroque Violin Spiccato + sharp Harpsichord minor sting
+        this.playInstrumentSequence(
+          "violin",
+          [329.63, 392.0, 493.88, 659.25],
+          now,
+          0.05,
+          0.3,
+          0.22 * level,
+          seat,
+        );
+        this.playInstrumentNote("harpsichord", 329.63, now + 0.16, 0.62, 0.17 * level, "stinger", seat);
+        this.playInstrumentNote("harpsichord", 392.0, now + 0.18, 0.62, 0.16 * level, "stinger", seat);
+        this.playInstrumentNote("harpsichord", 493.88, now + 0.2, 0.65, 0.18 * level, "stinger", seat);
         return;
+
+      case "joker_red":
+        // Shapeshifting Trickster Jester: Bouncing staccato Bassoon leap + playful Pizzicato & Marimba pop
+        this.playInstrumentSequence(
+          "bassoon",
+          [130.81, 196.0, 164.81, 220.0, 261.63],
+          now,
+          0.075,
+          0.28,
+          0.22 * level,
+          seat,
+        );
+        this.playInstrumentNote("pizzicato", 523.25, now + 0.24, 0.34, 0.16 * level, "stinger", seat);
+        this.playInstrumentNote("marimba", 659.25, now + 0.31, 0.42, 0.18 * level, "stinger", seat);
+        this.playAsset("glock_c5", "stinger", seat, 0.2 * level, now + 0.33, 0.16, 1.12);
+        return;
+
       case "joker_black":
-        this.playPluckSequence([311.13, 392, 587.33], now, seat, 0.25, 0.048);
-        this.playTexture("feltSlide", "stinger", seat, 0.2 * level, now + 0.045, false, 0.16);
+        // Schrödinger Enigmatic Bluff: Sneaking staccato Clarinet minor/tritone motif + eerie Vibraphone shimmer
+        this.playInstrumentSequence(
+          "clarinet",
+          [293.66, 349.23, 415.3, 493.88],
+          now,
+          0.082,
+          0.3,
+          0.22 * level,
+          seat,
+        );
+        this.playInstrumentNote("vibes", 293.66, now + 0.26, 0.72, 0.16 * level, "stinger", seat);
+        this.playInstrumentNote("vibes", 415.3, now + 0.31, 0.76, 0.17 * level, "stinger", seat);
         return;
     }
+  }
+
+  private playInstrumentSequence(
+    instrument: LocalInstrument,
+    frequencies: readonly number[],
+    time: number,
+    stepSeconds: number,
+    duration: number,
+    level: number,
+    seat: AudioSeat,
+  ): void {
+    frequencies.forEach((frequency, index) => {
+      this.playInstrumentNote(
+        instrument,
+        frequency,
+        time + index * stepSeconds,
+        duration,
+        level,
+        "stinger",
+        seat,
+      );
+    });
   }
 
   private playSynthPluckSequence(
@@ -785,34 +934,6 @@ export class PaperSoundEngine {
         seat,
         0.22,
       );
-    });
-  }
-
-  private playModal(
-    frequencies: readonly number[],
-    time: number,
-    duration: number,
-    level: number,
-    track: AudioTrack,
-    seat: AudioSeat,
-    wet: number,
-  ): void {
-    frequencies.forEach((frequency) => {
-      const partials = [1, 2.01, 3.94];
-      partials.forEach((partial, partialIndex) => {
-        const partialLevel = level / ((partialIndex + 1) ** 1.45 * Math.sqrt(frequencies.length));
-        this.playTone(
-          time,
-          duration * (1 - partialIndex * 0.12),
-          frequency * partial,
-          frequency * partial * (1 - 0.002 * (partialIndex + 1)),
-          partialLevel,
-          partialIndex === 0 ? "triangle" : "sine",
-          track,
-          seat,
-          wet,
-        );
-      });
     });
   }
 
@@ -882,7 +1003,7 @@ export class PaperSoundEngine {
   }
 
   private playInstrumentNote(
-    instrument: "harp" | "brass" | "pizzicato",
+    instrument: LocalInstrument,
     frequency: number,
     time: number,
     duration: number,
@@ -898,13 +1019,14 @@ export class PaperSoundEngine {
     time: number,
     seat: AudioSeat,
     level: number,
+    stepSeconds = 0.018,
   ): void {
     frequencies.forEach((frequency, index) => {
       this.playInstrumentNote(
         "brass",
         frequency,
-        time + index * 0.018,
-        0.3,
+        time + index * stepSeconds,
+        0.34,
         level / Math.sqrt(index + 1),
         "stinger",
         seat,
@@ -934,8 +1056,7 @@ export class PaperSoundEngine {
     });
   }
 
-
-
+  /** Preserved exclusively for approved round_win brass synthesis. */
   private playTone(
     time: number,
     duration: number,
@@ -955,7 +1076,10 @@ export class PaperSoundEngine {
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(Math.max(20, startFrequency), time);
     if (startFrequency !== endFrequency) {
-      oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, endFrequency), time + duration);
+      oscillator.frequency.exponentialRampToValueAtTime(
+        Math.max(20, endFrequency),
+        time + duration,
+      );
     }
     envelope.gain.setValueAtTime(0.0001, time);
     envelope.gain.linearRampToValueAtTime(level, time + Math.min(0.01, duration * 0.18));
@@ -968,43 +1092,26 @@ export class PaperSoundEngine {
     oscillator.stop(time + duration + 0.012);
   }
 
-  private playTexture(
+  /** Preserved exclusively for approved combo_straight, round_win, and round_loss textures. */
+  private playSynthTexture(
     texture: PhysicalTexture,
     track: AudioTrack,
     seat: AudioSeat,
     level: number,
     time: number,
-    reversed: boolean,
     wet: number,
     playbackRate = 1,
-    panMotion?: { readonly from: number; readonly to: number; readonly duration: number },
-    preferSynth = false,
   ): void {
     const context = this.context;
     const buses = this.buses;
     if (!context || !buses || context.state !== "running") return;
-
-    const external = this.sampleLoader?.get(textureCueFor(texture)) ?? [];
-    const builtIn = this.synthBank?.get(texture) ?? [];
-    const variants = preferSynth
-      ? builtIn.length > 0
-        ? builtIn
-        : external
-      : external.length > 0
-        ? external
-        : builtIn;
-    if (variants.length === 0) {
-      const fallback = texture === "woodTap" || texture === "waxSeal" ? 142 : 840;
-      this.playTone(time, 0.11, fallback, fallback * 0.62, level * 0.09, "triangle", track, seat, wet);
-      return;
-    }
-
+    const variants = this.synthBank?.get(texture) ?? [];
+    if (variants.length === 0) return;
     const previous = this.lastVariant.get(texture) ?? -1;
     const variantIndex = roundRobinIndex(variants.length, previous, this.random());
     this.lastVariant.set(texture, variantIndex);
-    const selected = variants[variantIndex];
-    if (!selected) return;
-    const buffer = reversed ? this.getReversedBuffer(selected) : selected;
+    const buffer = variants[variantIndex];
+    if (!buffer) return;
     const source = context.createBufferSource();
     const envelope = context.createGain();
     const randomizedRate = playbackRate * (0.96 + this.random() * 0.08);
@@ -1019,10 +1126,6 @@ export class PaperSoundEngine {
     source.connect(envelope);
     const route = buses.createVoiceRoute(track, seat, wet);
     envelope.connect(route.panner);
-    if (panMotion) {
-      route.panner.pan.setValueAtTime(panMotion.from, time);
-      route.panner.pan.linearRampToValueAtTime(panMotion.to, time + panMotion.duration);
-    }
     const endTime = time + scaledDuration + 0.015;
     this.trackVoice(source, [envelope], route, endTime);
     source.start(time);
@@ -1037,6 +1140,7 @@ export class PaperSoundEngine {
     time: number,
     wet: number,
     playbackRate = 1,
+    panMotion?: { readonly from: number; readonly to: number; readonly duration: number },
   ): boolean {
     const context = this.context;
     const buses = this.buses;
@@ -1047,41 +1151,28 @@ export class PaperSoundEngine {
     const buffer = buffers[index];
     if (!buffer) return false;
     this.assetLastVariant.set(name, index);
-    const rate = Math.max(0.5, Math.min(1.8, playbackRate));
+    const rate = Math.max(0.5, Math.min(1.8, playbackRate * (0.98 + this.random() * 0.04)));
     const source = context.createBufferSource();
     const envelope = context.createGain();
-    const scaledDuration = Math.min(buffer.duration / rate, 1.4);
+    const scaledDuration = Math.min(buffer.duration / rate, 2.2);
     source.buffer = buffer;
     source.playbackRate.setValueAtTime(rate, time);
     envelope.gain.setValueAtTime(0.0001, time);
     envelope.gain.linearRampToValueAtTime(level, time + 0.003);
-    envelope.gain.setValueAtTime(level, time + Math.max(0.008, scaledDuration * 0.78));
+    envelope.gain.setValueAtTime(level, time + Math.max(0.008, scaledDuration * 0.82));
     envelope.gain.exponentialRampToValueAtTime(0.0001, time + scaledDuration);
     source.connect(envelope);
     const route = buses.createVoiceRoute(track, seat, wet);
     envelope.connect(route.panner);
+    if (panMotion) {
+      route.panner.pan.setValueAtTime(panMotion.from, time);
+      route.panner.pan.linearRampToValueAtTime(panMotion.to, time + panMotion.duration);
+    }
     const endTime = time + scaledDuration + 0.015;
     this.trackVoice(source, [envelope], route, endTime);
     source.start(time);
     source.stop(endTime);
     return true;
-  }
-
-  private getReversedBuffer(buffer: AudioBuffer): AudioBuffer {
-    const existing = this.reversedBuffers.get(buffer);
-    if (existing) return existing;
-    const context = this.context;
-    if (!context) return buffer;
-    const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-      const source = buffer.getChannelData(channel);
-      const destination = reversed.getChannelData(channel);
-      for (let index = 0; index < source.length; index += 1) {
-        destination[index] = source[source.length - index - 1] ?? 0;
-      }
-    }
-    this.reversedBuffers.set(buffer, reversed);
-    return reversed;
   }
 
   private trackVoice(
@@ -1104,10 +1195,6 @@ export class PaperSoundEngine {
     };
     source.onended = disconnect;
     if (this.context && endTime <= this.context.currentTime) disconnect();
-  }
-
-  private duckBgm(_duration = 0.38): void {
-    // No background music track to duck.
   }
 
   private random(): number {
@@ -1137,25 +1224,4 @@ function oppositeSeat(seat: AudioSeat): AudioSeat {
   if (seat === "left") return "right";
   if (seat === "right") return "left";
   return "center";
-}
-
-function textureCueFor(texture: PhysicalTexture): AudioAssetKey {
-  switch (texture) {
-    case "cardFlick":
-      return "card_flick";
-    case "feltSlide":
-      return "card_slide";
-    case "woodTap":
-      return "wood_knock";
-    case "scissors":
-      return "scissors_snip";
-    case "ceramic":
-      return "bell_theatre";
-    case "waxSeal":
-      return "card_slam";
-    case "brushSnare":
-      return "snare_roll";
-    case "paperTear":
-      return "paper_rip";
-  }
 }

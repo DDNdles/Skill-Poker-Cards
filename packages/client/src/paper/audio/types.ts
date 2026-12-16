@@ -45,27 +45,51 @@ export type PaperSoundName =
   | "hero_stinger";
 
 export type AudioAssetKey =
-  | PaperSoundName
-  | "card_flick"
+  // Kenney CC0 tabletop cards, chips, impacts & foley
+  | "card_place"
+  | "card_shove"
   | "card_slide"
-  | "card_slam"
+  | "card_fan"
+  | "card_shuffle"
+  | "chip_lay"
+  | "chip_stack"
+  | "chip_collide"
   | "wood_knock"
-  | "chip_clink"
-  | "tick_watch"
-  | "scissors_snip"
-  | "scissors_open"
-  | "paper_rip"
-  | "wax_stamp"
-  | "latch_click"
+  | "table_slam"
+  | "impact_heavy"
+  | "book_stamp"
+  | "book_flip"
+  | "blade_slice"
+  | "metal_latch"
+  // VSCO-2-CE / VCSL CC0 orchestral percussion one-shots
+  | "timpani_lo"
+  | "timpani_mid"
+  | "timpani_hi"
+  | "bdrum_heavy"
+  | "bdrum_med"
+  | "cymbal_crash"
+  | "gong_hit"
+  | "tubular_g4"
+  | "tubular_c5"
+  | "glock_c5"
+  | "glock_g5"
+  | "anvil_hit"
+  | "claves_hit"
+  // Preserved approved hero assets (Argine, Lancelot, La Hire, Rachel, Airplane/David accent)
   | "bell_theatre"
   | "snare_roll"
-  | "harp_gliss"
-  | "bomb_impact"
-  | "rocket_impact"
-  | "fanfare_landlord"
-  | "pizzicato"
+  | "rachel_slide"
+  | "rachel_flick"
+  // Real sampled acoustic instruments (VSCO-2-CE & VCSL CC0)
+  | "harp_samples"
   | "brass"
-  | "harp_samples";
+  | "pizzicato"
+  | "harpsichord"
+  | "vibes"
+  | "violin"
+  | "marimba"
+  | "bassoon"
+  | "clarinet";
 
 export interface PaperSoundOptions {
   readonly seat?: AudioSeat;
@@ -102,12 +126,5 @@ export interface AudioEngineDiagnostics {
   readonly loadedSamples: number;
 }
 
-export type PhysicalTexture =
-  | "cardFlick"
-  | "feltSlide"
-  | "woodTap"
-  | "scissors"
-  | "ceramic"
-  | "waxSeal"
-  | "brushSnare"
-  | "paperTear";
+/** Preserved solely for the 3 approved procedural cues (combo_straight, round_win, round_loss). */
+export type PhysicalTexture = "cardFlick" | "ceramic";
