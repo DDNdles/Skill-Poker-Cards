@@ -1568,20 +1568,22 @@ export function dispatch(
         picked.push(card);
       }
 
-      // Anti-deadlock verification: picked cards + current hand MUST have at least 1 legal lead containing ALL picked cards
-      const combinedHand = sortCardsDesc([...seatState.hand, ...picked]);
-      const ctx = buildComboRuleContext(state, command.seat, true);
-      const possibleMoves = findMovesContainingAllCards(combinedHand, command.cardIds, ctx, 1);
-      if (possibleMoves.length === 0) {
-        return fail(
-          currentState,
-          "RACHEL_PICK_UNPLAYABLE",
-          "所选的拼贴牌无法与手牌在本手同时组成合法牌型，请减少张数或改选其他牌（任选 1 张必可出）",
-        );
+      // Anti-deadlock verification: when picking 1-3 cards, picked cards + current hand MUST have at least 1 legal lead containing ALL picked cards
+      if (picked.length > 0) {
+        const combinedHand = sortCardsDesc([...seatState.hand, ...picked]);
+        const ctx = buildComboRuleContext(state, command.seat, true);
+        const possibleMoves = findMovesContainingAllCards(combinedHand, command.cardIds, ctx, 1);
+        if (possibleMoves.length === 0) {
+          return fail(
+            currentState,
+            "RACHEL_PICK_UNPLAYABLE",
+            "所选的拼贴牌无法与手牌在本手同时组成合法牌型，请减少张数、改选其他牌，或选择全都不要（0 张）",
+          );
+        }
+        seatState.hand = combinedHand;
+        state.generatedCardsCount += picked.length;
       }
 
-      seatState.hand = combinedHand;
-      state.generatedCardsCount += picked.length;
       seatState.skillState.draftPool = [];
       seatState.skillState.mandatoryCardIds = picked.map((c) => c.id);
 
@@ -1613,7 +1615,7 @@ export function dispatch(
       // Rachel must finish picking draftPool before playing, and must include all mandatoryCardIds
       if (seatState.skillState.kind === "rachel") {
         if (seatState.skillState.draftPool.length > 0) {
-          return fail(currentState, "RACHEL_MUST_PICK", "请先从抽出的 3 张剪纸拼贴牌中挑选 1–3 张");
+          return fail(currentState, "RACHEL_MUST_PICK", "请先从抽出的 3 张剪纸拼贴牌中挑选 0–3 张（可全都不要）");
         }
       }
 

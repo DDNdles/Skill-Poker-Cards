@@ -213,7 +213,7 @@ export const CHARACTER_REGISTRY: readonly CharacterDefinition[] = Object.freeze(
     nameEn: "RACHEL",
     skillNameZh: "剪纸拼贴",
     skillType: "active",
-    summary: "仅限先手发动（每局 2 次）：凭空随机生成 3 张牌预览，任选 1/2/3 张拿走且必须在本手全打出。",
+    summary: "仅限先手发动（每局 2 次）：凭空随机生成 3 张牌预览，任选 0/1/2/3 张拿走（可全不要），拿走的牌必须在本手全打出。",
     doubleEdgeNote: "只能先手触发，拿走的牌必须当场全部打光，不可留存。",
     playable: true,
     accent: "mint",

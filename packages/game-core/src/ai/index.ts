@@ -771,28 +771,38 @@ function scoreMove(
 }
 
 /**
- * Picks the best 1..3 cards from Rachel's 3-card draftPool that form a legal lead combo with hand.
+ * Picks the best 0..3 cards from Rachel's 3-card draftPool (declining all with [] when none help).
  */
 export function decideRachelPick(view: PlayerViewState): CardId[] {
   const mySeat = view.seats[view.viewerSeat];
   if (mySeat.skillState.kind !== "rachel" || mySeat.skillState.draftPool.length === 0) return [];
   const pool = mySeat.skillState.draftPool;
   const ctx = buildComboRuleContextFromView(view);
+  const baseTurns = estimateHandTurns(view.myHand);
 
-  // Try subsets of size 3, 2, 1 and pick the one yielding highest combo length / rank synergy
-  const subsets: Card[][] = [];
+  // Baseline: pick 0 cards and lead from existing hand
+  let bestPick: CardId[] = [];
+  let bestScore = -Infinity;
+  const baseMoves = generateLegalMoves(view.myHand, null, { maxMoves: 48, ruleCtx: ctx });
+  for (const move of baseMoves) {
+    const combo = analyzeCombo(move, ctx);
+    if (!combo) continue;
+    const moveIds = new Set(move.map((c) => c.id));
+    const remaining = view.myHand.filter((c) => !moveIds.has(c.id));
+    const turnsSaved = baseTurns - estimateHandTurns(remaining);
+    const sc = turnsSaved * 24 + move.length * 14 + combo.bombTier * 35;
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestPick = [];
+    }
+  }
+
+  // Try non-empty subsets of size 1..3 and keep whichever beats the 0-card baseline
   for (let mask = 1; mask < 1 << pool.length; mask += 1) {
     const sub: Card[] = [];
     for (let i = 0; i < pool.length; i += 1) {
       if ((mask & (1 << i)) !== 0) sub.push(pool[i]!);
     }
-    subsets.push(sub);
-  }
-
-  let bestPick: CardId[] = [pool[0]!.id];
-  let bestScore = -Infinity;
-
-  for (const sub of subsets) {
     const ids = sub.map((c) => c.id);
     const combined = [...view.myHand, ...sub];
     const moves = findMovesContainingAllCards(combined, ids, ctx, 6);
@@ -800,9 +810,12 @@ export function decideRachelPick(view: PlayerViewState): CardId[] {
     for (const move of moves) {
       const combo = analyzeCombo(move, ctx);
       if (!combo) continue;
-      // Prefer shedding more real hand cards along with the picked collage cards!
+      const moveIds = new Set(move.map((c) => c.id));
+      const remaining = view.myHand.filter((c) => !moveIds.has(c.id));
+      const turnsSaved = baseTurns - estimateHandTurns(remaining);
       const realCardsShed = move.length - sub.length;
-      const sc = realCardsShed * 18 + move.length * 4 + combo.bombTier * 35 + sub.length * 2;
+      const synergyBonus = realCardsShed > 0 ? sub.length * 4 : -8;
+      const sc = turnsSaved * 24 + realCardsShed * 14 + combo.bombTier * 35 + synergyBonus;
       if (sc > bestScore) {
         bestScore = sc;
         bestPick = ids;

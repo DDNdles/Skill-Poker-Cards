@@ -2420,14 +2420,23 @@ export class PaperVfxEngine {
   }
 
   playRachelPicked(side: VfxSeatSide, pickedCount: number): void {
-    PaperSound.play("card_play", { seat: side, cardCount: pickedCount });
     const anchors = this.getAnchors();
+    if (pickedCount <= 0) {
+      PaperSound.play("card_deselect", { selectedCount: 0 });
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 10, {
+        colors: [PALETTE.mint, PALETTE.card],
+      });
+      this.wakeLoop();
+      return;
+    }
+
+    PaperSound.play("card_play", { seat: side, cardCount: pickedCount });
     const targetX =
       side === "player" ? anchors.handBand.centerX : anchors.seats[side].cardAnchorX;
     const targetY =
       side === "player" ? anchors.handBand.centerY : anchors.seats[side].cardAnchorY;
 
-    for (let i = 0; i < Math.min(3, Math.max(1, pickedCount)); i += 1) {
+    for (let i = 0; i < Math.min(3, pickedCount); i += 1) {
       const seal = document.createElement("div");
       seal.className = "vfx-fly-seal";
       seal.style.setProperty("--sx", `${anchors.centerX + (i - 1) * 34}px`);

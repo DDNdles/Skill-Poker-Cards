@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeCombo,
+  ClientMessageSchemas,
   createGameState,
   decideOgierInstantRevolution,
+  decideRachelPick,
   decideTurnAction,
   dispatch,
+  GameCommandSchema,
   getCardById,
+  getCharacterAIPolicy,
+  PLAYABLE_CHARACTER_IDS,
   projectStateForSeat,
   sanitizeEventsForSeat,
   verifyDeckConservation,
@@ -299,6 +304,83 @@ describe("10 new Paris-pattern character skills", () => {
     expect(r.ok).toBe(true);
     expect(r.state.seats[0].skillState).toMatchObject({ kind: "rachel", mandatoryCardIds: [], charges: 1 });
     expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+  });
+
+  it("#7b Rachel (♦Q): can pick 0 cards (decline all 3 conjured cards) and play normally from hand", () => {
+    const state = setupPlay({
+      landlordSeat: 0,
+      characters: ["d_q_rachel", "lahire", "s_k_david"],
+      hands: [
+        ["S-3", "H-3", "D-3", "C-3", "S-K", "H-K"],
+        ["S-A", "H-A"],
+        ["D-A", "C-A"],
+      ],
+    });
+
+    // Schemas must accept empty cardIds array for rachel_pick
+    expect(GameCommandSchema.safeParse({ type: "rachel_pick", seat: 0, cardIds: [] }).success).toBe(true);
+    expect(ClientMessageSchemas.rachel_pick.safeParse({ cardIds: [] }).success).toBe(true);
+
+    let r = dispatch(state, { type: "rachel_draw", seat: 0 });
+    expect(r.ok).toBe(true);
+    expect(r.state.seats[0].skillState.kind === "rachel" && r.state.seats[0].skillState.draftPool).toHaveLength(3);
+
+    // Pick 0 cards (decline all)
+    const handCountBefore = r.state.seats[0].hand.length;
+    r = dispatch(r.state, { type: "rachel_pick", seat: 0, cardIds: [] });
+    expect(r.ok).toBe(true);
+    expect(r.state.seats[0].hand).toHaveLength(handCountBefore);
+    expect(r.state.generatedCardsCount).toBe(0);
+    expect(r.state.seats[0].skillState).toMatchObject({
+      kind: "rachel",
+      charges: 1,
+      draftPool: [],
+      mandatoryCardIds: [],
+    });
+    expect(r.events.find((e) => e.type === "RACHEL_PICKED")).toMatchObject({
+      type: "RACHEL_PICKED",
+      seat: 0,
+      pickedCount: 0,
+      cards: [],
+    });
+    expect(sanitizeEventsForSeat(r.events, 1).find((e) => e.type === "RACHEL_PICKED")).toMatchObject({
+      pickedCount: 0,
+      cards: null,
+    });
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    // Rachel can now freely lead any normal hand combo without mandatory cards
+    r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-K", "H-K"] });
+    expect(r.ok).toBe(true);
+    expect(verifyDeckConservation(r.state)).toEqual({ ok: true });
+
+    // AI decideRachelPick declines all when holding a clean bomb and conjured cards do not help
+    const aiState = setupPlay({
+      landlordSeat: 0,
+      characters: ["d_q_rachel", "lahire", "s_k_david"],
+      hands: [
+        ["S-3", "H-3", "D-3", "C-3"],
+        ["S-A", "H-A"],
+        ["D-A", "C-A"],
+      ],
+    });
+    const drawn = dispatch(aiState, { type: "rachel_draw", seat: 0 });
+    expect(drawn.ok).toBe(true);
+    if (drawn.state.seats[0].skillState.kind === "rachel") {
+      // Force unhelpful 3 disconnected ranks (7, 9, J) against a 4-of-a-kind 3s bomb
+      drawn.state.seats[0].skillState.draftPool = cards("S-7", "H-9", "D-J").map((c, idx) => ({
+        ...c,
+        id: `GEN-1-90${idx}-${c.suit}-${c.rank}`,
+      }));
+    }
+    const aiView = projectStateForSeat(drawn.state, 0);
+    expect(decideRachelPick(aiView)).toEqual([]);
+
+    // Verify all 14 characters have trained per-character AI policies loaded
+    const uniqueWeightSigs = new Set(
+      PLAYABLE_CHARACTER_IDS.map((id) => getCharacterAIPolicy(id).weights.join(",")),
+    );
+    expect(uniqueWeightSigs.size).toBe(14);
   });
 
   it("#8 David (♠K): allows step-2 chains (straight 3-5-7-9-J, double_straight 33-55-77, airplane 333-555) AND keeps all standard legal combos", () => {

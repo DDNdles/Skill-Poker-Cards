@@ -187,6 +187,7 @@ export class SkillPokerApp {
   private readonly rachelPreviewEl = queryRequired<HTMLElement>("#rachel-preview");
   private readonly rachelCardsEl = queryRequired<HTMLElement>("#rachel-cards");
   private readonly rachelConfirmBtn = queryRequired<HTMLButtonElement>("#rachel-confirm");
+  private readonly rachelSkipBtn = queryRequired<HTMLButtonElement>("#rachel-skip");
   private readonly hectorBar = queryRequired<HTMLElement>("#hector-bar");
   private readonly hectorPreviewEl = queryRequired<HTMLElement>("#hector-preview");
   private readonly hectorConfirmBtn = queryRequired<HTMLButtonElement>("#hector-confirm");
@@ -641,7 +642,8 @@ export class SkillPokerApp {
       "caesar-pass": () => void this.dispatchAction({ type: "reaction_pass" }),
       "trap-confirm": () => void this.confirmTrapSetup(false),
       "trap-skip": () => void this.confirmTrapSetup(true),
-      "rachel-confirm": () => void this.confirmRachelPick(),
+      "rachel-confirm": () => void this.confirmRachelPick(false),
+      "rachel-skip": () => void this.confirmRachelPick(true),
       "hector-confirm": () => void this.confirmHectorPlay(),
       "hector-cancel": () => this.cancelHectorBurn(),
       "decree-switch-cancel": () => this.cancelCharlesSwitch(),
@@ -1277,7 +1279,7 @@ export class SkillPokerApp {
             (event.cards ?? []).map((c) => c.label),
           );
           if (event.cards) {
-            this.showToast(`♦Q 剪纸拼贴 · 已生成 3 张牌，请任选 1–3 张并本手打出`, 2200);
+            this.showToast(`♦Q 剪纸拼贴 · 已生成 3 张牌，请任选 0–3 张（拿走的本手必打，可全都不要）`, 2200);
           } else {
             this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴抽牌…", 1100);
           }
@@ -1286,11 +1288,20 @@ export class SkillPokerApp {
           this.vfx.playRachelPicked(this.getRelativeSeatKey(event.seat), event.pickedCount);
           if (event.cards) {
             for (const c of event.cards) this.pendingGeneratedIds.add(c.id);
-            this.showToast(`已拿走 ${event.pickedCount} 张拼贴牌 · 须在本手全部打出`, 2000);
+            if (event.pickedCount === 0) {
+              this.showToast("已放弃全部拼贴牌 · 请正常先手出牌", 1800);
+            } else {
+              this.showToast(`已拿走 ${event.pickedCount} 张拼贴牌 · 须在本手全部打出`, 2000);
+            }
           } else {
             const label = this.getRelativeLabelForSeat(event.seat);
-            this.showSeatBubbleByAbsoluteSeat(event.seat, `拼贴 +${event.pickedCount}`, 1200);
-            this.showToast(`${label}从剪纸拼贴拿走 ${event.pickedCount} 张牌`, 1700);
+            if (event.pickedCount === 0) {
+              this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴弃选", 1200);
+              this.showToast(`${label}放弃了全部剪纸拼贴牌`, 1700);
+            } else {
+              this.showSeatBubbleByAbsoluteSeat(event.seat, `拼贴 +${event.pickedCount}`, 1200);
+              this.showToast(`${label}从剪纸拼贴拿走 ${event.pickedCount} 张牌`, 1700);
+            }
           }
           break;
         case "HECTOR_BURNED": {
@@ -2821,10 +2832,11 @@ export class SkillPokerApp {
       const n = this.rachelDraftIds.size;
       this.rachelPreviewEl.textContent =
         n === 0
-          ? "♦Q 剪纸拼贴 · 任选 1–3 张拿走（拿走的牌本手必须全打出）"
+          ? "♦Q 剪纸拼贴 · 任选 0–3 张拿走（拿走的本手必须全打出，也可全都不要）"
           : `已选 ${n}/3 张拼贴牌 · 拿走后本手必须全部打出`;
       this.rachelConfirmBtn.textContent = `确认拿走 (${n}/3)`;
       this.rachelConfirmBtn.disabled = n === 0;
+      this.rachelSkipBtn.disabled = false;
     } else {
       this.rachelBar.hidden = true;
     }
@@ -3591,9 +3603,10 @@ export class SkillPokerApp {
     await this.dispatchAction({ type: "confirm_traps", cardIds });
   }
 
-  private async confirmRachelPick(): Promise<void> {
-    if (this.rachelDraftIds.size === 0) return;
-    const cardIds = [...this.rachelDraftIds];
+  private async confirmRachelPick(skip = false): Promise<void> {
+    if (!skip && this.rachelDraftIds.size === 0) return;
+    const cardIds = skip ? [] : [...this.rachelDraftIds];
+    this.rachelDraftIds.clear();
     await this.dispatchAction({ type: "rachel_pick", cardIds });
   }
 
@@ -4082,11 +4095,11 @@ export class SkillPokerApp {
         return;
       case "rachel":
         if (!isMyTurn || this.snapshot.tableCombo !== null) {
-          this.showToast("♦Q 剪纸拼贴 · 仅可在先手（自由领出）时发动，生成 3 张牌任选 1–3 张本手必打", SKILL_TOAST_MS);
+          this.showToast("♦Q 剪纸拼贴 · 仅可在先手（自由领出）时发动，生成 3 张牌任选 0–3 张（拿走的本手必打）", SKILL_TOAST_MS);
           return;
         }
         if (sk.draftPool.length > 0) {
-          this.showToast("请先从桌面抽出的 3 张牌中选择 1–3 张拿走", 3600);
+          this.showToast("请先从桌面抽出的 3 张牌中选择 0–3 张拿走（或点全都不要）", 3600);
           return;
         }
         if (sk.mandatoryCardIds.length > 0) {

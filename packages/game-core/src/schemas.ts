@@ -166,7 +166,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("rachel_pick"),
     seat: SeatIndexSchema,
-    cardIds: z.array(CardIdSchema).min(1).max(3),
+    cardIds: z.array(CardIdSchema).max(3),
   }),
   z.object({
     type: z.literal("play_cards"),
@@ -249,7 +249,7 @@ export const ClientMessageSchemas = {
   }),
   rachel_draw: z.object({}).optional().default({}),
   rachel_pick: z.object({
-    cardIds: z.array(CardIdSchema).min(1).max(3),
+    cardIds: z.array(CardIdSchema).max(3),
   }),
   play_cards: z.object({
     cardIds: z.array(CardIdSchema).min(1).max(28),
