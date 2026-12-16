@@ -1,0 +1,49 @@
+{
+  "_setup": {
+    "seed": 108675309,
+    "gamesPerTier": 1000,
+    "opponents": "the other two seats use the in-game default medium AI"
+  },
+  "weak": {
+    "games": 1000,
+    "winRateAgainstDefaultMedium": 0.436,
+    "meanSettlementDelta": -55.244,
+    "skillRelatedActionsPerGame": 0.879,
+    "roleWins": {
+      "landlord": 125,
+      "farmer": 311
+    },
+    "roleGames": {
+      "landlord": 414,
+      "farmer": 586
+    }
+  },
+  "medium": {
+    "games": 1000,
+    "winRateAgainstDefaultMedium": 0.521,
+    "meanSettlementDelta": 6.415,
+    "skillRelatedActionsPerGame": 0.898,
+    "roleWins": {
+      "landlord": 149,
+      "farmer": 372
+    },
+    "roleGames": {
+      "landlord": 332,
+      "farmer": 668
+    }
+  },
+  "strong": {
+    "games": 1000,
+    "winRateAgainstDefaultMedium": 0.568,
+    "meanSettlementDelta": 28.611,
+    "skillRelatedActionsPerGame": 0.897,
+    "roleWins": {
+      "landlord": 169,
+      "farmer": 399
+    },
+    "roleGames": {
+      "landlord": 311,
+      "farmer": 689
+    }
+  }
+}

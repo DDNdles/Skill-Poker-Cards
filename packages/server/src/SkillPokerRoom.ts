@@ -607,7 +607,10 @@ export class SkillPokerRoom extends Room {
       this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "doubling" || this.gameState.currentSeat !== seat) return;
-        const factor = automated && !isAutoPlay ? decideDouble(projectStateForSeat(this.gameState, seat)) : 1;
+        const factor =
+          automated && !isAutoPlay
+            ? decideDouble(projectStateForSeat(this.gameState, seat), { samplePolicy: true })
+            : 1;
         this.applyGameCommand(null, { type: "choose_double", seat, factor });
       }, durationMs);
       return;
@@ -696,7 +699,9 @@ export class SkillPokerRoom extends Room {
           ) {
             return;
           }
-          const bid = !isAutoPlay ? decideBid(projectStateForSeat(this.gameState, pendingAiSeat)) : 0;
+          const bid = !isAutoPlay
+            ? decideBid(projectStateForSeat(this.gameState, pendingAiSeat), { samplePolicy: true })
+            : 0;
           this.applyGameCommand(null, { type: "place_bid", seat: pendingAiSeat, bid });
         }, durationMs);
         return;
@@ -738,6 +743,7 @@ export class SkillPokerRoom extends Room {
         const ogierView = projectStateForSeat(this.gameState, ogierSeat);
         const instant = decideOgierInstantRevolution(ogierView, {
           conservative: this.seatMeta[ogierSeat].autoPlay,
+          samplePolicy: !this.seatMeta[ogierSeat].autoPlay,
         });
         if (instant.trigger) {
           const delayMs = Math.min(instant.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 0.7));
@@ -770,7 +776,10 @@ export class SkillPokerRoom extends Room {
           this.applyGameCommand(null, { type: "rachel_pick", seat, cardIds: decideRachelPick(view) });
           return;
         }
-        const decision = decideTurnAction(view, { conservative: !automated || conservative });
+        const decision = decideTurnAction(view, {
+          conservative: !automated || conservative,
+          samplePolicy: automated && !conservative,
+        });
         if (decision.type === "rachel_draw") {
           this.applyGameCommand(null, { type: "rachel_draw", seat });
         } else if (decision.type === "rachel_pick") {
@@ -818,7 +827,10 @@ export class SkillPokerRoom extends Room {
       if (automated) {
         const view = projectStateForSeat(this.gameState, seat);
         if (pending.kind === "bluff_challenge") {
-          const decision = decideBluffChallenge(view, { conservative });
+          const decision = decideBluffChallenge(view, {
+            conservative,
+            samplePolicy: !conservative,
+          });
           const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.4));
           this.activeTimerInfo = {
             kind: "pending_resolve",
@@ -841,7 +853,10 @@ export class SkillPokerRoom extends Room {
         }
 
         if (pending.kind === "judith_thorn") {
-          const decision = decideJudithThorn(view, { conservative });
+          const decision = decideJudithThorn(view, {
+            conservative,
+            samplePolicy: !conservative,
+          });
           const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.4));
           this.activeTimerInfo = {
             kind: "pending_resolve",
@@ -864,7 +879,10 @@ export class SkillPokerRoom extends Room {
           return;
         }
 
-        const decision = decideCaesarReaction(view, { conservative });
+        const decision = decideCaesarReaction(view, {
+          conservative,
+          samplePolicy: !conservative,
+        });
         const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.6));
         this.activeTimerInfo = {
           kind: "pending_resolve",

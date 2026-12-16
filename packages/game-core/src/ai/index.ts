@@ -16,6 +16,7 @@ import {
 } from "../combos.js";
 import { buildCaesarRuleContext, buildComboRuleContextFromView, getActiveBeatTarget } from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
+import { MEDIUM_AI_POLICY } from "./trained-policy.js";
 import type {
   BidValue,
   BluffClaimInput,
@@ -38,6 +39,33 @@ interface AIPersonality {
   readonly bombConservation: number;
   readonly skillDrive: number;
 }
+
+export const AI_POLICY_FEATURES = [
+  "turns_saved",
+  "cards_shed",
+  "rank_preservation",
+  "bomb_use",
+  "skill_synergy",
+  "pair_integrity",
+  "bid_level",
+  "double_level",
+  "role_pressure",
+] as const;
+
+export interface AIPlayPolicy {
+  readonly version: 1;
+  readonly temperature: number;
+  readonly weights: readonly number[];
+}
+
+export interface AIPlayPolicyTrace {
+  readonly features: readonly (readonly number[])[];
+  readonly baseScores: readonly number[];
+  readonly probabilities: readonly number[];
+  readonly chosenIndex: number;
+}
+
+export const DEFAULT_MEDIUM_AI_POLICY: AIPlayPolicy = MEDIUM_AI_POLICY;
 
 const AI_PERSONALITIES: Readonly<Record<CharacterId, AIPersonality>> = {
   lahire: { ambition: 0.65, risk: 0.7, teamwork: 0.25, bombConservation: 0.2, skillDrive: 0.55 },
@@ -100,6 +128,9 @@ export interface AIDecisionOptions {
   /** Conservative mode used for disconnected player auto-play (preserves rare skills & bombs). */
   readonly conservative?: boolean;
   readonly rng?: () => number;
+  readonly policy?: AIPlayPolicy;
+  readonly samplePolicy?: boolean;
+  readonly onPolicyDecision?: (trace: AIPlayPolicyTrace) => void;
 }
 
 function isSameTeam(view: PlayerViewState, a: SeatIndex, b: SeatIndex): boolean {
@@ -195,7 +226,7 @@ function evaluateHandStrength(hand: readonly Card[]): number {
   return score;
 }
 
-export function decideBid(view: PlayerViewState): BidValue {
+export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): BidValue {
   const score = evaluateHandStrength(view.myHand) + getPersonality(view).ambition * 0.8;
   const desired: BidValue =
     score >= 14.5
@@ -213,24 +244,51 @@ export function decideBid(view: PlayerViewState): BidValue {
                 : 0;
   // Simultaneous bidding: in tie runoff rounds, bids MULTIPLY onto prior accumulated bidTieFloor!
   if (view.bidTieRound > 0) {
-    if (score >= 14.5) return 4;
-    if (score >= 12.2) return 3;
-    if (score >= 9.6) return 2;
-    if (score >= 7.0) return 1;
-    return 0;
+    const tieBid: BidValue =
+      score >= 14.5 ? 4 : score >= 12.2 ? 3 : score >= 9.6 ? 2 : score >= 7.0 ? 1 : 0;
+    const candidates = [0, 1, 2, 3, 4] as const;
+    const choice = choosePolicyAction(
+      candidates.map((bid) => (bid === tieBid ? 16 : -Math.abs(bid - tieBid) * 8)),
+      candidates.map((bid) => [0, 0, 0, 0, 0, 0, bid / 4, 0, 0]),
+      options,
+      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      options?.rng ?? Math.random,
+    );
+    return candidates[choice.index]!;
   }
-  return desired;
+  const candidates = [0, 1, 2, 3, 4, 5, 6] as const;
+  const choice = choosePolicyAction(
+    candidates.map((bid) => (bid === desired ? 16 : -Math.abs(bid - desired) * 8)),
+    candidates.map((bid) => [0, 0, 0, 0, 0, 0, bid / 6, 0, 0]),
+    options,
+    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    options?.rng ?? Math.random,
+  );
+  return candidates[choice.index]!;
 }
 
-export function decideDouble(view: PlayerViewState): DoubleFactor {
+export function decideDouble(view: PlayerViewState, options?: AIDecisionOptions): DoubleFactor {
   const personality = getPersonality(view);
   const score = evaluateHandStrength(view.myHand) + personality.ambition * 0.8;
   const isLandlord = view.landlordSeat === view.viewerSeat;
   const thresholdSuper = (isLandlord ? 14.5 : 13.0) - personality.risk * 0.7;
   const thresholdDouble = (isLandlord ? 10.0 : 8.8) - personality.risk * 0.7;
-  if (score >= thresholdSuper) return 4;
-  if (score >= thresholdDouble) return 2;
-  return 1;
+  const baseline: DoubleFactor = score >= thresholdSuper ? 4 : score >= thresholdDouble ? 2 : 1;
+  const candidates = [1, 2, 4] as const;
+  const choice = choosePolicyAction(
+    candidates.map((factor) => (
+      factor === baseline ? 16 : -Math.abs(Math.log2(factor) - Math.log2(baseline)) * 8
+    )),
+    candidates.map((factor) => [
+      0, 0, 0, 0, 0, 0, 0,
+      Math.log2(factor) / 2,
+      isLandlord ? 1 : -1,
+    ]),
+    options,
+    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    options?.rng ?? Math.random,
+  );
+  return candidates[choice.index]!;
 }
 
 function getOpponentMinHandCount(view: PlayerViewState): number {
@@ -564,6 +622,14 @@ export function decideOgierInstantRevolution(
     altCtrl >= curCtrl + 3.0;
 
   if (!worthIt) return { trigger: false, delayMs: 0 };
+  const activation = choosePolicyAction(
+    [0, 5 + Math.max(0, altCtrl - curCtrl)],
+    [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+    options,
+    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    rng,
+  );
+  if (activation.index !== 1) return { trigger: false, delayMs: 0 };
   return { trigger: true, delayMs: Math.round(520 + rng() * 380) };
 }
 
@@ -734,6 +800,127 @@ export function decideRachelPick(view: PlayerViewState): CardId[] {
   return bestPick;
 }
 
+function extractMoveFeatures(
+  hand: readonly Card[],
+  move: readonly Card[],
+  combo: Combo,
+  view: PlayerViewState,
+): number[] {
+  const moveIds = new Set(move.map((card) => card.id));
+  const remaining = hand.filter((card) => !moveIds.has(card.id));
+  const turnsSaved = estimateHandTurns(hand) - estimateHandTurns(remaining);
+  const skill = view.seats[view.viewerSeat].skillState;
+  let skillSynergy = false;
+
+  if (skill.kind === "lahire" && !skill.awakened) {
+    skillSynergy = move.length >= skill.threshold - skill.progress;
+  } else if (skill.kind === "argine" && !skill.awakened && skill.mission) {
+    skillSynergy = matchesArgineMission(skill.mission, move, combo);
+  } else if (skill.kind === "alexandre" && skill.triggersLeft > 0) {
+    skillSynergy = checkAlexandreSacredCut(move) !== null;
+  } else if (skill.kind === "lancelot" && !skill.awakened) {
+    const hasRed = move.some((card) => card.isRed);
+    const hasBlack = move.some((card) => !card.isRed);
+    skillSynergy =
+      (hasRed && !skill.seenRed) ||
+      (hasBlack && !skill.seenBlack) ||
+      (hasRed && hasBlack && !skill.seenMixed);
+  } else if (skill.kind === "pallas" && skill.trappedCardIds.length > 0) {
+    skillSynergy = move.some((card) => skill.trappedCardIds.includes(card.id));
+  }
+
+  const counts = new Map<number, number>();
+  const playedCounts = new Map<number, number>();
+  for (const card of hand) counts.set(card.rankValue, (counts.get(card.rankValue) ?? 0) + 1);
+  for (const card of move) playedCounts.set(card.rankValue, (playedCounts.get(card.rankValue) ?? 0) + 1);
+  let brokenGroups = 0;
+  let groups = 0;
+  for (const [rank, count] of counts) {
+    if (count < 2 || count > 3) continue;
+    groups += 1;
+    const played = playedCounts.get(rank) ?? 0;
+    if (played > 0 && played < count) brokenGroups += 1;
+  }
+
+  const opponentDanger = getOpponentMinHandCount(view) <= 2;
+  const rankValue = effectiveCompareRank(combo.mainRank, view.tableRuleState.revolutionActive);
+  return [
+    Math.max(-1, Math.min(1, turnsSaved / 3)),
+    move.length / Math.max(1, hand.length),
+    -rankValue / 17,
+    combo.bombTier > 0 ? -1 : 0,
+    skillSynergy ? 1 : 0,
+    groups > 0 ? -brokenGroups / groups : 0,
+    0,
+    0,
+    0,
+  ];
+}
+
+function policyScore(baseScore: number, features: readonly number[], policy: AIPlayPolicy): number {
+  let adjustment = 0;
+  for (let index = 0; index < features.length; index += 1) {
+    adjustment += features[index]! * (policy.weights[index] ?? 0);
+  }
+  return baseScore + adjustment * 24;
+}
+
+function softmax(scores: readonly number[], temperature: number): number[] {
+  const maxScore = Math.max(...scores);
+  const scale = Math.max(1, temperature);
+  const values = scores.map((score) => Math.exp((score - maxScore) / scale));
+  const total = values.reduce((sum, value) => sum + value, 0);
+  return values.map((value) => value / total);
+}
+
+function choosePolicyIndex(probabilities: readonly number[], rng: () => number): number {
+  const roll = rng();
+  let cumulative = 0;
+  for (let index = 0; index < probabilities.length; index += 1) {
+    cumulative += probabilities[index]!;
+    if (roll <= cumulative) return index;
+  }
+  return probabilities.length - 1;
+}
+
+function choosePolicyAction(
+  baseScores: readonly number[],
+  features: readonly (readonly number[])[],
+  options: AIDecisionOptions | undefined,
+  policy: AIPlayPolicy,
+  rng: () => number,
+): { readonly index: number; readonly scores: number[]; readonly probabilities: number[] } {
+  const normalizedFeatures = features.map((row) =>
+    Array.from({ length: AI_POLICY_FEATURES.length }, (_, index) => row[index] ?? 0),
+  );
+  const normalizedBaseScores = baseScores.map((score) => {
+    if (Number.isNaN(score)) return 0;
+    if (score === Infinity) return 100_000;
+    if (score === -Infinity) return -100_000;
+    return Math.max(-100_000, Math.min(100_000, score));
+  });
+  const scores = normalizedBaseScores.map((score, index) =>
+    policyScore(score, normalizedFeatures[index]!, policy),
+  );
+  const probabilities = softmax(scores, policy.temperature);
+  const shouldSample = options?.samplePolicy ?? false;
+  const index =
+    shouldSample && !options?.conservative
+      ? choosePolicyIndex(probabilities, rng)
+      : scores.reduce((best, score, candidateIndex) => (
+          score > scores[best]! ? candidateIndex : best
+        ), 0);
+  if (options?.onPolicyDecision) {
+    options.onPolicyDecision({
+      features: normalizedFeatures,
+      baseScores: normalizedBaseScores,
+      probabilities,
+      chosenIndex: index,
+    });
+  }
+  return { index, scores, probabilities };
+}
+
 export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOptions): TurnDecision {
   const conservative = options?.conservative ?? false;
   const rng = options?.rng ?? Math.random;
@@ -746,6 +933,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     : getPersonality(view);
   const isLead = view.tableCombo === null;
   const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(view);
+  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : options?.policy ?? DEFAULT_MEDIUM_AI_POLICY;
 
   // Rachel pending draft pick MUST be resolved immediately
   if (mySeat.skillState.kind === "rachel" && mySeat.skillState.draftPool.length > 0) {
@@ -759,10 +947,17 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     mySeat.skillState.kind === "rachel" &&
     mySeat.skillState.charges > 0 &&
     mySeat.skillState.mandatoryCardIds.length === 0 &&
-    hand.length >= 4 &&
-    rng() < 0.45 + getPersonality(view).skillDrive * 0.15
+    hand.length >= 4
   ) {
-    return { type: "rachel_draw" };
+    const skillFeature = [0, 0, 0, 0, 1, 0] as const;
+    const activation = choosePolicyAction(
+      [0, 1.5 + getPersonality(view).skillDrive],
+      [[0, 0, 0, 0, 0, 0], skillFeature],
+      options,
+      policy,
+      rng,
+    );
+    if (activation.index === 1) return { type: "rachel_draw" };
   }
 
   // Locked out by failed Black Joker bluff challenge -> must pass
@@ -836,13 +1031,27 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
           return rem.length === 0 || hasAnyBeatingMove(rem, beatTarget, revCtx);
         });
         if (nonBombRev && (altCtrl >= curCtrl - 1.5 || opponentDanger || hand.length <= 6)) {
-          return { type: "ogier_revolution" };
+          const activation = choosePolicyAction(
+            [0, Math.max(1, altCtrl - curCtrl + 2)],
+            [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+            options,
+            policy,
+            rng,
+          );
+          if (activation.index === 1) return { type: "ogier_revolution" };
         }
       }
     } else if (isLead && hand.length >= 3) {
       // Proactive flip when reversed order strongly dominates current hand (margin >= 3.2 prevents oscillation)
       if (altCtrl >= curCtrl + 3.2 - getPersonality(view).skillDrive * 0.8) {
-        return { type: "ogier_revolution" };
+        const activation = choosePolicyAction(
+          [0, altCtrl - curCtrl],
+          [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+          options,
+          policy,
+          rng,
+        );
+        if (activation.index === 1) return { type: "ogier_revolution" };
       }
     }
   }
@@ -892,11 +1101,20 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     }
 
     if (bestBurn && bestBurn.score > ordinaryScore + 2) {
-      return {
-        type: "play_cards",
-        cardIds: bestBurn.move.map((card) => card.id),
-        options: { hectorBurnCardIds: bestBurn.burnIds },
-      };
+      const activation = choosePolicyAction(
+        [0, bestBurn.score - ordinaryScore],
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+        options,
+        policy,
+        rng,
+      );
+      if (activation.index === 1) {
+        return {
+          type: "play_cards",
+          cardIds: bestBurn.move.map((card) => card.id),
+          options: { hectorBurnCardIds: bestBurn.burnIds },
+        };
+      }
     }
   }
 
@@ -994,16 +1212,21 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       }
     }
 
-    if (
-      bestWild &&
-      bestWild.score > ordinaryScore + 4 &&
-      rng() < 0.75 + personality.skillDrive * 0.2
-    ) {
-      return {
-        type: "play_cards",
-        cardIds: bestWild.move.map((card) => card.id),
-        options: { jokerRedWild: { cardId: bestWild.sourceId, asRank: bestWild.asRank } },
-      };
+    if (bestWild && bestWild.score > ordinaryScore + 4) {
+      const activation = choosePolicyAction(
+        [0, bestWild.score - ordinaryScore],
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+        options,
+        policy,
+        rng,
+      );
+      if (activation.index === 1) {
+        return {
+          type: "play_cards",
+          cardIds: bestWild.move.map((card) => card.id),
+          options: { jokerRedWild: { cardId: bestWild.sourceId, asRank: bestWild.asRank } },
+        };
+      }
     }
   }
 
@@ -1042,14 +1265,30 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       }
     }
     if (bestAlt && bestAltScore >= currentScore + 10 - getPersonality(view).skillDrive * 2) {
-      return { type: "switch_decree", decreeId: bestAlt };
+      const activation = choosePolicyAction(
+        [0, bestAltScore - currentScore],
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+        options,
+        policy,
+        rng,
+      );
+      if (activation.index === 1) return { type: "switch_decree", decreeId: bestAlt };
     }
   }
 
   // Black Joker active 【薛定谔的暗牌】: truth traps + smart bluffs (lead or follow, 1-5 cards)
   if (!conservative && !isDoubleReceiveFirst && !isDoubleReceiveSecond) {
     const bluffDecision = tryBuildBlackJokerBluff(view, candidates, beatTarget, ruleCtx, isLead, rng);
-    if (bluffDecision) return bluffDecision;
+    if (bluffDecision) {
+      const activation = choosePolicyAction(
+        [0, 7],
+        [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+        options,
+        policy,
+        rng,
+      );
+      if (activation.index === 1) return bluffDecision;
+    }
   }
 
   if (candidates.length === 0) {
@@ -1107,18 +1346,32 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
   }
 
-  let bestMove: Card[] | null = null;
-  let bestScore = -Infinity;
-
+  const scoredMoves: Array<{ move: Card[]; score: number; baseScore: number; features: number[] }> = [];
   for (const move of candidates) {
     const combo = analyzeCombo(move, ruleCtx);
     if (!combo) continue;
-    const score = scoreMove(hand, move, combo, view, isLead, conservative);
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = move;
-    }
+    const baseScore = scoreMove(hand, move, combo, view, isLead, conservative);
+    const features = extractMoveFeatures(hand, move, combo, view);
+    scoredMoves.push({
+      move,
+      score: policyScore(baseScore, features, policy),
+      baseScore,
+      features,
+    });
   }
+
+  const choice = choosePolicyAction(
+    scoredMoves.map((candidate) => candidate.baseScore),
+    scoredMoves.map((candidate) => candidate.features),
+    options,
+    policy,
+    rng,
+  );
+  const scores = choice.scores;
+  const chosenIndex = choice.index;
+  const chosen = scoredMoves[chosenIndex];
+  const bestMove = chosen?.move ?? null;
+  const bestScore = chosen?.score ?? -Infinity;
 
   if (!bestMove) {
     return isLead
@@ -1235,11 +1488,21 @@ export function decideCaesarReaction(
   }
 
   if (bestCut && bestCutScore >= 42 - getPersonality(view).skillDrive * 8) {
-    return {
-      action: "cut",
-      removeCardIds: bestCut.removeIds,
-      delayMs,
-    };
+    const threshold = 42 - getPersonality(view).skillDrive * 8;
+    const activation = choosePolicyAction(
+      [0, bestCutScore - threshold],
+      [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
+      options,
+      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      rng,
+    );
+    if (activation.index === 1) {
+      return {
+        action: "cut",
+        removeCardIds: bestCut.removeIds,
+        delayMs,
+      };
+    }
   }
 
   const notablePlay =
@@ -1309,26 +1572,37 @@ export function decideJudithThorn(
   const mySeat = view.seats[view.viewerSeat];
   if (mySeat.skillState.kind === "judith" && mySeat.skillState.chargesLeft > 0) {
     const beaterCount = view.seats[pending.sourceSeat].handCount;
-    // Prefer discarding a low single from own hand to slow down opponent AND shed a card!
-    if (view.myHand.length > 0) {
-      const lowest = sortCardsAsc(view.myHand)[0];
-      if (lowest && (beaterCount <= 6 || lowest.rankValue <= 10 || beaterCount <= 1)) {
-        return { choice: "give_prev", cardId: lowest.id, delayMs };
-      }
+    const lowest = sortCardsAsc(view.myHand)[0];
+    const canGive = lowest !== undefined;
+    const canTake = beaterCount >= 2 && view.myHand.length >= 3;
+    const prioritizeGive =
+      canGive && (beaterCount <= 6 || lowest.rankValue <= 10 || beaterCount <= 1);
+    const choices: Array<"skip" | "give_prev" | "take_min"> = ["skip"];
+    const baseScores = [0];
+    const features: number[][] = [[0, 0, 0, 0, 0, 0]];
+    if (canGive) {
+      choices.push("give_prev");
+      baseScores.push(prioritizeGive ? 10 : canTake ? 0 : 7);
+      features.push([0, 0.1, 0, 0, 1, 0]);
     }
-    // Otherwise randomly steal a card from opponent (avoid gifting opponent a 0-card win!)
-    if (
-      beaterCount >= 2 &&
-      view.myHand.length >= 3 &&
-      rng() < 0.8 + getPersonality(view).skillDrive * 0.15
-    ) {
-      return { choice: "take_min", delayMs };
+    if (canTake) {
+      choices.push("take_min");
+      baseScores.push(prioritizeGive ? -2 : 7 + getPersonality(view).skillDrive);
+      features.push([0, 0, 0, 0, 0.75, 0]);
     }
-    if (view.myHand.length > 0) {
-      const lowest = sortCardsAsc(view.myHand)[0];
-      if (lowest) return { choice: "give_prev", cardId: lowest.id, delayMs };
-    }
-    return { choice: "skip", delayMs };
+    const choice = choosePolicyAction(
+      baseScores,
+      features,
+      options,
+      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      rng,
+    );
+    const selected = choices[choice.index]!;
+    return selected === "give_prev" && lowest
+      ? { choice: "give_prev", cardId: lowest.id, delayMs }
+      : selected === "take_min"
+        ? { choice: "take_min", delayMs }
+        : { choice: "skip", delayMs };
   }
 
   return { choice: "skip", delayMs };

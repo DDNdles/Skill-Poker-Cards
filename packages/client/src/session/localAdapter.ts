@@ -342,7 +342,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             return;
           }
           const view = projectStateForSeat(this.state, pendingAiSeat);
-          const bid = decideBid(view);
+          const bid = decideBid(view, { samplePolicy: true });
           const res = engineDispatch(this.state, { type: "place_bid", seat: pendingAiSeat, bid });
           if (res.ok) {
             this.state = res.state;
@@ -379,7 +379,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             return;
           }
           const view = projectStateForSeat(this.state, seat);
-          const factor = decideDouble(view);
+          const factor = decideDouble(view, { samplePolicy: true });
           const res = engineDispatch(this.state, { type: "choose_double", seat, factor });
           if (res.ok) {
             this.state = res.state;
@@ -484,7 +484,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       for (const ogierSeat of [1, 2] as const) {
         if (ogierSeat === st.currentSeat) continue;
         const ogierView = projectStateForSeat(st, ogierSeat);
-        const instant = decideOgierInstantRevolution(ogierView);
+        const instant = decideOgierInstantRevolution(ogierView, { samplePolicy: true });
         if (instant.trigger) {
           this.aiTimer = setTimeout(() => {
             if (this.disposed || !this.state || this.state.phase !== "turn_play") return;
@@ -513,7 +513,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             return;
           }
           const view = projectStateForSeat(this.state, seat);
-          const decision = decideTurnAction(view);
+          const decision = decideTurnAction(view, { samplePolicy: true });
           let res: ReturnType<typeof engineDispatch>;
           if (decision.type === "rachel_draw") {
             res = engineDispatch(this.state, { type: "rachel_draw", seat });
@@ -554,7 +554,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           if (mySkill.kind === "rachel" && mySkill.draftPool.length > 0) {
             res = engineDispatch(this.state, { type: "rachel_pick", seat: 0, cardIds: decideRachelPick(view) });
           } else {
-            const decision = decideTurnAction(view, { conservative: true });
+            const decision = decideTurnAction(view, { conservative: true, samplePolicy: false });
             if (decision.type === "play_cards") {
               res = engineDispatch(this.state, {
                 type: "play_cards",
@@ -607,7 +607,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
 
       const view = projectStateForSeat(st, responder);
       if (pending.kind === "bluff_challenge") {
-        const decision = decideBluffChallenge(view);
+        const decision = decideBluffChallenge(view, { samplePolicy: true });
         this.aiTimer = setTimeout(() => {
           if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
           const res = engineDispatch(this.state, {
@@ -625,7 +625,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       }
 
       if (pending.kind === "judith_thorn") {
-        const decision = decideJudithThorn(view);
+        const decision = decideJudithThorn(view, { samplePolicy: true });
         this.aiTimer = setTimeout(() => {
           if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
           const res = engineDispatch(this.state, {
@@ -643,7 +643,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         return;
       }
 
-      const decision = decideCaesarReaction(view);
+      const decision = decideCaesarReaction(view, { samplePolicy: true });
       this.aiTimer = setTimeout(() => {
         if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
         const res =

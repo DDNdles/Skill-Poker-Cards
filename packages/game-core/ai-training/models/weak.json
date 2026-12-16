@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "temperature": 55.0,
+  "weights": [
+    0.16820116,
+    0.13292448,
+    -0.04325767,
+    0.00039049,
+    0.10684174,
+    0.03015451,
+    -0.18708077,
+    -0.04049143,
+    -0.00529686
+  ],
+  "training": {
+    "episodes": 1000,
+    "winRateAgainstBaseline": 0.542,
+    "meanSettlementDelta": -7.394,
+    "skillRelatedActionsPerGame": 0.831,
+    "seed": 8675309,
+    "trainingTemperature": 27.0
+  },
+  "calibration": {
+    "trainingTemperature": 27.0,
+    "inferenceTemperature": 55.0
+  }
+}
