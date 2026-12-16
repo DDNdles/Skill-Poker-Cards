@@ -15,15 +15,19 @@ nvidia-smi
 "$PYTHON" -c 'import torch; print("CUDA available:", torch.cuda.is_available()); print("GPU:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none"); assert torch.cuda.is_available(), "CUDA is required for character policy training"'
 
 cd "$TRAINING_DIR"
-"$PYTHON" train_character_policies.py \
-  --games-per-character 100000 \
-  --batch-per-character 128 \
-  --evaluation-games-per-character 10000 \
-  --seed 918273 \
-  --learning-rate 0.006 \
-  --freeze-passed \
-  --node "$NODE" \
-  --rollout "$TRAINING_DIR/rollout-ai.mjs" \
-  --output "$OUTPUT_DIR" \
-  --baseline "$PROJECT_DIR/models/strong.json"
+for GAMES_PER_CHARACTER in 40000 60000 80000 100000; do
+  "$PYTHON" train_character_policies.py \
+    --games-per-character "$GAMES_PER_CHARACTER" \
+    --batch-per-character 128 \
+    --evaluation-games-per-character 10000 \
+    --seed 918273 \
+    --learning-rate 0.006 \
+    --freeze-passed \
+    --node "$NODE" \
+    --rollout "$TRAINING_DIR/rollout-ai.mjs" \
+    --output "$OUTPUT_DIR" \
+    --baseline "$PROJECT_DIR/models/strong.json"
+  cp "$OUTPUT_DIR/character-policies.json" \
+    "$OUTPUT_DIR/character-policies-$GAMES_PER_CHARACTER.json"
+done
 date -Is

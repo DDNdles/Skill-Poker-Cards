@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "c_q_argine",
+  "trainingGames": 20000,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -3.3661,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.01056731,
+      -0.33586311,
+      0.80251873,
+      0.10618029,
+      1.24537885,
+      0.30993867,
+      1.80044258,
+      0.24799369,
+      -0.09557088
+    ]
+  }
+}

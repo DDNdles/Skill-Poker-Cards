@@ -219,6 +219,9 @@ def main():
         for character in CHARACTERS
     }
     frozen_characters = set()
+    frozen_characters_path = output_dir / "frozen-characters.json"
+    if frozen_characters_path.exists():
+        frozen_characters.update(read_model(frozen_characters_path).get("characters", []))
     if args.freeze_passed:
         if args.evaluation_games_per_character < 10000 or args.weight_scale != 1.0:
             raise SystemExit("Freezing passed characters requires their 10,000-game scale-1 evaluation")
@@ -229,11 +232,12 @@ def main():
         if not evaluation_path.exists():
             raise SystemExit(f"Passed-character evaluation was not found at {evaluation_path}")
         prior_evaluation = read_model(evaluation_path)
-        frozen_characters = {
+        frozen_characters.update(
             character
             for character, passed in prior_evaluation.get("perCharacterPassesTarget", {}).items()
             if passed
-        }
+        )
+        write_model(frozen_characters_path, {"characters": sorted(frozen_characters)})
         print(f"Keeping passed character checkpoints: {sorted(frozen_characters)}", flush=True)
 
     trainable_characters = [character for character in CHARACTERS if character not in frozen_characters]
@@ -260,6 +264,7 @@ def main():
             current_map,
             opponent_policies,
             CHARACTERS,
+            balance_positions=True,
         )
         by_character = {character: [] for character in CHARACTERS}
         for item in results:
@@ -366,6 +371,25 @@ def main():
                 "policy": policies[character],
             },
         )
+        if character_passes_target:
+            frozen_characters.add(character)
+        write_model(
+            output_dir
+            / "character-checkpoints"
+            / f"{character}-train-{completed[character]}-seed-{evaluation_seed}.json",
+            {
+                "version": 1,
+                "objective": "mean_final_settlement_chip_delta",
+                "characterId": character,
+                "trainingGames": completed[character],
+                "evaluationSeed": evaluation_seed,
+                "evaluationGames": len(batch),
+                "evaluationMeanFinalChipDelta": metrics[character]["meanFinalChipDelta"],
+                "passesTarget": character_passes_target,
+                "policy": policies[character],
+            },
+        )
+    write_model(frozen_characters_path, {"characters": sorted(frozen_characters)})
     total_delta = sum(item["sideDelta"] for item in evaluated) / len(evaluated)
     evaluation = {
         "games": len(evaluated),
@@ -400,6 +424,11 @@ def main():
         output_dir / f"evaluation-{evaluation_games}{output_suffix}.json",
         evaluation,
     )
+    if per_character_evaluation:
+        write_model(
+            output_dir / f"evaluation-{evaluation_games}{output_suffix}-seed-{evaluation_seed}.json",
+            evaluation,
+        )
     print(json.dumps(evaluation, sort_keys=True), flush=True)
 
 

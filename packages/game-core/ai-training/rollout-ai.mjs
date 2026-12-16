@@ -73,7 +73,7 @@ function playEpisode({
   const random = makeRandom(seed ^ 0x9e3779b9);
   const learnerSeat = episode % 3;
   const startingBidder = args.balancePositions === "true"
-    ? (learnerSeat + Math.floor(episode / 3) % 3) % 3
+    ? (learnerSeat + episode % 3) % 3
     : episode % 3;
   const lineup = [0, 1, 2].map((seat) => {
     if (seat === learnerSeat && targetCharacter) return targetCharacter;

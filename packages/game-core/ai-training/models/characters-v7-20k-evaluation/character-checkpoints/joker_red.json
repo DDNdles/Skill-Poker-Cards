@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "joker_red",
+  "trainingGames": 20000,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": 10.512,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.27939045,
+      0.82406992,
+      1.17201495,
+      0.42176384,
+      0.24076268,
+      0.10082255,
+      1.14374888,
+      0.13697226,
+      -0.19123307
+    ]
+  }
+}

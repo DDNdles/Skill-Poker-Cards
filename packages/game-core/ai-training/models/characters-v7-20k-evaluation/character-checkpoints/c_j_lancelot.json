@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "c_j_lancelot",
+  "trainingGames": 20000,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -20.9575,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.2856884,
+      0.47217977,
+      0.2545146,
+      0.34160116,
+      -0.24442019,
+      0.10045605,
+      0.77672881,
+      -0.1992577,
+      -0.14716722
+    ]
+  }
+}
