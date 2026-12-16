@@ -16,6 +16,7 @@ import {
 } from "../combos.js";
 import { buildCaesarRuleContext, buildComboRuleContextFromView, getActiveBeatTarget } from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
+import { CHARACTER_AI_POLICIES } from "./character-policies.js";
 import { MEDIUM_AI_POLICY } from "./trained-policy.js";
 import type {
   BidValue,
@@ -58,6 +59,8 @@ export interface AIPlayPolicy {
   readonly weights: readonly number[];
 }
 
+export const TRAINABLE_AI_POLICY_FEATURE_COUNT = 9;
+
 export interface AIPlayPolicyTrace {
   readonly features: readonly (readonly number[])[];
   readonly baseScores: readonly number[];
@@ -66,6 +69,15 @@ export interface AIPlayPolicyTrace {
 }
 
 export const DEFAULT_MEDIUM_AI_POLICY: AIPlayPolicy = MEDIUM_AI_POLICY;
+
+export function getCharacterAIPolicy(characterId: CharacterId): AIPlayPolicy {
+  return CHARACTER_AI_POLICIES[characterId] ?? DEFAULT_MEDIUM_AI_POLICY;
+}
+
+function getPolicyForView(view: PlayerViewState, options?: AIDecisionOptions): AIPlayPolicy {
+  const characterId = view.seats[view.viewerSeat].characterId;
+  return options?.characterPolicies?.[characterId] ?? options?.policy ?? getCharacterAIPolicy(characterId);
+}
 
 const AI_PERSONALITIES: Readonly<Record<CharacterId, AIPersonality>> = {
   lahire: { ambition: 0.65, risk: 0.7, teamwork: 0.25, bombConservation: 0.2, skillDrive: 0.55 },
@@ -129,6 +141,7 @@ export interface AIDecisionOptions {
   readonly conservative?: boolean;
   readonly rng?: () => number;
   readonly policy?: AIPlayPolicy;
+  readonly characterPolicies?: Partial<Record<CharacterId, AIPlayPolicy>>;
   readonly samplePolicy?: boolean;
   readonly onPolicyDecision?: (trace: AIPlayPolicyTrace) => void;
 }
@@ -251,7 +264,7 @@ export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): B
       candidates.map((bid) => (bid === tieBid ? 16 : -Math.abs(bid - tieBid) * 8)),
       candidates.map((bid) => [0, 0, 0, 0, 0, 0, bid / 4, 0, 0]),
       options,
-      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      getPolicyForView(view, options),
       options?.rng ?? Math.random,
     );
     return candidates[choice.index]!;
@@ -261,7 +274,7 @@ export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): B
     candidates.map((bid) => (bid === desired ? 16 : -Math.abs(bid - desired) * 8)),
     candidates.map((bid) => [0, 0, 0, 0, 0, 0, bid / 6, 0, 0]),
     options,
-    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    getPolicyForView(view, options),
     options?.rng ?? Math.random,
   );
   return candidates[choice.index]!;
@@ -285,7 +298,7 @@ export function decideDouble(view: PlayerViewState, options?: AIDecisionOptions)
       isLandlord ? 1 : -1,
     ]),
     options,
-    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    getPolicyForView(view, options),
     options?.rng ?? Math.random,
   );
   return candidates[choice.index]!;
@@ -626,7 +639,7 @@ export function decideOgierInstantRevolution(
     [0, 5 + Math.max(0, altCtrl - curCtrl)],
     [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
     options,
-    options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+    getPolicyForView(view, options),
     rng,
   );
   if (activation.index !== 1) return { trigger: false, delayMs: 0 };
@@ -933,7 +946,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     : getPersonality(view);
   const isLead = view.tableCombo === null;
   const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(view);
-  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : options?.policy ?? DEFAULT_MEDIUM_AI_POLICY;
+  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : getPolicyForView(view, options);
 
   // Rachel pending draft pick MUST be resolved immediately
   if (mySeat.skillState.kind === "rachel" && mySeat.skillState.draftPool.length > 0) {
@@ -1493,7 +1506,7 @@ export function decideCaesarReaction(
       [0, bestCutScore - threshold],
       [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0]],
       options,
-      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      getPolicyForView(view, options),
       rng,
     );
     if (activation.index === 1) {
@@ -1594,7 +1607,7 @@ export function decideJudithThorn(
       baseScores,
       features,
       options,
-      options?.policy ?? DEFAULT_MEDIUM_AI_POLICY,
+      getPolicyForView(view, options),
       rng,
     );
     const selected = choices[choice.index]!;
