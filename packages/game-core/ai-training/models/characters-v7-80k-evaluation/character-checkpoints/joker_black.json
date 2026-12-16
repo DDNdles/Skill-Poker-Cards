@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "joker_black",
+  "trainingGames": 80000,
+  "evaluationSeed": 3735638273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -34.0092,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.8814348,
+      1.43806767,
+      0.81586432,
+      0.25152904,
+      0.31614852,
+      0.19541663,
+      1.00299847,
+      0.10958539,
+      -0.17461683
+    ]
+  }
+}

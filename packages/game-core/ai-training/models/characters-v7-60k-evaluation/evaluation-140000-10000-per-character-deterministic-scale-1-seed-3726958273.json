@@ -1,0 +1,189 @@
+{
+  "games": 140000,
+  "gamesPerCharacter": 10000,
+  "seed": 3726958273,
+  "trainingGamesPerCharacter": {
+    "lahire": 60000,
+    "caesar": 60000,
+    "s_k_david": 60000,
+    "h_k_charles": 60000,
+    "c_k_alexandre": 60000,
+    "s_q_pallas": 60000,
+    "h_q_judith": 60000,
+    "d_q_rachel": 60000,
+    "c_q_argine": 60000,
+    "s_j_ogier": 60000,
+    "d_j_hector": 60000,
+    "c_j_lancelot": 60000,
+    "joker_red": 60000,
+    "joker_black": 60000
+  },
+  "meanFinalChipDelta": -3.9728857142857144,
+  "meanFinalChips": 996.0271142857143,
+  "meanStartingChips": 1000.0,
+  "passesTarget": false,
+  "passesEveryCharacterTarget": false,
+  "perCharacterPassesTarget": {
+    "lahire": false,
+    "caesar": false,
+    "s_k_david": false,
+    "h_k_charles": false,
+    "c_k_alexandre": false,
+    "s_q_pallas": false,
+    "h_q_judith": false,
+    "d_q_rachel": false,
+    "c_q_argine": false,
+    "s_j_ogier": false,
+    "d_j_hector": false,
+    "c_j_lancelot": false,
+    "joker_red": false,
+    "joker_black": false
+  },
+  "characterBalancedMeanFinalChipDelta": -3.9728857142857144,
+  "opponentPolicy": "fixed strong baseline",
+  "deterministicPolicy": true,
+  "deterministicOpponents": true,
+  "weightScale": 1.0,
+  "characters": {
+    "lahire": {
+      "games": 10000,
+      "meanFinalChipDelta": -6.6765,
+      "meanFinalChips": 993.3235,
+      "winRate": 0.4172,
+      "landlordGames": 3563,
+      "meanLandlordChipDelta": 140.81420151557677,
+      "farmerGames": 6437,
+      "meanFarmerChipDelta": -88.31536430013982
+    },
+    "caesar": {
+      "games": 10000,
+      "meanFinalChipDelta": -15.8891,
+      "meanFinalChips": 984.1109,
+      "winRate": 0.4765,
+      "landlordGames": 3390,
+      "meanLandlordChipDelta": 72.1141592920354,
+      "farmerGames": 6610,
+      "meanFarmerChipDelta": -61.022390317700456
+    },
+    "s_k_david": {
+      "games": 10000,
+      "meanFinalChipDelta": -18.2583,
+      "meanFinalChips": 981.7417,
+      "winRate": 0.4355,
+      "landlordGames": 3703,
+      "meanLandlordChipDelta": 86.41560896570348,
+      "farmerGames": 6297,
+      "meanFarmerChipDelta": -79.81260917897411
+    },
+    "h_k_charles": {
+      "games": 10000,
+      "meanFinalChipDelta": -29.5065,
+      "meanFinalChips": 970.4935,
+      "winRate": 0.4265,
+      "landlordGames": 3204,
+      "meanLandlordChipDelta": 77.00062421972534,
+      "farmerGames": 6796,
+      "meanFarmerChipDelta": -79.71968805179517
+    },
+    "c_k_alexandre": {
+      "games": 10000,
+      "meanFinalChipDelta": 13.0748,
+      "meanFinalChips": 1013.0748,
+      "winRate": 0.4774,
+      "landlordGames": 3361,
+      "meanLandlordChipDelta": 133.73728057125857,
+      "farmerGames": 6639,
+      "meanFarmerChipDelta": -48.01069438168399
+    },
+    "s_q_pallas": {
+      "games": 10000,
+      "meanFinalChipDelta": -25.1577,
+      "meanFinalChips": 974.8423,
+      "winRate": 0.4392,
+      "landlordGames": 3161,
+      "meanLandlordChipDelta": 88.63714014552357,
+      "farmerGames": 6839,
+      "meanFarmerChipDelta": -77.75391139055418
+    },
+    "h_q_judith": {
+      "games": 10000,
+      "meanFinalChipDelta": 17.8126,
+      "meanFinalChips": 1017.8126,
+      "winRate": 0.5352,
+      "landlordGames": 3827,
+      "meanLandlordChipDelta": 144.88476613535406,
+      "farmerGames": 6173,
+      "meanFarmerChipDelta": -60.96679086343755
+    },
+    "d_q_rachel": {
+      "games": 10000,
+      "meanFinalChipDelta": -36.8662,
+      "meanFinalChips": 963.1338,
+      "winRate": 0.4399,
+      "landlordGames": 3439,
+      "meanLandlordChipDelta": 55.719395173015414,
+      "farmerGames": 6561,
+      "meanFarmerChipDelta": -85.39567139155616
+    },
+    "c_q_argine": {
+      "games": 10000,
+      "meanFinalChipDelta": -1.5641,
+      "meanFinalChips": 998.4359,
+      "winRate": 0.5112,
+      "landlordGames": 3688,
+      "meanLandlordChipDelta": 140.88882863340564,
+      "farmerGames": 6312,
+      "meanFarmerChipDelta": -84.79705323193916
+    },
+    "s_j_ogier": {
+      "games": 10000,
+      "meanFinalChipDelta": -0.032,
+      "meanFinalChips": 999.968,
+      "winRate": 0.5298,
+      "landlordGames": 3885,
+      "meanLandlordChipDelta": 173.8028314028314,
+      "farmerGames": 6115,
+      "meanFarmerChipDelta": -110.4732624693377
+    },
+    "d_j_hector": {
+      "games": 10000,
+      "meanFinalChipDelta": 93.868,
+      "meanFinalChips": 1093.868,
+      "winRate": 0.6169,
+      "landlordGames": 3892,
+      "meanLandlordChipDelta": 468.19321685508737,
+      "farmerGames": 6108,
+      "meanFarmerChipDelta": -144.65094957432876
+    },
+    "c_j_lancelot": {
+      "games": 10000,
+      "meanFinalChipDelta": -27.6665,
+      "meanFinalChips": 972.3335,
+      "winRate": 0.4619,
+      "landlordGames": 3082,
+      "meanLandlordChipDelta": 76.03374432186892,
+      "farmerGames": 6918,
+      "meanFarmerChipDelta": -73.86542353281295
+    },
+    "joker_red": {
+      "games": 10000,
+      "meanFinalChipDelta": 9.3402,
+      "meanFinalChips": 1009.3402,
+      "winRate": 0.5456,
+      "landlordGames": 3410,
+      "meanLandlordChipDelta": 135.02727272727273,
+      "farmerGames": 6590,
+      "meanFarmerChipDelta": -55.69666160849772
+    },
+    "joker_black": {
+      "games": 10000,
+      "meanFinalChipDelta": -28.0991,
+      "meanFinalChips": 971.9009,
+      "winRate": 0.4818,
+      "landlordGames": 3428,
+      "meanLandlordChipDelta": 43.81563593932322,
+      "farmerGames": 6572,
+      "meanFarmerChipDelta": -65.6103164942179
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "caesar",
+  "trainingGames": 80000,
+  "evaluationSeed": 3735638273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -20.7555,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      2.06380105,
+      0.57814586,
+      1.07825196,
+      0.95128268,
+      0.94540977,
+      -0.22690399,
+      0.85342592,
+      -0.01098515,
+      -0.08247443
+    ]
+  }
+}

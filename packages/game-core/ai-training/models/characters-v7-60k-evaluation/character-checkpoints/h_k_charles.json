@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "h_k_charles",
+  "trainingGames": 60000,
+  "evaluationSeed": 3726958273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -29.5065,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      2.17619252,
+      0.73337853,
+      0.66148722,
+      0.79289156,
+      0.07424389,
+      0.1495332,
+      0.84164375,
+      -0.24427742,
+      -0.04144271
+    ]
+  }
+}

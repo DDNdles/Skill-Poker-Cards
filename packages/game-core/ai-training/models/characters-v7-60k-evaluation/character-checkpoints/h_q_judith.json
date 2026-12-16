@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "h_q_judith",
+  "trainingGames": 60000,
+  "evaluationSeed": 3726958273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": 17.8126,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      1.87823856,
+      2.5,
+      1.00508285,
+      0.96536773,
+      2.18480158,
+      0.02824869,
+      2.5,
+      0.7636261,
+      -0.28346559
+    ]
+  }
+}

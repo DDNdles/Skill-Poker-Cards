@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "objective": "mean_final_settlement_chip_delta",
+  "characterId": "lahire",
+  "trainingGames": 60000,
+  "evaluationSeed": 3726958273,
+  "evaluationGames": 10000,
+  "evaluationMeanFinalChipDelta": -6.6765,
+  "passesTarget": false,
+  "policy": {
+    "version": 1,
+    "temperature": 10.0,
+    "weights": [
+      2.5,
+      0.74982482,
+      -0.12746792,
+      1.08873093,
+      -0.4347834,
+      0.77282143,
+      1.59187186,
+      -0.03765709,
+      -0.04536496
+    ]
+  }
+}
