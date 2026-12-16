@@ -1955,25 +1955,63 @@
   color: var(--ink);
 }
 
-/* Layered Paper-Cut 30s Turn Clock */
+/* Layered Paper-Cut 30s Turn Clock (anchored in front of each active player's cards) */
 .turn-clock {
   position: absolute;
-  z-index: 44;
-  top: -6.8%;
-  left: 16.5%;
+  z-index: 38;
+  left: 50%;
+  top: calc(var(--mat-top) + var(--mat-height) - calc(0.3 * var(--sh)));
+  translate: -50% -46%;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   pointer-events: none;
-  rotate: -4deg;
+  rotate: -2deg;
   filter: var(--object);
-  transition: transform 0.2s var(--spring), opacity 0.18s ease;
+  transition:
+    left 0.3s var(--spring),
+    top 0.3s var(--spring),
+    translate 0.3s var(--spring),
+    rotate 0.3s var(--spring),
+    opacity 0.18s ease;
+}
+
+.turn-clock[data-seat="left"] {
+  left: calc(50% - var(--mat-width) / 2 + var(--mat-width) * 0.055);
+  top: calc(var(--center) + var(--mat-height) * 0.03);
+  translate: 0 -50%;
+  rotate: -4deg;
+}
+
+.turn-clock[data-seat="right"] {
+  left: calc(50% + var(--mat-width) / 2 - var(--mat-width) * 0.055);
+  top: calc(var(--center) + var(--mat-height) * 0.03);
+  translate: -100% -50%;
+  rotate: 4deg;
+}
+
+.turn-clock[data-seat="player"] {
+  left: 50%;
+  top: calc(var(--mat-top) + var(--mat-height) - calc(0.3 * var(--sh)));
+  translate: -50% -46%;
+  rotate: -2deg;
+}
+
+/* Shift player's clock to right side of bottom rim when an inline skill bar or center phase panel is open */
+#app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"],
+#app[data-screen="auction"] .turn-clock[data-seat="player"],
+#app[data-screen="landlord"] .turn-clock[data-seat="player"],
+#app[data-screen="doubling"] .turn-clock[data-seat="player"] {
+  left: calc(50% + var(--mat-width) * 0.38);
+  top: calc(var(--mat-top) + var(--mat-height) - calc(1.2 * var(--sh)));
+  translate: -50% -50%;
+  rotate: 4deg;
 }
 
 .turn-clock-face {
   position: relative;
-  width: min(calc(8.6 * var(--sw)), calc(9.8 * var(--sh)));
+  width: min(calc(7.4 * var(--sw)), calc(8.4 * var(--sh)));
   aspect-ratio: 112 / 118;
   display: grid;
   place-items: center;
@@ -2144,6 +2182,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .turn-clock {
+    transition: opacity 0.18s ease;
+  }
   .turn-clock.is-urgent .turn-clock-face,
   .play-origin-badge.from-left,
   .play-origin-badge.from-right,
@@ -2154,12 +2195,8 @@
 }
 
 @media (max-width: 720px) and (orientation: landscape) {
-  .turn-clock {
-    left: 6%;
-    top: -8.2%;
-  }
   .turn-clock-face {
-    width: 46px;
+    width: 44px;
   }
 }
 
@@ -2632,13 +2669,40 @@ html[data-compact-landscape="1"] .multiplier {
 }
 
 html[data-compact-landscape="1"] .turn-clock {
-  top: -7%;
-  left: 3.2%;
   gap: 1px;
 }
 
+html[data-compact-landscape="1"] .turn-clock[data-seat="left"] {
+  left: calc(50% - var(--mat-width) / 2 + var(--mat-width) * 0.045);
+  top: calc(var(--center) + var(--mat-height) * 0.03);
+}
+
+html[data-compact-landscape="1"] .turn-clock[data-seat="right"] {
+  left: calc(50% + var(--mat-width) / 2 - var(--mat-width) * 0.045);
+  top: calc(var(--center) + var(--mat-height) * 0.03);
+}
+
+html[data-compact-landscape="1"] .turn-clock[data-seat="player"] {
+  left: 50%;
+  top: calc(var(--mat-top) + var(--mat-height) + calc(1.4 * var(--sh)));
+  translate: -50% -42%;
+}
+
+html[data-compact-landscape="1"] .table-status {
+  bottom: 16.5%;
+}
+
+html[data-compact-landscape="1"] #app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"],
+html[data-compact-landscape="1"] #app[data-screen="auction"] .turn-clock[data-seat="player"],
+html[data-compact-landscape="1"] #app[data-screen="landlord"] .turn-clock[data-seat="player"],
+html[data-compact-landscape="1"] #app[data-screen="doubling"] .turn-clock[data-seat="player"] {
+  left: calc(50% + var(--mat-width) * 0.39);
+  top: calc(var(--mat-top) + var(--mat-height) - calc(1 * var(--sh)));
+  translate: -50% -50%;
+}
+
 html[data-compact-landscape="1"] .turn-clock-face {
-  width: clamp(34px, calc(9.5 * var(--sh)), 42px);
+  width: clamp(34px, calc(9.2 * var(--sh)), 42px);
 }
 
 html[data-compact-landscape="1"] .turn-clock-sec {

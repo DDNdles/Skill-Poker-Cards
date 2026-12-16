@@ -400,19 +400,6 @@
         <div class="multiplier" title="本局倍率" aria-label="本局倍率">
           <svg class="paper"><use href="#seal"/></svg><strong id="multiplier-value">×1</strong>
         </div>
-        <div class="turn-clock" id="turn-clock" role="timer" aria-live="off" title="操作倒计时（30秒）" hidden>
-          <div class="turn-clock-face">
-            <svg class="paper" viewBox="0 0 112 118" aria-hidden="true">
-              <use href="#paper-clock"/>
-              <g class="turn-clock-hand-group" id="turn-clock-hand">
-                <line x1="56" y1="63" x2="56" y2="39" stroke="var(--red)" stroke-width="3.6" stroke-linecap="round"/>
-              </g>
-              <circle cx="56" cy="63" r="4.5" fill="var(--red)"/>
-            </svg>
-            <strong class="turn-clock-sec" id="turn-clock-sec">30s</strong>
-          </div>
-          <span class="turn-clock-label" id="turn-clock-label">出牌 · 限30s</span>
-        </div>
         <div id="play-origin-badge" class="play-origin-badge" aria-hidden="true" hidden></div>
         <div id="played" class="played" aria-label="出牌区">
           <svg viewBox="0 0 300 92" aria-hidden="true">
@@ -548,6 +535,20 @@
         </div>
         <div class="purse" aria-label="我的积分"><svg class="paper"><use href="#chips"/></svg><strong id="score-player">1,000</strong><span></span></div>
       </section>
+
+      <div class="turn-clock" id="turn-clock" data-seat="player" role="timer" aria-live="off" title="操作倒计时（30秒）" hidden>
+        <div class="turn-clock-face">
+          <svg class="paper" viewBox="0 0 112 118" aria-hidden="true">
+            <use href="#paper-clock"/>
+            <g class="turn-clock-hand-group" id="turn-clock-hand">
+              <line x1="56" y1="63" x2="56" y2="39" stroke="var(--red)" stroke-width="3.6" stroke-linecap="round"/>
+            </g>
+            <circle cx="56" cy="63" r="4.5" fill="var(--red)"/>
+          </svg>
+          <strong class="turn-clock-sec" id="turn-clock-sec">30s</strong>
+        </div>
+        <span class="turn-clock-label" id="turn-clock-label">你出牌</span>
+      </div>
 
       <aside class="hero-inspector" id="hero-inspector" hidden role="dialog" aria-label="角色技能详情">
         <div class="hero-inspector-leaf">

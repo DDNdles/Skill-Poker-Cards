@@ -3169,22 +3169,24 @@ export class SkillPokerApp {
       : null;
 
     const totalSec = Math.max(1, Math.round(timer.durationMs / 1000));
+    const seatKey = this.getRelativeSeatKey(timer.seat);
     const who = this.getRelativeLabelForSeat(timer.seat);
     const kindTag =
       timer.kind === "bid"
-        ? `抢地主 · 限${totalSec}s`
+        ? `抢地主 · ${totalSec}s`
         : timer.kind === "doubling"
-          ? `${who}加倍 · 限${totalSec}s`
+          ? `${who}加倍`
           : timer.kind === "decree_setup"
-            ? `${who}敕令 · 限${totalSec}s`
+            ? `${who}敕令`
             : timer.kind === "trap_setup"
-              ? `${who}布伏 · 限${totalSec}s`
+              ? `${who}布伏`
               : timer.kind === "pending_resolve"
-                ? `${who}响应 · ${totalSec}s`
+                ? `${who}响应`
                 : timer.seat === roomInfo.mySeat
-                  ? `你出牌 · 限${totalSec}s`
+                  ? `你出牌`
                   : `${who}思考`;
 
+    this.turnClockEl.dataset.seat = seatKey;
     this.turnClockLabelEl.textContent = kindTag;
     this.turnClockEl.hidden = false;
 

@@ -1,4 +1,4 @@
-import { Sampler } from "smplr";
+import { Sampler, Scheduler } from "smplr";
 import type { AudioBusSystem } from "./bus.js";
 import type { SampleLoader } from "./sampleLoader.js";
 import type { AudioSeat } from "./types.js";
@@ -6,10 +6,10 @@ import type { AudioSeat } from "./types.js";
 export type LocalInstrument = "harp" | "brass" | "pizzicato";
 type SeatSampler = ReturnType<typeof Sampler>;
 
-const MIDI_ANCHORS: Readonly<Record<LocalInstrument, readonly number[]>> = {
-  harp: [48, 52, 55, 72, 76],
-  brass: [24, 38, 41, 45, 48, 62, 65],
-  pizzicato: [24, 48, 62, 52, 55],
+const NOTE_ANCHORS: Readonly<Record<LocalInstrument, readonly string[]>> = {
+  harp: ["C3", "E3", "G3", "C5", "E5"],
+  brass: ["C1", "D2", "F2", "A2", "C3", "D4", "F4"],
+  pizzicato: ["C1", "C3", "D4", "E3", "G3"],
 };
 
 const MIDI_BOUNDS: Readonly<Record<LocalInstrument, readonly [number, number]>> = {
@@ -32,18 +32,19 @@ export class InstrumentBank {
 
   constructor(private readonly samples: SampleLoader) {}
 
-  async prepare(context: AudioContext, buses: AudioBusSystem): Promise<void> {
+  async prepare(context: BaseAudioContext, buses: AudioBusSystem): Promise<void> {
     const instruments: readonly LocalInstrument[] = ["harp", "brass", "pizzicato"];
+    const scheduler = Scheduler(context, { lookaheadMs: 4000 });
     await Promise.all(
       instruments.map(async (instrument) => {
         const buffers = this.samples.get(SAMPLE_KEYS[instrument]);
-        const anchors = MIDI_ANCHORS[instrument];
+        const anchors = NOTE_ANCHORS[instrument];
         if (buffers.length === 0) return;
         const localBuffers: Record<string, AudioBuffer> = {};
         for (let index = 0; index < buffers.length; index += 1) {
           const buffer = buffers[index];
-          const note = anchors[index];
-          if (buffer && note !== undefined) localBuffers[String(note)] = buffer;
+          const noteName = anchors[index];
+          if (buffer && noteName !== undefined) localBuffers[noteName] = buffer;
         }
 
         const samplers = {
@@ -51,16 +52,19 @@ export class InstrumentBank {
             buffers: localBuffers,
             destination: buses.createVoiceRoute("stinger", "left", 0.08).panner,
             velocity: 54,
+            scheduler,
           }),
           player: Sampler(context, {
             buffers: localBuffers,
             destination: buses.createVoiceRoute("stinger", "player", 0.08).panner,
             velocity: 54,
+            scheduler,
           }),
           right: Sampler(context, {
             buffers: localBuffers,
             destination: buses.createVoiceRoute("stinger", "right", 0.08).panner,
             velocity: 54,
+            scheduler,
           }),
         };
         this.samplers.set(instrument, samplers);

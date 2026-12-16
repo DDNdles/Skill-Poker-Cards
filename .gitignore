@@ -23,5 +23,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Training scratch
+# Training scratch & local audio preview exports
 .training-upload-staging/
+audio-preview/
