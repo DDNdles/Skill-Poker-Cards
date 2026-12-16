@@ -1468,13 +1468,30 @@
   display: block;
 }
 
+.sheet::before,
+.sheet::after {
+  z-index: 0;
+  pointer-events: none;
+}
+
+.sheet > * {
+  position: relative;
+  z-index: 1;
+}
+
 .hero-intro-panel {
-  width: min(calc(92 * var(--sw)), 940px);
+  width: min(calc(92 * var(--sw)), 960px);
   z-index: 560;
 }
 
 .hero-intro-sheet {
-  padding: clamp(14px, calc(2.2 * var(--sh)), 22px) clamp(16px, calc(2.4 * var(--sw)), 26px);
+  padding-block: clamp(14px, calc(2.2 * var(--sh)), 22px);
+  padding-inline: clamp(44px, 5.6%, 58px);
+}
+
+.hero-intro-sheet::before,
+.hero-intro-sheet::after {
+  width: 3.6%;
 }
 
 .hero-intro-grid {
@@ -1486,13 +1503,14 @@
 }
 
 .hero-intro-card {
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 11px 11px;
+  padding: 10px 12px 11px;
   background: var(--paper);
   border: 2px solid var(--blue);
-  clip-path: polygon(1.5% 0, 100% 1.2%, 98.5% 100%, 0 98.8%);
+  clip-path: polygon(1.2% 0, 100% 1%, 98.8% 100%, 0 99%);
   box-shadow: 3px 4px 0 rgba(27, 28, 30, 0.22);
 }
 
