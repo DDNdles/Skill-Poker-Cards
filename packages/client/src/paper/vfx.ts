@@ -1448,7 +1448,7 @@ export class PaperVfxEngine {
         ];
 
     ladder.innerHTML = `
-      <div style="font-size:clamp(20px,3.2vh,34px)">${buildRansomMarkup(titleTokens)}</div>
+      <div style="font-size:clamp(16px,calc(3.2 * var(--sh)),34px)">${buildRansomMarkup(titleTokens)}</div>
       <div class="vfx-rank-steps">${stepChips}</div>
     `;
     this.mountNode(this.fxLayer, ladder, 920, 740);
@@ -1924,7 +1924,7 @@ export class PaperVfxEngine {
     badge.className = "vfx-lead-badge";
     badge.style.setProperty("--ax", `${anchors.centerX}px`);
     badge.style.setProperty("--ay", `${anchors.centerY}px`);
-    badge.innerHTML = `<div style="font-size:clamp(16px,2.4vh,24px)">${buildRansomMarkup([
+    badge.innerHTML = `<div style="font-size:clamp(13px,calc(2.4 * var(--sh)),24px)">${buildRansomMarkup([
       { text: "NEW LEAD", tone: "mint", tilt: -4, mono: true },
       { text: "·", tone: "blue", tilt: 4, scale: 0.85 },
       { text: "自由领出", tone: "card", tilt: 3 },

@@ -161,7 +161,7 @@
   left: -6%;
   width: 112%;
   top: 20%;
-  height: clamp(130px, 20vh, 204px);
+  height: clamp(130px, calc(20 * var(--sh)), 204px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -174,7 +174,7 @@
 
 .vfx-cutin.is-snap {
   top: 18%;
-  height: clamp(102px, 15.5vh, 156px);
+  height: clamp(102px, calc(15.5 * var(--sh)), 156px);
   width: min(76%, 820px);
   left: 50%;
   margin-left: calc(min(76%, 820px) * -0.5);
@@ -269,18 +269,18 @@
 .vfx-cutin-inner {
   position: relative;
   z-index: 2;
-  width: min(86vw, 1060px);
+  width: min(calc(86 * var(--sw)), 1060px);
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(14px, 2.2vw, 32px);
-  padding: 0 clamp(24px, 4vw, 56px);
+  gap: clamp(14px, calc(2.2 * var(--sw)), 32px);
+  padding: 0 clamp(24px, calc(4 * var(--sw)), 56px);
 }
 
 .vfx-cutin.is-snap .vfx-cutin-inner {
   width: 100%;
-  padding: 0 clamp(18px, 2.4vw, 34px);
+  padding: 0 clamp(18px, calc(2.4 * var(--sw)), 34px);
 }
 
 .vfx-cutin-portrait {
@@ -321,7 +321,7 @@
   padding: 0.2em 0.72em;
   background: var(--card);
   color: var(--ink);
-  font: 900 clamp(11px, 1.5vh, 15px) / 1.1 var(--mono);
+  font: 900 clamp(11px, calc(1.5 * var(--sh)), 15px) / 1.1 var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   clip-path: polygon(2% 0, 100% 5%, 98% 100%, 0 94%);
@@ -334,18 +334,18 @@
 }
 
 .vfx-cutin-title {
-  font-size: clamp(24px, 4.4vh, 48px);
+  font-size: clamp(24px, calc(4.4 * var(--sh)), 48px);
 }
 
 .vfx-cutin.is-snap .vfx-cutin-title {
-  font-size: clamp(20px, 3.3vh, 34px);
+  font-size: clamp(20px, calc(3.3 * var(--sh)), 34px);
 }
 
 .vfx-cutin-sub {
   padding: 0.24em 0.78em;
   background: var(--ink);
   color: var(--card);
-  font: 800 clamp(12px, 1.65vh, 16px) / 1.2 var(--sans);
+  font: 800 clamp(12px, calc(1.65 * var(--sh)), 16px) / 1.2 var(--sans);
   letter-spacing: 0.05em;
   clip-path: polygon(1% 6%, 99% 0, 98% 95%, 0 100%);
   box-shadow: 3px 3px 0 var(--card);
@@ -354,8 +354,8 @@
 
 .vfx-cutin-motif {
   flex: 0 0 auto;
-  width: clamp(68px, 10vh, 110px);
-  height: clamp(68px, 10vh, 110px);
+  width: clamp(68px, calc(10 * var(--sh)), 110px);
+  height: clamp(68px, calc(10 * var(--sh)), 110px);
   display: grid;
   place-items: center;
   margin-left: auto;
@@ -381,7 +381,7 @@
 .vfx-rocket-band {
   position: absolute;
   width: 78%;
-  height: clamp(120px, 20vh, 196px);
+  height: clamp(120px, calc(20 * var(--sh)), 196px);
   display: flex;
   align-items: center;
   gap: 18px;
@@ -454,7 +454,7 @@
 }
 
 .vfx-mega-banner .vfx-ransom {
-  font-size: clamp(32px, 5.8vh, 64px);
+  font-size: clamp(32px, calc(5.8 * var(--sh)), 64px);
 }
 
 .vfx-mega-tag {
@@ -462,7 +462,7 @@
   background: var(--blue);
   color: var(--card);
   border: 2.5px solid var(--card);
-  font: 900 clamp(14px, 2.2vh, 22px) / 1.1 var(--mono);
+  font: 900 clamp(14px, calc(2.2 * var(--sh)), 22px) / 1.1 var(--mono);
   letter-spacing: 0.08em;
   clip-path: polygon(3% 0, 100% 6%, 97% 100%, 0 94%);
   box-shadow: 4px 5px 0 #1b1c1e;
@@ -533,7 +533,7 @@
   box-shadow: 5px 6px 0 var(--blue), 8px 10px 0 rgb(27 28 30 / 0.42);
   font-family: var(--display);
   font-weight: 1000;
-  font-size: clamp(18px, 2.8vh, 29px);
+  font-size: clamp(18px, calc(2.8 * var(--sh)), 29px);
   line-height: 1;
   white-space: nowrap;
 }
@@ -576,7 +576,7 @@
 }
 
 .vfx-pass-stamp.is-player .vfx-pass-body {
-  font-size: clamp(22px, 3.4vh, 34px);
+  font-size: clamp(22px, calc(3.4 * var(--sh)), 34px);
   padding: 0.36em 1.15em 0.4em 0.95em;
 }
 
@@ -601,7 +601,7 @@
   gap: 0.35em;
   padding: 0.34em 0.88em;
   border: 3px solid var(--card);
-  font: 1000 clamp(17px, 2.7vh, 28px) / 1.05 var(--display);
+  font: 1000 clamp(17px, calc(2.7 * var(--sh)), 28px) / 1.05 var(--display);
   white-space: nowrap;
   clip-path: polygon(2% 6%, 97% 0, 100% 92%, 4% 100%);
   box-shadow: 5px 6px 0 #1b1c1e;
@@ -610,13 +610,13 @@
 .vfx-bid-card.bid-0 { background: var(--mint); color: var(--ink); }
 .vfx-bid-card.bid-1 { background: var(--blue); color: var(--card); }
 .vfx-bid-card.bid-2 { background: var(--blue); color: var(--card); border-color: var(--mint); box-shadow: 5px 6px 0 var(--red); }
-.vfx-bid-card.bid-3 { background: var(--red); color: var(--card); font-size: clamp(21px, 3.2vh, 34px); box-shadow: 6px 7px 0 #1b1c1e; }
+.vfx-bid-card.bid-3 { background: var(--red); color: var(--card); font-size: clamp(21px, calc(3.2 * var(--sh)), 34px); box-shadow: 6px 7px 0 #1b1c1e; }
 
 .vfx-crown-drop {
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 40%);
-  width: clamp(64px, 9vh, 96px);
+  width: clamp(64px, calc(9 * var(--sh)), 96px);
   aspect-ratio: 102 / 78;
   transform: translate(-50%, -50%);
   color: var(--red);
@@ -703,7 +703,7 @@
   background: var(--card);
   color: var(--blue);
   border: 2.5px solid var(--blue);
-  font: 900 clamp(14px, 2.1vh, 21px) / 1 var(--mono);
+  font: 900 clamp(14px, calc(2.1 * var(--sh)), 21px) / 1 var(--mono);
   clip-path: polygon(6% 0, 100% 5%, 94% 100%, 0 95%);
   box-shadow: 3px 4px 0 #1b1c1e;
   animation: vfx-step-pop 160ms cubic-bezier(0.12, 1.4, 0.24, 1) both;
@@ -724,7 +724,7 @@
 
 .vfx-rank-sep {
   color: var(--red);
-  font: 1000 clamp(14px, 2vh, 20px) / 1 var(--mono);
+  font: 1000 clamp(14px, calc(2 * var(--sh)), 20px) / 1 var(--mono);
   text-shadow: 1px 2px 0 #fdfdfb;
 }
 
@@ -760,7 +760,7 @@
   background: var(--blue);
   color: var(--card);
   border: 2px solid var(--card);
-  font: 900 clamp(14px, 2.2vh, 22px) / 1 var(--mono);
+  font: 900 clamp(14px, calc(2.2 * var(--sh)), 22px) / 1 var(--mono);
   clip-path: polygon(6% 0, 100% 8%, 94% 100%, 0 92%);
   box-shadow: 3px 4px 0 #1b1c1e;
   animation: vfx-note-hop 680ms cubic-bezier(0.14, 1.32, 0.24, 1) var(--note-delay, 0ms) both;
@@ -783,7 +783,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: clamp(190px, 24vw, 310px);
+  width: clamp(190px, calc(24 * var(--sw)), 310px);
   aspect-ratio: 320 / 170;
   will-change: transform, opacity;
   animation: vfx-plane-fly-lr 880ms cubic-bezier(0.22, 0.72, 0.24, 1) forwards;
@@ -803,7 +803,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: clamp(150px, 19vw, 240px);
+  width: clamp(150px, calc(19 * var(--sw)), 240px);
   aspect-ratio: 320 / 170;
   opacity: 0.34;
   animation: vfx-plane-shadow-lr 880ms cubic-bezier(0.22, 0.72, 0.24, 1) forwards;
@@ -818,8 +818,8 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: min(46vw, 520px);
-  height: clamp(128px, 21vh, 194px);
+  width: min(calc(46 * var(--sw)), 520px);
+  height: clamp(128px, calc(21 * var(--sh)), 194px);
   transform: translate(-50%, -50%);
   pointer-events: none;
   animation: vfx-crush-slam 680ms cubic-bezier(0.12, 1.28, 0.24, 1) forwards;
@@ -866,7 +866,7 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 48%);
-  width: min(50vw, 540px);
+  width: min(calc(50 * var(--sw)), 540px);
   aspect-ratio: 560 / 240;
   transform: translate(-50%, -50%) rotate(-14deg);
   pointer-events: none;
@@ -905,8 +905,8 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: min(44vw, 460px);
-  height: clamp(140px, 24vh, 220px);
+  width: min(calc(44 * var(--sw)), 460px);
+  height: clamp(140px, calc(24 * var(--sh)), 220px);
   transform: translate(-50%, -50%);
   pointer-events: none;
   animation: vfx-trap-life calc(780ms * var(--vfx-skill-scale, 1)) ease-out forwards;
@@ -927,7 +927,7 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: min(40vw, 420px);
+  width: min(calc(40 * var(--sw)), 420px);
   height: 70px;
   transform: translate(-50%, -50%);
   display: flex;
@@ -963,8 +963,8 @@
   left: var(--ax, 50%);
   top: var(--ay, 44%);
   transform: translate(-50%, -50%);
-  width: clamp(160px, 24vh, 240px);
-  height: clamp(160px, 24vh, 240px);
+  width: clamp(160px, calc(24 * var(--sh)), 240px);
+  height: clamp(160px, calc(24 * var(--sh)), 240px);
   will-change: transform, opacity;
   filter: var(--vfx-die-shadow);
   animation: vfx-ogier-flip calc(840ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.12, 1.32, 0.24, 1) forwards;
@@ -984,7 +984,7 @@
   left: -4%;
   width: 108%;
   top: 50%;
-  height: clamp(46px, 7.6vh, 68px);
+  height: clamp(46px, calc(7.6 * var(--sh)), 68px);
   transform: translateY(-50%) rotate(-3deg);
   display: flex;
   align-items: center;
@@ -992,7 +992,7 @@
   gap: 24px;
   border-top: 4px solid var(--card);
   border-bottom: 4px solid var(--card);
-  font: 1000 clamp(14px, 2.2vh, 21px) / 1 var(--mono);
+  font: 1000 clamp(14px, calc(2.2 * var(--sh)), 21px) / 1 var(--mono);
   letter-spacing: 0.14em;
   color: var(--card);
   clip-path: polygon(0 8%, 100% 0, 100% 92%, 0 100%);
@@ -1022,14 +1022,14 @@
 }
 
 .vfx-collage-scrap {
-  width: clamp(54px, 7.2vh, 76px);
-  height: clamp(74px, 10vh, 104px);
+  width: clamp(54px, calc(7.2 * var(--sh)), 76px);
+  height: clamp(74px, calc(10 * var(--sh)), 104px);
   background: var(--card);
   border: 3px dashed var(--blue);
   display: flex;
   align-items: center;
   justify-content: center;
-  font: 1000 clamp(16px, 2.3vh, 24px) / 1 var(--mono);
+  font: 1000 clamp(16px, calc(2.3 * var(--sh)), 24px) / 1 var(--mono);
   color: var(--blue);
   clip-path: polygon(5% 0, 98% 4%, 95% 100%, 0 96%);
   box-shadow: 4px 5px 0 #1b1c1e;
@@ -1049,7 +1049,7 @@
   background: var(--mint);
   color: var(--ink);
   border: 3px solid var(--card);
-  font: 1000 clamp(20px, 3.2vh, 32px) / 1 var(--mono);
+  font: 1000 clamp(20px, calc(3.2 * var(--sh)), 32px) / 1 var(--mono);
   clip-path: polygon(8% 0, 96% 4%, 100% 94%, 4% 100%);
   box-shadow: 4px 5px 0 #1b1c1e;
   animation: vfx-seal-fly calc(640ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.22, 0.85, 0.24, 1) forwards;
@@ -1060,8 +1060,8 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: min(46vw, 480px);
-  height: clamp(160px, 28vh, 260px);
+  width: min(calc(46 * var(--sw)), 480px);
+  height: clamp(160px, calc(28 * var(--sh)), 260px);
   transform: translate(-50%, -50%);
   pointer-events: none;
   filter: var(--vfx-die-shadow);
@@ -1079,8 +1079,8 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: clamp(170px, 26vh, 250px);
-  height: clamp(170px, 26vh, 250px);
+  width: clamp(170px, calc(26 * var(--sh)), 250px);
+  height: clamp(170px, calc(26 * var(--sh)), 250px);
   transform: translate(-50%, -50%);
   will-change: transform, opacity;
   filter: var(--vfx-die-shadow);
@@ -1106,7 +1106,7 @@
   border: 3.5px solid var(--card);
   clip-path: polygon(2% 6%, 98% 0, 100% 94%, 0 100%);
   box-shadow: 6px 7px 0 var(--red);
-  font: 1000 clamp(20px, 3vh, 30px) / 1 var(--display);
+  font: 1000 clamp(20px, calc(3 * var(--sh)), 30px) / 1 var(--display);
   animation: vfx-pass-slam calc(220ms * var(--vfx-skill-scale, 1)) cubic-bezier(0.12, 1.35, 0.24, 1) both;
 }
 
@@ -1151,8 +1151,8 @@
   position: absolute;
   left: var(--ax, 50%);
   top: var(--ay, 44%);
-  width: clamp(160px, 24vh, 236px);
-  height: clamp(180px, 27vh, 266px);
+  width: clamp(160px, calc(24 * var(--sh)), 236px);
+  height: clamp(180px, calc(27 * var(--sh)), 266px);
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;
@@ -1178,7 +1178,7 @@
   background: var(--card);
   color: var(--ink);
   border: 2.5px solid var(--ink);
-  font: 1000 clamp(14px, 2.2vh, 22px) / 1.1 var(--display);
+  font: 1000 clamp(14px, calc(2.2 * var(--sh)), 22px) / 1.1 var(--display);
   white-space: nowrap;
   clip-path: polygon(3% 0, 99% 5%, 97% 100%, 0 95%);
   box-shadow: 3px 3px 0 #1b1c1e;
@@ -1207,7 +1207,7 @@
   background: var(--red);
   color: var(--card);
   border: 3px solid var(--card);
-  font: 1000 clamp(15px, 2.2vh, 22px) / 1 var(--display);
+  font: 1000 clamp(15px, calc(2.2 * var(--sh)), 22px) / 1 var(--display);
   letter-spacing: 0.04em;
   clip-path: polygon(0 12%, 92% 0, 100% 50%, 92% 100%, 0 88%, 6% 50%);
   box-shadow: 4px 5px 0 #1b1c1e;
@@ -1235,7 +1235,7 @@
 }
 
 .vfx-result-stamp .vfx-ransom {
-  font-size: clamp(26px, 4.6vh, 50px);
+  font-size: clamp(26px, calc(4.6 * var(--sh)), 50px);
 }
 
 /* Multiplier heavy slam bounce */
@@ -1386,31 +1386,31 @@
 }
 
 @keyframes vfx-plane-fly-lr {
-  0% { opacity: 0; transform: translate3d(-26vw, 66vh, 0) rotate(-19deg) scale(0.66); }
+  0% { opacity: 0; transform: translate3d(calc(-26 * var(--sw)), calc(66 * var(--sh)), 0) rotate(-19deg) scale(0.66); }
   12% { opacity: 1; }
-  52% { opacity: 1; transform: translate3d(42vw, 31vh, 0) rotate(-14deg) scale(1.08); }
+  52% { opacity: 1; transform: translate3d(calc(42 * var(--sw)), calc(31 * var(--sh)), 0) rotate(-14deg) scale(1.08); }
   88% { opacity: 1; }
-  100% { opacity: 0; transform: translate3d(114vw, -4vh, 0) rotate(-10deg) scale(0.92); }
+  100% { opacity: 0; transform: translate3d(calc(114 * var(--sw)), calc(-4 * var(--sh)), 0) rotate(-10deg) scale(0.92); }
 }
 
 @keyframes vfx-plane-fly-rl {
-  0% { opacity: 0; transform: translate3d(112vw, 64vh, 0) scaleX(-1) rotate(-19deg) scale(0.66); }
+  0% { opacity: 0; transform: translate3d(calc(112 * var(--sw)), calc(64 * var(--sh)), 0) scaleX(-1) rotate(-19deg) scale(0.66); }
   12% { opacity: 1; }
-  52% { opacity: 1; transform: translate3d(42vw, 30vh, 0) scaleX(-1) rotate(-14deg) scale(1.08); }
+  52% { opacity: 1; transform: translate3d(calc(42 * var(--sw)), calc(30 * var(--sh)), 0) scaleX(-1) rotate(-14deg) scale(1.08); }
   88% { opacity: 1; }
-  100% { opacity: 0; transform: translate3d(-28vw, -4vh, 0) scaleX(-1) rotate(-10deg) scale(0.92); }
+  100% { opacity: 0; transform: translate3d(calc(-28 * var(--sw)), calc(-4 * var(--sh)), 0) scaleX(-1) rotate(-10deg) scale(0.92); }
 }
 
 @keyframes vfx-plane-shadow-lr {
-  0% { opacity: 0; transform: translate3d(-22vw, 74vh, 0) rotate(-15deg) scale(0.55); }
-  50% { opacity: 0.36; transform: translate3d(45vw, 44vh, 0) rotate(-12deg) scale(0.95); }
-  100% { opacity: 0; transform: translate3d(110vw, 12vh, 0) rotate(-10deg) scale(0.75); }
+  0% { opacity: 0; transform: translate3d(calc(-22 * var(--sw)), calc(74 * var(--sh)), 0) rotate(-15deg) scale(0.55); }
+  50% { opacity: 0.36; transform: translate3d(calc(45 * var(--sw)), calc(44 * var(--sh)), 0) rotate(-12deg) scale(0.95); }
+  100% { opacity: 0; transform: translate3d(calc(110 * var(--sw)), calc(12 * var(--sh)), 0) rotate(-10deg) scale(0.75); }
 }
 
 @keyframes vfx-plane-shadow-rl {
-  0% { opacity: 0; transform: translate3d(108vw, 72vh, 0) scaleX(-1) rotate(-15deg) scale(0.55); }
-  50% { opacity: 0.36; transform: translate3d(40vw, 44vh, 0) scaleX(-1) rotate(-12deg) scale(0.95); }
-  100% { opacity: 0; transform: translate3d(-24vw, 12vh, 0) scaleX(-1) rotate(-10deg) scale(0.75); }
+  0% { opacity: 0; transform: translate3d(calc(108 * var(--sw)), calc(72 * var(--sh)), 0) scaleX(-1) rotate(-15deg) scale(0.55); }
+  50% { opacity: 0.36; transform: translate3d(calc(40 * var(--sw)), calc(44 * var(--sh)), 0) scaleX(-1) rotate(-12deg) scale(0.95); }
+  100% { opacity: 0; transform: translate3d(calc(-24 * var(--sw)), calc(12 * var(--sh)), 0) scaleX(-1) rotate(-10deg) scale(0.75); }
 }
 
 @keyframes vfx-crush-slam {
@@ -1621,18 +1621,18 @@
   }
 }
 
-/* Responsive polish for 1280x720 and narrow/portrait screens */
-@media (max-width: 900px) {
+/* Responsive polish for 1280x720 and compact mobile landscape screens */
+@media (max-width: 900px) and (orientation: landscape), (max-height: 520px), (orientation: portrait) and (max-width: 768px) {
   .vfx-cutin {
-    height: clamp(102px, 17vh, 148px);
+    height: clamp(86px, calc(21 * var(--sh)), 138px);
   }
   .vfx-cutin-motif {
     display: none;
   }
   .vfx-pass-body {
-    font-size: clamp(15px, 2.5vw, 22px);
+    font-size: clamp(14px, calc(2.4 * var(--sw)), 22px);
   }
   .vfx-mega-banner .vfx-ransom {
-    font-size: clamp(22px, 5vw, 38px);
+    font-size: clamp(20px, calc(4.2 * var(--sw)), 36px);
   }
 }

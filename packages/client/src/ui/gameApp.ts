@@ -54,6 +54,12 @@ import {
   type ShakeTier,
   type VfxAnchors,
 } from "../paper/vfx.js";
+import {
+  bindStageViewport,
+  syncStageViewport,
+  toStagePoint,
+  toStageRect,
+} from "./viewport.js";
 import { ColyseusSessionAdapter, isOnlineServerAvailable } from "../session/colyseusAdapter.js";
 import { LocalSessionAdapter } from "../session/localAdapter.js";
 import type { GameSessionAdapter, SessionRoomInfo } from "../session/types.js";
@@ -75,7 +81,7 @@ interface WingRect {
 interface DeskMetrics {
   width: number;
   height: number;
-  mobile: boolean;
+  compact: boolean;
   mat: DOMRect;
   center: number;
   deck: CardPose;
@@ -333,6 +339,7 @@ export class SkillPokerApp {
       onShockCards: (tier) => this.shockCardsOnImpact(tier),
     });
     Motion.onInterrupt(() => this.vfx.interrupt());
+    syncStageViewport(this.app, { spectate: this.spectateMode });
     this.measure();
     this.initCards();
     this.bindEvents();
@@ -527,10 +534,14 @@ export class SkillPokerApp {
       }
     });
 
-    window.addEventListener("resize", () => {
-      this.measure();
-      this.layout();
-    });
+    bindStageViewport(
+      this.app,
+      () => {
+        this.measure();
+        this.layout();
+      },
+      { spectate: this.spectateMode },
+    );
 
     // Dual-mode tabs (local vs online)
     for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-play-mode]")) {
@@ -1780,17 +1791,18 @@ export class SkillPokerApp {
 
   private measure(): void {
     this.vfx.withZeroedShake(() => {
-      const width = this.app.clientWidth || window.innerWidth;
-      const height = this.app.clientHeight || window.innerHeight;
+      const vp = syncStageViewport(this.app, { spectate: this.spectateMode });
+      const width = this.app.clientWidth || vp.width;
+      const height = this.app.clientHeight || vp.height;
       this.vfx.resize(width, height);
-      const mobile = window.matchMedia("(max-width: 700px) and (orientation: portrait)").matches;
-      const mat = this.table.getBoundingClientRect();
+      const compact = vp.compactLandscape;
+      const mat = toStageRect(this.app, this.table.getBoundingClientRect());
       const center = mat.x + mat.width / 2;
-      const clip = this.drawButton.getBoundingClientRect();
+      const clip = toStageRect(this.app, this.drawButton.getBoundingClientRect());
       const deck = createPose(
         clip.left + clip.width / 2,
         clip.y + clip.height * 0.42,
-        Math.max(36, clip.height * 0.51),
+        Math.max(32, clip.height * 0.51),
         0,
         180,
         3,
@@ -1798,23 +1810,27 @@ export class SkillPokerApp {
       const middle = createPose(
         center,
         mat.y + mat.height * 0.49,
-        Math.max(48, Math.min(mat.height * 0.302, mat.width * 0.156)),
+        Math.max(44, Math.min(mat.height * (compact ? 0.315 : 0.302), mat.width * 0.156)),
         0,
         0,
         6,
       );
       const stack = createPose(center, mat.y + mat.height * 0.5, middle.size * 0.91, 0, 180, 3);
-      const playerBox = queryRequired<HTMLElement>(".player").getBoundingClientRect();
-      const railBox = queryRequired<HTMLElement>(".action-rail").getBoundingClientRect();
-      const handStart = mobile ? 12 : Math.max(140, playerBox.right + 36);
+      const playerBox = toStageRect(this.app, queryRequired<HTMLElement>(".player").getBoundingClientRect());
+      const railBox = toStageRect(this.app, queryRequired<HTMLElement>(".action-rail").getBoundingClientRect());
+      const handStart = compact
+        ? Math.max(72, playerBox.right + 12)
+        : Math.max(140, playerBox.right + 36);
       const railVisible = railBox.width > 4;
-      const handEnd = mobile
-        ? width - 12
+      const handEnd = compact
+        ? railVisible
+          ? Math.min(width - 92, railBox.left - 14)
+          : Math.max(handStart + 260, width - handStart)
         : railVisible
           ? Math.min(width - 180, railBox.left - 44)
           : Math.max(handStart + 360, width - handStart);
-      const leftBox = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
-      const rightBox = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
+      const leftBox = toStageRect(this.app, queryRequired<HTMLElement>("#left-stack").getBoundingClientRect());
+      const rightBox = toStageRect(this.app, queryRequired<HTMLElement>("#right-stack").getBoundingClientRect());
       const leftWing: WingRect = {
         left: 16,
         right: Math.max(200, mat.left - 18),
@@ -1829,7 +1845,7 @@ export class SkillPokerApp {
       this.desk = {
         width,
         height,
-        mobile,
+        compact,
         mat,
         center,
         deck,
@@ -1839,14 +1855,14 @@ export class SkillPokerApp {
           left: createPose(
             leftBox.left + leftBox.width / 2,
             leftBox.top + leftBox.height * 0.36,
-            Math.max(34, leftBox.width * 0.31),
+            Math.max(30, leftBox.width * 0.31),
             0,
             180,
           ),
           right: createPose(
             rightBox.left + rightBox.width / 2,
             rightBox.top + rightBox.height * 0.36,
-            Math.max(34, rightBox.width * 0.31),
+            Math.max(30, rightBox.width * 0.31),
             0,
             180,
           ),
@@ -1860,18 +1876,16 @@ export class SkillPokerApp {
   }
 
   private targetPose(card: AnimatedCard, zone: CardZone, index: number, length: number): CardPose {
-    const { width, height, mat, deck, middle, stack, seats, mobile, handStart, handEnd } = this.desk;
+    const { width, height, mat, deck, middle, stack, seats, compact, handStart, handEnd } = this.desk;
     const offset = index - (length - 1) / 2;
     const unit = length > 1 ? offset / ((length - 1) / 2) : 0;
 
     if (zone === "hand") {
-      const rows = mobile && length > 10;
-      const columns = rows ? Math.ceil(length / 2) : length;
-      const row = Math.floor(index / columns);
-      const position = (index % columns) - (columns - 1) / 2;
+      const columns = length;
+      const position = index - (columns - 1) / 2;
       const arc = position / Math.max(4, (columns - 1) / 2);
-      const size = mobile
-        ? Math.min(height * 0.085, width * 0.17)
+      const size = compact
+        ? Math.max(46, Math.min(height * 0.155, width * 0.088))
         : Math.min(height * 0.139, width * 0.087);
       const spread = Math.max(size, handEnd - handStart - size);
       const step = Math.min(size * 0.76, spread / Math.max(1, columns - 1));
@@ -1881,14 +1895,14 @@ export class SkillPokerApp {
         this.trapDraftIds.has(card.id) ||
         this.hectorBurnIds.has(card.id) ||
         (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id);
-      const lift = raised ? size * (mobile ? 0.2 : 0.275) : focus ? size * 0.115 : 0;
+      const lift = raised ? size * (compact ? 0.24 : 0.275) : focus ? size * 0.115 : 0;
       const x = (handStart + handEnd) / 2 + position * step;
-      const y = height * (mobile ? (rows ? 0.66 + row * 0.12 : 0.72) : 0.83);
+      const y = height * (compact ? 0.825 : 0.83);
       return createPose(
         x,
-        y + size * (mobile ? 0.06 : 0.138) * arc * arc - lift,
+        y + size * (compact ? 0.095 : 0.138) * arc * arc - lift,
         size,
-        arc * (mobile ? 4 : 7) + (focus ? -1.5 : 0),
+        arc * (compact ? 5.2 : 7) + (focus ? -1.5 : 0),
         0,
         5 + lift * 0.65,
         this.screen === "select" ? 0 : 1,
@@ -1902,7 +1916,7 @@ export class SkillPokerApp {
       const size = middle.size * (length > 9 ? 0.83 : 1);
       const step = Math.min(
         size * 1.075,
-        (mat.width * (mobile ? 0.75 : 0.61) - size) / Math.max(1, length - 1),
+        (mat.width * (compact ? 0.72 : 0.61) - size) / Math.max(1, length - 1),
       );
       const spread = length < 5 ? 6 : 4;
       const isMarkedCut = this.cutTargetIds.has(card.id);
@@ -2124,7 +2138,7 @@ export class SkillPokerApp {
       multEl.textContent = multText;
       multEl.style.fontSize =
         snapshot.multiplier >= 100
-          ? `min(${6 / multText.length}vw, ${10 / multText.length}vh)`
+          ? `min(calc(${6 / multText.length} * var(--sw)), calc(${10 / multText.length} * var(--sh)))`
           : "";
       if (multEl.parentElement) this.popElement(multEl.parentElement);
     }
@@ -4228,11 +4242,12 @@ export class SkillPokerApp {
     if (this.bluffDraft) {
       return;
     }
+    const pt = toStagePoint(this.app, event.clientX, event.clientY);
     this.drag = {
       id: event.pointerId,
       start: card,
-      x: event.clientX,
-      y: event.clientY,
+      x: pt.x,
+      y: pt.y,
       was: this.selectedIds.has(card.id),
       before: new Set(this.selectedIds),
       moved: false,
@@ -4244,8 +4259,9 @@ export class SkillPokerApp {
   }
 
   private onPointerMove(event: PointerEvent): void {
-    const x = event.clientX;
-    const y = event.clientY;
+    const pt = toStagePoint(this.app, event.clientX, event.clientY);
+    const x = pt.x;
+    const y = pt.y;
     if (this.cornersEl && this.screen !== "select") {
       this.pendingParallaxX = (x / this.desk.width - 0.5) * 7;
       this.pendingParallaxY = (y / this.desk.height - 0.5) * 7;
@@ -4281,7 +4297,7 @@ export class SkillPokerApp {
 
     const startIdx = this.zones.hand.indexOf(this.drag.start);
     let endIdx = startIdx;
-    const under = document.elementFromPoint(x, y)?.closest<HTMLElement>(".card");
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".card");
     const underCard = under?.dataset.id ? this.cardById.get(under.dataset.id) : undefined;
     if (underCard?.zone === "hand") {
       endIdx = this.zones.hand.indexOf(underCard);
@@ -4307,14 +4323,15 @@ export class SkillPokerApp {
     if (this.app.hasPointerCapture(action.id)) {
       this.app.releasePointerCapture(action.id);
     }
+    const pt = toStagePoint(this.app, event.clientX, event.clientY);
     if (cancel) {
       this.selectedIds = new Set(action.before);
     } else if (
       action.up &&
-      event.clientY < this.desk.mat.bottom &&
-      event.clientY > this.desk.mat.top &&
-      event.clientX > this.desk.mat.left &&
-      event.clientX < this.desk.mat.right
+      pt.y < this.desk.mat.bottom &&
+      pt.y > this.desk.mat.top &&
+      pt.x > this.desk.mat.left &&
+      pt.x < this.desk.mat.right
     ) {
       void this.playSelectedCards();
       this.layout();
@@ -4561,11 +4578,11 @@ export class SkillPokerApp {
 
   private buildVfxAnchors(): VfxAnchors {
     return this.vfx.withZeroedShake(() => {
-      const width = this.app.clientWidth || window.innerWidth;
-      const height = this.app.clientHeight || window.innerHeight;
-      const mobile = this.desk.mobile;
+      const width = this.app.clientWidth || this.desk.width || window.innerWidth;
+      const height = this.app.clientHeight || this.desk.height || window.innerHeight;
+      const compact = this.desk.compact;
 
-      const rawMat = this.table.getBoundingClientRect();
+      const rawMat = toStageRect(this.app, this.table.getBoundingClientRect());
       const mat =
         rawMat.width > 10 && rawMat.height > 10
           ? rawMat
@@ -4578,33 +4595,51 @@ export class SkillPokerApp {
       const centerX = mat.left + mat.width / 2;
       const centerY = mat.top + mat.height * 0.49;
 
-      const multBox = queryRequired<HTMLElement>(".multiplier").getBoundingClientRect();
+      const multBox = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>(".multiplier").getBoundingClientRect(),
+      );
       const multiplierRect =
         multBox.width > 4
           ? multBox
           : new DOMRect(centerX - 42, mat.top - 24, 84, 96);
 
-      const leftStack = queryRequired<HTMLElement>("#left-stack").getBoundingClientRect();
-      const rightStack = queryRequired<HTMLElement>("#right-stack").getBoundingClientRect();
-      const leftBust = queryRequired<HTMLElement>('[data-seat="left"] .bust').getBoundingClientRect();
-      const rightBust = queryRequired<HTMLElement>('[data-seat="right"] .bust').getBoundingClientRect();
-      const playerBust = queryRequired<HTMLElement>('[data-seat="player"] .bust').getBoundingClientRect();
+      const leftStack = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>("#left-stack").getBoundingClientRect(),
+      );
+      const rightStack = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>("#right-stack").getBoundingClientRect(),
+      );
+      const leftBust = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>('[data-seat="left"] .bust').getBoundingClientRect(),
+      );
+      const rightBust = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>('[data-seat="right"] .bust').getBoundingClientRect(),
+      );
+      const playerBust = toStageRect(
+        this.app,
+        queryRequired<HTMLElement>('[data-seat="player"] .bust').getBoundingClientRect(),
+      );
 
       const validHandBounds =
         this.desk.handEnd > this.desk.handStart + 80 && rawMat.width > 10;
       const handLeft = validHandBounds ? this.desk.handStart : width * 0.2;
       const handRight = validHandBounds ? this.desk.handEnd : width * 0.8;
       const handCenterX = (handLeft + handRight) / 2;
-      const cardSize = mobile
-        ? Math.min(height * 0.085, width * 0.17)
+      const cardSize = compact
+        ? Math.max(46, Math.min(height * 0.155, width * 0.088))
         : Math.min(height * 0.139, width * 0.087);
-      const handCenterY = height * (mobile ? 0.72 : 0.83);
+      const handCenterY = height * (compact ? 0.825 : 0.83);
       const handTopY = handCenterY - cardSize * 0.56;
 
       return {
         width,
         height,
-        mobile,
+        mobile: compact,
         mat,
         centerX,
         centerY,

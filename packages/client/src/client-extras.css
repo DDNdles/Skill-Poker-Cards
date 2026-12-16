@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: .55vh;
+  gap: calc(.55 * var(--sh));
 }
 
 #app:not([data-screen="select"]) .wordmark {
@@ -16,7 +16,7 @@
 .room-hud {
   display: flex;
   align-items: center;
-  gap: .45vw;
+  gap: calc(.45 * var(--sw));
 }
 
 .paper-pill {
@@ -26,7 +26,7 @@
   padding: .28em .75em .32em;
   background: var(--card);
   color: var(--blue);
-  font: 800 clamp(11px, 1.38vh, 14px)/1.1 var(--mono);
+  font: 800 clamp(11px, calc(1.38 * var(--sh)), 14px)/1.1 var(--mono);
   letter-spacing: .04em;
   clip-path: polygon(3% 0, 99% 4%, 97% 100%, 0 96%);
   filter: var(--object);
@@ -77,13 +77,13 @@
 
 .reaction-toggle-label {
   padding: 0 .35em;
-  font: 800 clamp(10px, 1.3vh, 13px)/1 var(--sans);
+  font: 800 clamp(10px, calc(1.3 * var(--sh)), 13px)/1 var(--sans);
   color: var(--blue);
 }
 
 .reaction-toggle button {
   padding: .24em .5em;
-  font: 800 clamp(10px, 1.25vh, 13px)/1 var(--mono);
+  font: 800 clamp(10px, calc(1.25 * var(--sh)), 13px)/1 var(--mono);
   color: #556070;
   border-radius: 2px;
   transition: background .16s ease, color .16s ease;
@@ -105,7 +105,7 @@
   display: inline-flex;
   align-items: center;
   gap: .45em;
-  margin-top: .55vh;
+  margin-top: calc(.55 * var(--sh));
   padding: .2em .3em;
   background: var(--card);
   clip-path: polygon(2% 4%, 99% 0, 98% 95%, 0 100%);
@@ -115,7 +115,7 @@
 
 .mode-tab {
   padding: .28em 1em;
-  font: 800 clamp(12px, 1.45vh, 15px)/1.1 var(--sans);
+  font: 800 clamp(12px, calc(1.45 * var(--sh)), 15px)/1.1 var(--sans);
   color: #4d596b;
   letter-spacing: .06em;
   clip-path: polygon(4% 0, 100% 3%, 96% 100%, 0 97%);
@@ -137,7 +137,7 @@
 }
 
 [data-screen="select"] .selection-heading p {
-  margin-top: .32vh;
+  margin-top: calc(.32 * var(--sh));
 }
 
 /* 14-Hero Paris Court Character Select Stage */
@@ -146,12 +146,12 @@
   top: 16%;
   left: 50%;
   translate: -50% 0;
-  width: min(94%, 158vh);
+  width: min(94%, calc(158 * var(--sh)));
   height: 64.5%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 1.1vh;
+  gap: calc(1.1 * var(--sh));
   z-index: 12;
 }
 
@@ -161,7 +161,7 @@
   display: grid;
   grid-template-columns: minmax(190px, 31%) minmax(0, 1fr);
   align-items: center;
-  gap: min(2.4vw, 28px);
+  gap: min(calc(2.4 * var(--sw)), 28px);
   padding: 0 2.5%;
   --accent: var(--blue);
   --paper-back: var(--mint);
@@ -228,7 +228,7 @@
   z-index: 4;
   width: 66%;
   color: var(--red);
-  font-size: clamp(11px, 1.5vh, 15px);
+  font-size: clamp(11px, calc(1.5 * var(--sh)), 15px);
 }
 
 .showcase-note {
@@ -242,11 +242,11 @@
 
 .showcase-leaf {
   background: var(--card);
-  padding: clamp(12px, 2vh, 22px) clamp(16px, 2.2vw, 28px);
+  padding: clamp(12px, calc(2 * var(--sh)), 22px) clamp(16px, calc(2.2 * var(--sw)), 28px);
   clip-path: polygon(0 1%, 99% 0, 100% 98%, 1% 100%);
   display: flex;
   flex-direction: column;
-  gap: .65vh;
+  gap: calc(.65 * var(--sh));
 }
 
 .showcase-header {
@@ -262,7 +262,7 @@
   padding: .2em .55em;
   background: var(--accent);
   color: var(--card);
-  font: 900 clamp(14px, 2.2vh, 22px)/1 var(--mono);
+  font: 900 clamp(14px, calc(2.2 * var(--sh)), 22px)/1 var(--mono);
   clip-path: polygon(4% 0, 100% 4%, 96% 100%, 0 96%);
 }
 
@@ -276,13 +276,13 @@
 }
 
 .showcase-names strong {
-  font: 900 clamp(18px, 2.7vh, 28px)/1.05 var(--sans);
+  font: 900 clamp(18px, calc(2.7 * var(--sh)), 28px)/1.05 var(--sans);
   color: var(--ink);
   letter-spacing: .04em;
 }
 
 .showcase-names small {
-  font: 800 clamp(10px, 1.25vh, 13px)/1.1 var(--mono);
+  font: 800 clamp(10px, calc(1.25 * var(--sh)), 13px)/1.1 var(--mono);
   color: #5b6677;
   letter-spacing: .12em;
 }
@@ -293,19 +293,19 @@
   background: var(--paper);
   color: var(--blue);
   border: 1.5px solid var(--blue);
-  font: 800 clamp(10px, 1.35vh, 13px)/1 var(--sans);
+  font: 800 clamp(10px, calc(1.35 * var(--sh)), 13px)/1 var(--sans);
   clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
 }
 
 .showcase-skill-title {
-  font: 900 clamp(14px, 2vh, 20px)/1.2 var(--sans);
+  font: 900 clamp(14px, calc(2 * var(--sh)), 20px)/1.2 var(--sans);
   color: var(--red);
   letter-spacing: .03em;
 }
 
 .showcase-desc {
   margin: 0;
-  font: 700 clamp(12px, 1.62vh, 16px)/1.42 var(--sans);
+  font: 700 clamp(12px, calc(1.62 * var(--sh)), 16px)/1.42 var(--sans);
   color: var(--ink);
 }
 
@@ -314,7 +314,7 @@
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: clamp(6px, .9vw, 12px);
+  gap: clamp(6px, calc(.9 * var(--sw)), 12px);
 }
 
 .roster-tile {
@@ -346,8 +346,8 @@
 }
 
 .roster-tile .tile-bust {
-  width: clamp(34px, 5.2vh, 54px);
-  height: clamp(34px, 5.2vh, 54px);
+  width: clamp(34px, calc(5.2 * var(--sh)), 54px);
+  height: clamp(34px, calc(5.2 * var(--sh)), 54px);
   object-fit: contain;
   pointer-events: none;
   filter: url(#die);
@@ -357,7 +357,7 @@
   position: absolute;
   top: 4px;
   left: 5px;
-  font: 900 clamp(9px, 1.18vh, 12px)/1 var(--mono);
+  font: 900 clamp(9px, calc(1.18 * var(--sh)), 12px)/1 var(--mono);
   color: var(--blue);
 }
 
@@ -371,7 +371,7 @@
 
 .roster-tile .tile-name {
   margin-top: 2px;
-  font: 800 clamp(10px, 1.32vh, 13px)/1.1 var(--sans);
+  font: 800 clamp(10px, calc(1.32 * var(--sh)), 13px)/1.1 var(--sans);
   color: var(--ink);
   white-space: nowrap;
 }
@@ -380,7 +380,7 @@
   color: var(--card);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: landscape) {
   .paris-select-stage {
     top: 17.5%;
     height: 66%;
@@ -437,7 +437,7 @@
   border: 2px solid var(--blue);
   background: var(--paper);
   color: var(--ink);
-  font: 800 clamp(12px, 1.55vh, 15px)/1.1 var(--mono);
+  font: 800 clamp(12px, calc(1.55 * var(--sh)), 15px)/1.1 var(--mono);
   letter-spacing: .12em;
   text-align: center;
   outline: none;
@@ -455,7 +455,7 @@
   padding: .42em .9em;
   background: var(--blue);
   color: var(--card);
-  font: 800 clamp(11px, 1.48vh, 14px)/1.1 var(--sans);
+  font: 800 clamp(11px, calc(1.48 * var(--sh)), 14px)/1.1 var(--sans);
   letter-spacing: .04em;
   clip-path: polygon(3% 0, 99% 4%, 97% 100%, 0 96%);
   filter: var(--surface);
@@ -489,7 +489,7 @@
 
 .online-status {
   color: var(--red);
-  font: 700 clamp(11px, 1.38vh, 13px)/1.2 var(--sans);
+  font: 700 clamp(11px, calc(1.38 * var(--sh)), 13px)/1.2 var(--sans);
   max-width: 18em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -589,7 +589,7 @@
   background: var(--card);
   color: var(--blue);
   border-bottom: 2px solid var(--mint);
-  font: 900 clamp(10px, 1.32vh, 13px)/1.2 var(--sans);
+  font: 900 clamp(10px, calc(1.32 * var(--sh)), 13px)/1.2 var(--sans);
   white-space: nowrap;
   clip-path: polygon(3% 0, 99% 4%, 97% 100%, 0 96%);
   filter: var(--surface);
@@ -611,7 +611,7 @@
   padding: .1em .46em;
   background: var(--blue);
   color: var(--card);
-  font: 800 clamp(9px, 1.15vh, 11px)/1.15 var(--mono);
+  font: 800 clamp(9px, calc(1.15 * var(--sh)), 11px)/1.15 var(--mono);
   white-space: nowrap;
   clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 95%);
 }
@@ -627,7 +627,7 @@
   padding: .28em .75em;
   background: var(--card);
   color: var(--blue);
-  font: 900 clamp(11px, 1.48vh, 15px)/1.15 var(--sans);
+  font: 900 clamp(11px, calc(1.48 * var(--sh)), 15px)/1.15 var(--sans);
   white-space: nowrap;
   clip-path: polygon(3% 4%, 99% 0, 97% 96%, 0 100%);
   filter: url(#die) var(--object);
@@ -687,7 +687,7 @@
   padding: .2em .72em;
   background: var(--card);
   color: var(--blue);
-  font: 900 clamp(10px, 1.35vh, 13px)/1.15 var(--sans);
+  font: 900 clamp(10px, calc(1.35 * var(--sh)), 13px)/1.15 var(--sans);
   white-space: nowrap;
   clip-path: polygon(2% 4%, 99% 0, 98% 96%, 0 100%);
   filter: url(#die) var(--surface);
@@ -740,7 +740,7 @@
 }
 
 .caesar-preview {
-  font: 800 clamp(11px, 1.48vh, 14px)/1.2 var(--sans);
+  font: 800 clamp(11px, calc(1.48 * var(--sh)), 14px)/1.2 var(--sans);
   color: var(--blue);
 }
 
@@ -772,7 +772,7 @@
 }
 
 .decree-heading {
-  font: 900 clamp(16px, 2.2vh, 22px)/1.25 var(--sans);
+  font: 900 clamp(16px, calc(2.2 * var(--sh)), 22px)/1.25 var(--sans);
   color: var(--red);
   letter-spacing: .04em;
 }
@@ -807,7 +807,7 @@
 }
 
 .decree-slip strong {
-  font: 900 clamp(16px, 2.15vh, 21px)/1.2 var(--sans);
+  font: 900 clamp(16px, calc(2.15 * var(--sh)), 21px)/1.2 var(--sans);
   color: var(--red);
 }
 
@@ -816,16 +816,18 @@
 }
 
 .decree-slip small {
-  font: 700 clamp(13px, 1.72vh, 16px)/1.45 var(--sans);
+  font: 700 clamp(13px, calc(1.72 * var(--sh)), 16px)/1.45 var(--sans);
   opacity: .95;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 780px) and (orientation: landscape) {
   .decree-choices {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
   .decree-slip {
-    min-height: auto;
+    min-height: 76px;
+    padding: 8px 9px;
   }
 }
 
@@ -859,13 +861,13 @@
   padding: .24em .68em;
   background: var(--red);
   color: var(--card);
-  font: 900 clamp(12px, 1.55vh, 15px)/1.1 var(--sans);
+  font: 900 clamp(12px, calc(1.55 * var(--sh)), 15px)/1.1 var(--sans);
   letter-spacing: .04em;
   clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
 }
 
 .caesar-cut-bar .caesar-preview {
-  font: 800 clamp(13px, 1.72vh, 16px)/1.25 var(--sans);
+  font: 800 clamp(13px, calc(1.72 * var(--sh)), 16px)/1.25 var(--sans);
 }
 
 .caesar-presets {
@@ -883,7 +885,7 @@
   background: var(--paper);
   color: var(--ink);
   border: 2px solid var(--blue);
-  font: 900 clamp(12px, 1.6vh, 15px)/1.15 var(--sans);
+  font: 900 clamp(12px, calc(1.6 * var(--sh)), 15px)/1.15 var(--sans);
   clip-path: polygon(2% 0, 98% 3%, 99% 97%, 1% 100%);
   box-shadow: 2px 3px 0 rgb(41 78 143 / .28);
   transition: translate .16s var(--spring), background .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
@@ -916,14 +918,14 @@
 
 .paper-btn.btn-lg {
   padding: .54em 1.28em;
-  font: 900 clamp(13px, 1.78vh, 16px)/1.15 var(--sans);
+  font: 900 clamp(13px, calc(1.78 * var(--sh)), 16px)/1.15 var(--sans);
   min-width: 6.2em;
 }
 
 .countdown-ring-lg {
   width: 2.15em;
   height: 2.15em;
-  font: 900 clamp(13px, 1.75vh, 16px)/1 var(--mono);
+  font: 900 clamp(13px, calc(1.75 * var(--sh)), 16px)/1 var(--mono);
 }
 
 /* 0~6x Wide Bidding Chips & Doubling Panel */
@@ -939,12 +941,12 @@
 }
 
 .bid-actions-wide .prop {
-  width: clamp(46px, 6.2vh, 66px);
-  height: clamp(46px, 6.2vh, 66px);
+  width: clamp(46px, calc(6.2 * var(--sh)), 66px);
+  height: clamp(46px, calc(6.2 * var(--sh)), 66px);
 }
 
 .bid-actions-wide .prop span {
-  font-size: clamp(12px, 1.65vh, 16px);
+  font-size: clamp(12px, calc(1.65 * var(--sh)), 16px);
 }
 
 .bid-actions-wide [data-bid="0"] {
@@ -996,7 +998,7 @@
 
 /* Action Rail Hint Button */
 .action-rail {
-  gap: 1.05vh;
+  gap: calc(1.05 * var(--sh));
 }
 
 .action-hint {
@@ -1004,7 +1006,7 @@
   aspect-ratio: 210/66;
   rotate: -2deg;
   color: var(--card);
-  font: 950 min(1.48vw, 2.35vh)/1 var(--display);
+  font: 950 min(calc(1.48 * var(--sw)), calc(2.35 * var(--sh)))/1 var(--display);
   letter-spacing: .02em;
 }
 
@@ -1035,7 +1037,7 @@
   top: 50%;
   left: 50%;
   translate: -50% -50%;
-  width: min(90vw, 450px);
+  width: min(calc(90 * var(--sw)), 450px);
   background: var(--blue);
   padding: 6px;
   clip-path: polygon(1% 2%, 99% 0, 100% 98%, 0 100%);
@@ -1203,7 +1205,7 @@
   padding: .24em .5em;
   background: var(--ink);
   color: var(--card);
-  font: 900 clamp(12px, 1.5vh, 15px)/1 var(--mono);
+  font: 900 clamp(12px, calc(1.5 * var(--sh)), 15px)/1 var(--mono);
   clip-path: polygon(4% 0, 98% 4%, 96% 100%, 0 96%);
 }
 
@@ -1216,7 +1218,7 @@
   border-radius: 50%;
   border: 3px solid var(--red);
   color: var(--red);
-  font: 900 clamp(12px, 1.5vh, 15px)/1 var(--mono);
+  font: 900 clamp(12px, calc(1.5 * var(--sh)), 15px)/1 var(--mono);
   animation: ring-urgent .55s ease-in-out infinite;
 }
 
@@ -1467,19 +1469,19 @@
 }
 
 .hero-intro-panel {
-  width: min(92vw, 940px);
+  width: min(calc(92 * var(--sw)), 940px);
   z-index: 560;
 }
 
 .hero-intro-sheet {
-  padding: clamp(14px, 2.2vh, 22px) clamp(16px, 2.4vw, 26px);
+  padding: clamp(14px, calc(2.2 * var(--sh)), 22px) clamp(16px, calc(2.4 * var(--sw)), 26px);
 }
 
 .hero-intro-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(10px, 1.4vw, 16px);
-  margin: clamp(10px, 1.6vh, 16px) 0 clamp(12px, 1.8vh, 18px);
+  gap: clamp(10px, calc(1.4 * var(--sw)), 16px);
+  margin: clamp(10px, calc(1.6 * var(--sh)), 16px) 0 clamp(12px, calc(1.8 * var(--sh)), 18px);
   text-align: left;
 }
 
@@ -1506,8 +1508,8 @@
 }
 
 .hero-intro-bust {
-  width: clamp(50px, 7.2vh, 68px);
-  height: clamp(44px, 6.4vh, 60px);
+  width: clamp(50px, calc(7.2 * var(--sh)), 68px);
+  height: clamp(44px, calc(6.4 * var(--sh)), 60px);
   object-fit: contain;
   flex: 0 0 auto;
   filter: drop-shadow(1.5px 0 0 #fdfdfb) drop-shadow(-1.5px 0 0 #fdfdfb) drop-shadow(0 1.5px 0 #fdfdfb) drop-shadow(0 -1.5px 0 #fdfdfb) drop-shadow(2px 3px 0 rgba(27, 28, 30, 0.35));
@@ -1526,6 +1528,7 @@
   gap: 5px;
   font: 800 11px/1.1 var(--mono);
   color: var(--blue);
+  white-space: nowrap;
 }
 
 .hero-intro-card.is-self .hero-intro-seat {
@@ -1533,7 +1536,7 @@
 }
 
 .hero-intro-name {
-  font: 950 clamp(14px, 2vh, 17px)/1.15 var(--sans);
+  font: 950 clamp(14px, calc(2 * var(--sh)), 17px)/1.15 var(--sans);
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1550,7 +1553,7 @@
 }
 
 .hero-intro-skill-name {
-  font: 900 clamp(12px, 1.55vh, 13.5px)/1.2 var(--sans);
+  font: 900 clamp(12px, calc(1.55 * var(--sh)), 13.5px)/1.2 var(--sans);
   color: var(--blue);
 }
 
@@ -1564,12 +1567,13 @@
   background: var(--mint);
   color: var(--ink);
   font: 800 10.5px/1.1 var(--sans);
+  white-space: nowrap;
   clip-path: polygon(4% 0, 100% 6%, 96% 100%, 0 94%);
 }
 
 .hero-intro-desc {
   margin: 0;
-  font: 600 clamp(11px, 1.45vh, 12.5px)/1.42 var(--sans);
+  font: 600 clamp(11px, calc(1.45 * var(--sh)), 12.5px)/1.42 var(--sans);
   color: var(--ink);
 }
 
@@ -1579,10 +1583,10 @@
 }
 
 .hero-intro-actions .ribbon {
-  width: clamp(276px, 34vw, 376px);
+  width: clamp(276px, calc(34 * var(--sw)), 376px);
   max-width: 100%;
   color: var(--red);
-  font-size: clamp(13px, 1.65vh, 17px);
+  font-size: clamp(13px, calc(1.65 * var(--sh)), 17px);
 }
 
 .hero-intro-actions .ribbon span,
@@ -1594,14 +1598,14 @@
 }
 
 .landlord-panel .ribbon {
-  width: clamp(248px, 28vw, 310px);
+  width: clamp(248px, calc(28 * var(--sw)), 310px);
   max-width: 100%;
 }
 
 .vfx-speed-toggle {
   position: absolute;
   top: 3.2%;
-  right: calc(3.5% + min(5.5vw, 8.5vh) + 52px);
+  right: calc(3.5% + min(calc(5.5 * var(--sw)), calc(8.5 * var(--sh))) + 52px);
   z-index: 61;
   display: inline-flex;
   align-items: center;
@@ -1636,7 +1640,7 @@
 .audio-mixer-toggle {
   position: absolute;
   top: 3.2%;
-  right: calc(3.5% + min(5.5vw, 8.5vh) + 10px);
+  right: calc(3.5% + min(calc(5.5 * var(--sw)), calc(8.5 * var(--sh))) + 10px);
   z-index: 61;
   display: grid;
   place-items: center;
@@ -1682,7 +1686,7 @@
   z-index: 80;
   top: 0;
   left: 0;
-  width: min(278px, calc(100vw - 24px));
+  width: min(278px, calc(calc(100 * var(--sw)) - 24px));
   padding: 5px;
   background: var(--blue);
   clip-path: polygon(1.5% 0, 99% 1.2%, 100% 98.5%, 0 100%);
@@ -1774,32 +1778,7 @@
   border-color: var(--ink);
 }
 
-@media (max-width: 700px) and (orientation: portrait) {
-  .vfx-speed-toggle {
-    top: 2.5%;
-    right: calc(6% + 10vw + 46px);
-    height: 31px;
-    padding: 0 8px;
-    font-size: 11px;
-  }
-
-  .audio-mixer-toggle {
-    top: 2.5%;
-    right: calc(6% + 10vw + 8px);
-    width: 31px;
-    height: 31px;
-  }
-
-  .audio-mixer-card {
-    gap: 8px;
-    padding: 10px 11px;
-  }
-
-  .hero-intro-grid {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-}
+/* Legacy mobile portrait overrides removed in favor of forced-landscape & compact-landscape rules below */
 
 /* Red Joker Wild Disguise Card Badge & Inline Bar */
 .wild-stamp {
@@ -1873,8 +1852,10 @@
 /* Hero Intro 3/3 Confirmation Status Pill */
 .hero-intro-status {
   margin-left: auto;
+  flex: 0 0 auto;
   padding: 2px 8px;
   font: 800 12px/1.2 var(--sans);
+  white-space: nowrap;
   background: var(--paper);
   color: var(--blue);
   border: 1.5px solid var(--blue);
@@ -1894,7 +1875,7 @@
 
 /* In-Match Settlement Hero Switcher */
 .result-panel .sheet {
-  max-width: min(94vw, 760px);
+  max-width: min(calc(94 * var(--sw)), 760px);
 }
 
 .result-hero-picker {
@@ -1931,9 +1912,9 @@
   gap: 6px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 560px) and (orientation: landscape) {
   .result-hero-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 }
 
@@ -1992,7 +1973,7 @@
 
 .turn-clock-face {
   position: relative;
-  width: min(8.6vw, 9.8vh);
+  width: min(calc(8.6 * var(--sw)), calc(9.8 * var(--sh)));
   aspect-ratio: 112 / 118;
   display: grid;
   place-items: center;
@@ -2017,7 +1998,7 @@
   padding: 1px 5px;
   background: rgb(253 253 251 / 92%);
   color: var(--blue);
-  font: 1000 clamp(12px, 1.85vh, 19px)/1 var(--mono);
+  font: 1000 clamp(12px, calc(1.85 * var(--sh)), 19px)/1 var(--mono);
   letter-spacing: -0.04em;
   border-radius: 3px;
   text-shadow: 0 1px 0 var(--card);
@@ -2028,7 +2009,7 @@
   background: var(--card);
   color: var(--blue);
   border-bottom: 2px solid var(--mint);
-  font: 900 clamp(10px, 1.28vh, 13px)/1.18 var(--sans);
+  font: 900 clamp(10px, calc(1.28 * var(--sh)), 13px)/1.18 var(--sans);
   white-space: nowrap;
   clip-path: polygon(3% 0, 98% 4%, 97% 100%, 0 96%);
   filter: url(#die) var(--surface);
@@ -2065,7 +2046,7 @@
   background: var(--card);
   color: var(--blue);
   border-bottom: 2.5px solid var(--red);
-  font: 900 clamp(11px, 1.4vh, 14px)/1.15 var(--sans);
+  font: 900 clamp(11px, calc(1.4 * var(--sh)), 14px)/1.15 var(--sans);
   white-space: nowrap;
   pointer-events: none;
   clip-path: polygon(3% 0, 98% 4%, 97% 100%, 0 96%);
@@ -2172,12 +2153,670 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: landscape) {
   .turn-clock {
     left: 6%;
     top: -8.2%;
   }
   .turn-clock-face {
-    width: 48px;
+    width: 46px;
   }
+}
+
+/* ============================================================================
+   Mobile Default Landscape (Forced Portrait Rotation + Compact Landscape UI)
+   ============================================================================ */
+@supports (width: 1dvw) {
+  :root {
+    --sw: 1dvw;
+    --sh: 1dvh;
+    --stage-w: 100dvw;
+    --stage-h: 100dvh;
+  }
+}
+
+html,
+body {
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+/* Pre-JS first-paint fallback so mobile portrait never flashes upright */
+@media (orientation: portrait) and (max-width: 768px) {
+  html:not([data-landscape-mode="native"]) {
+    --sw: 1vh;
+    --sh: 1vw;
+    --stage-w: 100vh;
+    --stage-h: 100vw;
+    --safe-top: env(safe-area-inset-right, 0px);
+    --safe-right: env(safe-area-inset-bottom, 0px);
+    --safe-bottom: env(safe-area-inset-left, 0px);
+    --safe-left: env(safe-area-inset-top, 0px);
+  }
+
+  @supports (width: 1dvh) {
+    html:not([data-landscape-mode="native"]) {
+      --sw: 1dvh;
+      --sh: 1dvw;
+      --stage-w: 100dvh;
+      --stage-h: 100dvw;
+    }
+  }
+
+  body:not(.video-studio-body) #app.stage:not(.spectate-mode) {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: var(--stage-w);
+    height: var(--stage-h);
+    transform-origin: 0 0;
+    transform: translate3d(var(--stage-h), 0, 0) rotate(90deg);
+  }
+}
+
+html[data-landscape-mode="forced"] {
+  --safe-top: env(safe-area-inset-right, 0px);
+  --safe-right: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: env(safe-area-inset-left, 0px);
+  --safe-left: env(safe-area-inset-top, 0px);
+}
+
+html[data-landscape-mode="forced"] #app.stage:not(.spectate-mode) {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--stage-w);
+  height: var(--stage-h);
+  transform-origin: 0 0;
+  transform: translate3d(var(--stage-h), 0, 0) rotate(90deg);
+}
+
+/* Unified Compact Landscape Layout (both native phone landscape & portrait forced-landscape) */
+html[data-compact-landscape="1"] #app.stage:not(.spectate-mode) {
+  --mat-top: calc(16.8 * var(--sh));
+  --mat-height: calc(46.2 * var(--sh));
+  --mat-width: min(calc(64.5 * var(--sw)), calc(134 * var(--sh)));
+  --figure-width: min(calc(11.2 * var(--sw)), calc(21.2 * var(--sh)));
+}
+
+html[data-compact-landscape="1"] .stage::before,
+html[data-compact-landscape="1"] .stage::after {
+  display: none;
+}
+
+/* Corner HUD & safe-area clearance */
+html[data-compact-landscape="1"] .identity {
+  top: max(5px, var(--safe-top));
+  left: max(calc(1.8 * var(--sw)), var(--safe-left));
+}
+
+html[data-compact-landscape="1"] .wordmark {
+  font-size: clamp(13px, calc(3.8 * var(--sh)), 20px);
+}
+
+html[data-compact-landscape="1"] .room-hud {
+  gap: 5px;
+}
+
+html[data-compact-landscape="1"] .paper-pill {
+  padding: .22em .6em;
+  font-size: 10.5px;
+}
+
+html[data-compact-landscape="1"] .bell {
+  top: max(4px, var(--safe-top));
+  right: max(calc(1.8 * var(--sw)), var(--safe-right));
+  width: clamp(30px, calc(8.4 * var(--sh)), 38px);
+}
+
+html[data-compact-landscape="1"] .bell .caption {
+  font-size: 9px;
+  padding: .12em .4em;
+  margin-top: -10%;
+}
+
+html[data-compact-landscape="1"] .audio-mixer-toggle {
+  top: max(5px, var(--safe-top));
+  right: calc(max(calc(1.8 * var(--sw)), var(--safe-right)) + clamp(30px, calc(8.4 * var(--sh)), 38px) + 7px);
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+}
+
+html[data-compact-landscape="1"] .vfx-speed-toggle {
+  top: max(5px, var(--safe-top));
+  right: calc(max(calc(1.8 * var(--sw)), var(--safe-right)) + clamp(30px, calc(8.4 * var(--sh)), 38px) + 41px);
+  height: 28px;
+  padding: 0 7px;
+  font-size: 10.5px;
+}
+
+html[data-compact-landscape="1"] .reaction-toggle {
+  top: max(5px, var(--safe-top));
+  right: calc(max(calc(1.8 * var(--sw)), var(--safe-right)) + clamp(30px, calc(8.4 * var(--sh)), 38px) + 108px);
+  padding: 2px 4px;
+  rotate: -1deg;
+}
+
+html[data-compact-landscape="1"] .reaction-toggle-label,
+html[data-compact-landscape="1"] .reaction-toggle button {
+  font-size: 9.5px;
+  padding: 2px 4px;
+}
+
+/* Character selection screen in compact phone landscape */
+html[data-compact-landscape="1"] [data-screen="select"] .selection-heading {
+  top: max(calc(1.2 * var(--sh)), var(--safe-top));
+}
+
+html[data-compact-landscape="1"] .selection-heading h2 {
+  font-size: clamp(15px, calc(4.8 * var(--sh)), 22px);
+  gap: .4em;
+}
+
+html[data-compact-landscape="1"] .mode-tabs {
+  margin-top: 2px;
+  padding: 2px 4px;
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .mode-tab {
+  padding: .24em .82em;
+  font-size: 11px;
+}
+
+html[data-compact-landscape="1"] .paris-select-stage {
+  top: 16.2%;
+  height: 67%;
+  width: min(94%, calc(var(--stage-w) - var(--safe-left) - var(--safe-right) - 20px));
+  gap: 6px;
+}
+
+html[data-compact-landscape="1"] .hero-showcase {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-columns: minmax(96px, 22%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 1%;
+}
+
+html[data-compact-landscape="1"] .showcase-standee {
+  min-height: 0;
+  height: 100%;
+}
+
+html[data-compact-landscape="1"] .showcase-standee .platform {
+  width: min(94%, 150px);
+}
+
+html[data-compact-landscape="1"] .showcase-standee .chosen {
+  width: 78%;
+  bottom: -4%;
+  font-size: 10px;
+}
+
+html[data-compact-landscape="1"] .showcase-note {
+  padding: 3px;
+}
+
+html[data-compact-landscape="1"] .showcase-leaf {
+  padding: 7px 11px;
+  gap: 3px;
+}
+
+html[data-compact-landscape="1"] .showcase-code {
+  font-size: 13px;
+  padding: 2px 6px;
+}
+
+html[data-compact-landscape="1"] .showcase-names strong {
+  font-size: 16px;
+}
+
+html[data-compact-landscape="1"] .showcase-names small {
+  font-size: 10px;
+}
+
+html[data-compact-landscape="1"] .showcase-type-pill {
+  font-size: 10px;
+  padding: 2px 6px;
+}
+
+html[data-compact-landscape="1"] .showcase-skill-title {
+  font-size: 13px;
+}
+
+html[data-compact-landscape="1"] .showcase-desc {
+  font-size: 11px;
+  line-height: 1.32;
+}
+
+html[data-compact-landscape="1"] .hero-roster {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .roster-tile {
+  padding: 3px 2px 4px;
+  min-height: 44px;
+}
+
+html[data-compact-landscape="1"] .roster-tile .tile-bust {
+  width: 26px;
+  height: 26px;
+}
+
+html[data-compact-landscape="1"] .roster-tile .tile-code {
+  top: 2px;
+  left: 3px;
+  font-size: 9px;
+}
+
+html[data-compact-landscape="1"] .roster-tile .tile-name {
+  font-size: 10px;
+  margin-top: 1px;
+}
+
+html[data-compact-landscape="1"] .start {
+  top: 84.8%;
+  font-size: clamp(12px, calc(3.5 * var(--sh)), 16px);
+}
+
+html[data-compact-landscape="1"] .online-bar {
+  top: 85%;
+  padding: 4px 8px;
+  gap: 6px;
+}
+
+html[data-compact-landscape="1"] .online-bar .paper-btn,
+html[data-compact-landscape="1"] .join-group input {
+  font-size: 11px;
+  padding: .34em .7em;
+}
+
+html[data-compact-landscape="1"] .offcuts {
+  opacity: .42;
+}
+
+/* Phase panels (Auction, Landlord, Doubling, Lobby, Settlement) */
+html[data-compact-landscape="1"] .phase-panel {
+  top: 50%;
+  width: min(70%, 520px);
+  font-size: 12px;
+}
+
+/* Pre-bid 3-Hero Intro Panel (placed after .phase-panel to preserve wide 3-column layout) */
+html[data-compact-landscape="1"] .phase-panel.hero-intro-panel {
+  top: 50%;
+  width: min(92%, 750px);
+}
+
+html[data-compact-landscape="1"] .sheet.hero-intro-sheet {
+  padding: 9px clamp(38px, 6.5%, 52px) 10px;
+}
+
+html[data-compact-landscape="1"] .sheet.hero-intro-sheet h2 {
+  font-size: 16px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 7px 0 8px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-card {
+  padding: 6px 8px 7px;
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-card-head {
+  gap: 6px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-bust {
+  width: 34px;
+  height: 30px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-seat {
+  font-size: 9.5px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-name {
+  font-size: 12.5px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-status {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-skill-name {
+  font-size: 11px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-skill-type {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}
+
+html[data-compact-landscape="1"] .hero-intro-desc {
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+html[data-compact-landscape="1"] .hero-intro-actions .ribbon {
+  width: 220px;
+  font-size: 12px;
+}
+
+html[data-compact-landscape="1"] .sheet {
+  padding: 9px 16px 11px;
+}
+
+html[data-compact-landscape="1"] .sheet h2 {
+  font-size: 18px;
+}
+
+html[data-compact-landscape="1"] .auction-seats {
+  margin: 6px auto;
+  padding-block: 5px;
+}
+
+html[data-compact-landscape="1"] .bid-actions-wide {
+  gap: 5px;
+  padding: 3px 0 5px;
+}
+
+html[data-compact-landscape="1"] .bid-actions-wide .prop {
+  width: 44px;
+  height: 44px;
+}
+
+html[data-compact-landscape="1"] .bid-actions-wide .prop span {
+  font-size: 12px;
+}
+
+html[data-compact-landscape="1"] .revealed-bottom {
+  height: 62px;
+  margin: 7px 0;
+}
+
+html[data-compact-landscape="1"] .landlord-panel .ribbon {
+  width: 210px;
+  font-size: 12px;
+}
+
+html[data-compact-landscape="1"] .double-actions {
+  margin: 8px 0 4px;
+  gap: 8px;
+}
+
+html[data-compact-landscape="1"] .double-actions .paper-btn.btn-lg {
+  padding: .46em 1em;
+  font-size: 12px;
+  min-height: 36px;
+}
+
+html[data-compact-landscape="1"] .result-panel {
+  width: min(90%, 690px);
+}
+
+html[data-compact-landscape="1"] .result-panel .sheet {
+  max-height: calc(var(--stage-h) - 18px);
+  overflow-y: auto;
+  padding: 8px 14px 9px;
+}
+
+html[data-compact-landscape="1"] .result-scoreboard {
+  margin-block: 5px;
+  padding-block: 5px;
+}
+
+html[data-compact-landscape="1"] .result-scoreboard strong {
+  font-size: 1.35em;
+}
+
+html[data-compact-landscape="1"] .result-hero-picker {
+  margin: 5px 0 7px;
+  padding: 6px 8px;
+}
+
+html[data-compact-landscape="1"] .result-hero-picker-head {
+  margin-bottom: 5px;
+}
+
+html[data-compact-landscape="1"] .result-hero-picker-title,
+html[data-compact-landscape="1"] .result-hero-current {
+  font-size: 11px;
+}
+
+html[data-compact-landscape="1"] .result-hero-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .result-hero-btn {
+  padding: 3px 2px;
+  font-size: 10.5px;
+}
+
+html[data-compact-landscape="1"] .result-hero-skill-note {
+  margin-top: 4px;
+  font-size: 10.5px;
+}
+
+html[data-compact-landscape="1"] .result-actions .ribbon {
+  width: 170px;
+  font-size: 12px;
+}
+
+/* Playing table HUD, seats, clock, rail & inline skill bars */
+html[data-compact-landscape="1"] .tools {
+  top: max(3px, var(--safe-top));
+}
+
+html[data-compact-landscape="1"] .tools .prop {
+  height: calc(10.5 * var(--sh));
+}
+
+html[data-compact-landscape="1"] .tools .caption {
+  font-size: 9.5px;
+  padding: .12em .42em;
+}
+
+html[data-compact-landscape="1"] .multiplier {
+  width: clamp(36px, calc(10 * var(--sh)), 46px);
+  top: -3.5%;
+}
+
+html[data-compact-landscape="1"] .turn-clock {
+  top: -7%;
+  left: 3.2%;
+  gap: 1px;
+}
+
+html[data-compact-landscape="1"] .turn-clock-face {
+  width: clamp(34px, calc(9.5 * var(--sh)), 42px);
+}
+
+html[data-compact-landscape="1"] .turn-clock-sec {
+  font-size: 10.5px;
+  padding: 1px 3px;
+}
+
+html[data-compact-landscape="1"] .turn-clock-label {
+  font-size: 9px;
+  padding: 1px 5px;
+}
+
+html[data-compact-landscape="1"] .opponent {
+  top: calc(var(--center) - var(--figure-width) * 0.80);
+}
+
+html[data-compact-landscape="1"] .opponent-stack {
+  height: calc(var(--figure-width) * 0.42);
+  margin-top: -12%;
+}
+
+html[data-compact-landscape="1"] .opponent .purse {
+  width: 52%;
+  margin: 2% auto 0;
+}
+
+html[data-compact-landscape="1"] .seat-meta {
+  bottom: 102%;
+  gap: 2px;
+}
+
+html[data-compact-landscape="1"] .seat-label {
+  font-size: 9.5px;
+  padding: .12em .45em;
+}
+
+html[data-compact-landscape="1"] .seat-skill {
+  font-size: 8.5px;
+  padding: .08em .4em;
+}
+
+html[data-compact-landscape="1"] .purse strong,
+html[data-compact-landscape="1"] .opponent-stack .caption {
+  font-size: 10.5px;
+}
+
+html[data-compact-landscape="1"] .player {
+  left: max(calc(1.5 * var(--sw)), var(--safe-left));
+  bottom: max(calc(2.5 * var(--sh)), var(--safe-bottom));
+  width: min(calc(10.2 * var(--sw)), calc(19.2 * var(--sh)));
+}
+
+html[data-compact-landscape="1"] .action-rail {
+  right: max(calc(1.5 * var(--sw)), var(--safe-right));
+  bottom: max(5px, var(--safe-bottom));
+  width: min(calc(14.2 * var(--sw)), calc(27 * var(--sh)));
+  gap: calc(0.8 * var(--sh));
+}
+
+html[data-compact-landscape="1"] .action-play,
+html[data-compact-landscape="1"] .action-pass,
+html[data-compact-landscape="1"] .action-hint {
+  font-size: clamp(11px, calc(3.2 * var(--sh)), 15px);
+}
+
+html[data-compact-landscape="1"] .action-rail small {
+  display: none;
+}
+
+html[data-compact-landscape="1"] .action-cut {
+  height: calc(10.2 * var(--sh));
+}
+
+html[data-compact-landscape="1"] .skill-ticket {
+  font-size: 9.5px;
+  padding: .22em 0 .22em .3em;
+}
+
+html[data-compact-landscape="1"] .table-rules-strip {
+  top: 21%;
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .rule-pill {
+  font-size: 10px;
+  padding: .15em .52em;
+}
+
+html[data-compact-landscape="1"] .table-status,
+html[data-compact-landscape="1"] .double-receive,
+html[data-compact-landscape="1"] .toast {
+  font-size: 11.5px;
+  bottom: 8.5%;
+}
+
+html[data-compact-landscape="1"] .caesar-bar {
+  bottom: 3%;
+  padding: 5px 9px;
+  gap: 5px 7px;
+  max-width: 94%;
+}
+
+html[data-compact-landscape="1"] .caesar-preview {
+  font-size: 11px;
+}
+
+html[data-compact-landscape="1"] .caesar-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+html[data-compact-landscape="1"] .caesar-preset-btn {
+  font-size: 11px;
+  padding: 4px 7px;
+}
+
+html[data-compact-landscape="1"] .paper-btn.btn-lg {
+  font-size: 11.5px;
+  padding: 5px 11px;
+  min-width: 5em;
+}
+
+html[data-compact-landscape="1"] .decree-bar {
+  padding: 8px 11px;
+  gap: 6px;
+  width: min(94%, 680px);
+}
+
+html[data-compact-landscape="1"] .decree-heading {
+  font-size: 14px;
+}
+
+html[data-compact-landscape="1"] .decree-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html[data-compact-landscape="1"] .decree-slip {
+  min-height: 76px;
+  padding: 7px 8px;
+  gap: 3px;
+}
+
+html[data-compact-landscape="1"] .decree-slip strong {
+  font-size: 13px;
+}
+
+html[data-compact-landscape="1"] .decree-slip small {
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+html[data-compact-landscape="1"] .hero-inspector {
+  width: min(88%, 420px);
+  max-height: calc(var(--stage-h) - 20px);
+  overflow-y: auto;
+}
+
+html[data-compact-landscape="1"] .hero-inspector-leaf {
+  padding: 12px 14px 11px;
+  gap: 7px;
+}
+
+html[data-compact-landscape="1"] .inspector-bust {
+  width: 50px;
+  height: 50px;
+}
+
+html[data-compact-landscape="1"] .inspector-summary {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+html[data-compact-landscape="1"] .audio-mixer {
+  width: min(248px, calc(var(--stage-w) - 24px));
+}
+
+html[data-compact-landscape="1"] .play-origin-badge {
+  font-size: 10px;
+  padding: .18em .6em;
 }

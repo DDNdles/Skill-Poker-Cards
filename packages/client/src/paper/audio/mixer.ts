@@ -1,4 +1,5 @@
 import type { PaperSoundEngine } from "./engine.js";
+import { toStageRect } from "../../ui/viewport.js";
 
 const SLIDER_IDS = ["audio-master-volume", "audio-sfx-volume"] as const;
 
@@ -84,9 +85,12 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
     syncBell(engine);
   });
 
-  window.addEventListener("resize", () => {
+  const reposition = (): void => {
     if (!panel.hidden) positionMixer(stage, trigger, panel);
-  });
+  };
+  window.addEventListener("resize", reposition);
+  window.addEventListener("orientationchange", reposition);
+  window.visualViewport?.addEventListener("resize", reposition);
 
   syncControls();
   syncBell(engine);
@@ -117,17 +121,18 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 }
 
 function positionMixer(stage: HTMLElement, trigger: HTMLElement, panel: HTMLElement): void {
-  const stageRect = stage.getBoundingClientRect();
-  const triggerRect = trigger.getBoundingClientRect();
+  const stageWidth = stage.clientWidth || window.innerWidth;
+  const stageHeight = stage.clientHeight || window.innerHeight;
+  const triggerRect = toStageRect(stage, trigger.getBoundingClientRect());
   const width = panel.offsetWidth;
   const height = panel.offsetHeight;
   const padding = 12;
-  const triggerLeft = triggerRect.left - stageRect.left;
-  const triggerTop = triggerRect.top - stageRect.top;
-  const triggerRight = triggerRect.right - stageRect.left;
-  const triggerBottom = triggerRect.bottom - stageRect.top;
-  const right = stageRect.width - width - padding;
-  const bottom = stageRect.height - height - padding;
+  const triggerLeft = triggerRect.left;
+  const triggerTop = triggerRect.top;
+  const triggerRight = triggerRect.right;
+  const triggerBottom = triggerRect.bottom;
+  const right = Math.max(padding, stageWidth - width - padding);
+  const bottom = Math.max(padding, stageHeight - height - padding);
   const candidates = [
     { left: triggerRight - width, top: triggerBottom + 8 },
     { left: triggerLeft - width - 8, top: triggerTop },
@@ -137,7 +142,7 @@ function positionMixer(stage: HTMLElement, trigger: HTMLElement, panel: HTMLElem
     { left: right, top: padding },
     { left: padding, top: bottom },
     { left: right, top: bottom },
-    { left: (stageRect.width - width) / 2, top: padding },
+    { left: (stageWidth - width) / 2, top: padding },
   ].map((candidate) => ({
     left: Math.max(padding, Math.min(right, candidate.left)),
     top: Math.max(padding, Math.min(bottom, candidate.top)),
@@ -149,13 +154,13 @@ function positionMixer(stage: HTMLElement, trigger: HTMLElement, panel: HTMLElem
       const rect = element.getBoundingClientRect();
       return rect.width > 16 && rect.height > 16 && getComputedStyle(element).display !== "none";
     })
-    .map((element) => element.getBoundingClientRect());
+    .map((element) => toStageRect(stage, element.getBoundingClientRect()));
   const scored = candidates.map((candidate, index) => {
     const rect = {
-      left: stageRect.left + candidate.left,
-      top: stageRect.top + candidate.top,
-      right: stageRect.left + candidate.left + width,
-      bottom: stageRect.top + candidate.top + height,
+      left: candidate.left,
+      top: candidate.top,
+      right: candidate.left + width,
+      bottom: candidate.top + height,
     };
     const overlapArea = protectedRects.reduce(
       (total, protectedRect) => total + intersectionArea(rect, protectedRect),
