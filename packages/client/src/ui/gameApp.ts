@@ -936,7 +936,6 @@ export class SkillPokerApp {
         }
         case "BIDDING_STARTED": {
           this.dismissHeroIntro();
-          this.showToast("三人均已确认角色 · 同时抢地主开始，比倍率大小！", 2200);
           break;
         }
         case "BID_PLACED": {
@@ -952,24 +951,15 @@ export class SkillPokerApp {
           break;
         }
         case "BID_ROUND_RESOLVED": {
-          const parts = ([0, 1, 2] as const)
-            .filter((s) => event.bids[s] !== null)
-            .map((s) => {
-              const v = event.bids[s] ?? 0;
-              return `${this.getRelativeLabelForSeat(s)} ${v === 0 ? "不叫" : `${v}×`}`;
-            });
-          if (parts.length > 0) {
-            this.showToast(`抢地主开牌：${parts.join(" · ")}`, 2600);
+          for (const s of [0, 1, 2] as const) {
+            const v = event.bids[s];
+            if (v === null) continue;
+            this.showSeatBubbleByAbsoluteSeat(s, v === 0 ? "不叫" : `${v}×`, 1500, v > 0);
           }
           break;
         }
         case "BID_TIE_RUNOFF": {
-          const names = event.tiedSeats.map((s) => this.getRelativeLabelForSeat(s)).join(" / ");
           PaperSound.play("ui_warn", { seat: "center" });
-          this.showToast(
-            `最高倍率 ${event.tiedBid}× 并列（${names}）！当前累积 ${event.accumulatedBid}×，进入第 ${event.tieRound}/${event.maxTieRounds} 轮加抢（本轮倍率将相乘）`,
-            3400,
-          );
           break;
         }
         case "LANDLORD_DECIDED": {
@@ -980,9 +970,6 @@ export class SkillPokerApp {
             intensity: Math.max(0.5, event.bid / 3),
           });
           this.vfx.playLandlordDecided(side, charId, event.bid);
-          if (event.forced) {
-            this.showToast("连续无人叫地主 · 首家以 1× 接任地主", 2800);
-          }
           break;
         }
         case "DOUBLE_CHOSEN": {
@@ -993,9 +980,8 @@ export class SkillPokerApp {
           break;
         }
         case "PLAYER_SURRENDERED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
           PaperSound.play("ui_warn", { seat: this.getRelativeSeatKey(event.seat) });
-          this.showToast(`${label}选择投降 · 本局提前按剩余手牌结算！`, 3400);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "已投降", 1600, true);
           break;
         }
         case "CARDS_PLAYED": {
@@ -1041,17 +1027,10 @@ export class SkillPokerApp {
           } else {
             this.vfx.playBomb(event.multiplier, side);
           }
-          this.showToast(
-            event.kind === "rocket"
-              ? `王炸！倍率翻倍至 ×${event.multiplier}`
-              : `炸弹！倍率翻倍至 ×${event.multiplier}`,
-            1900,
-          );
           break;
           }
         case "LONG_COMBO_SURGED":
           this.vfx.playLongComboSurge(event.multiplier, this.getRelativeSeatKey(event.seat));
-          this.showToast(`长阵加冕！≥5 张长牌触发倍率翻倍至 ×${event.multiplier}`, 2000);
           break;
         case "PASSED": {
           const side = this.getRelativeSeatKey(event.seat);
@@ -1061,7 +1040,7 @@ export class SkillPokerApp {
         case "LA_HIRE_AWAKENED": {
           const side = this.getRelativeSeatKey(event.seat);
           this.vfx.playLaHireAwakened(side);
-          this.showToast("♥J 拉海尔觉醒 · 狂热冲锋！接牌者须双接（下家过则顺延下下家，炸弹可破）", 3600);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "觉醒双接！", 1600, true);
           break;
         }
         case "DOUBLE_RECEIVE_UPDATED":
@@ -1077,16 +1056,13 @@ export class SkillPokerApp {
               "activated",
               this.getRelativeSeatKey(event.targetSeat),
             );
-            this.showToast(
-              `下家过牌 · 拉海尔双接顺延至${this.getRelativeLabelForSeat(event.targetSeat)}！`,
-              2600,
-            );
+            this.showSeatBubbleByAbsoluteSeat(event.targetSeat, "顺延双接", 1400, true);
           } else if (event.status === "broken_by_bomb") {
             this.vfx.playDoubleReceivePulse(
               "broken_by_bomb",
               this.getRelativeSeatKey(event.targetSeat),
             );
-            this.showToast("炸弹直接击破双接压制，无视双接！", 2400);
+            this.showSeatBubbleByAbsoluteSeat(event.targetSeat, "炸破双接！", 1400, true);
           }
           break;
         case "RESPONSE_WINDOW_OPENED":
@@ -1104,17 +1080,13 @@ export class SkillPokerApp {
             const anim = this.cardById.get(removed.id);
             if (anim) this.splitCardAnimation(anim);
           }
-          const seatLabel = this.getRelativeLabelForSeat(event.seat);
           const remainingLabel = formatComboLabel(event.remainingCombo);
           this.vfx.playCaesarCut(
             this.getRelativeSeatKey(event.seat),
             event.removedCards.length,
             remainingLabel,
           );
-          this.showToast(
-            `${seatLabel}发动分而治之 · 剪去 ${event.removedCards.length} 张 → ${remainingLabel}`,
-            2200,
-          );
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `剪去 ${event.removedCards.length} 张`, 1500, true);
           break;
         }
         case "REACTION_HESITATED":
@@ -1126,9 +1098,6 @@ export class SkillPokerApp {
         case "RESPONSE_WINDOW_CLOSED":
           if (this.roomInfo && event.responderSeat === this.roomInfo.mySeat) {
             this.cutTargetIds.clear();
-            if (event.reason === "timeout") {
-              this.showToast("响应超时 · 自动放过", 1500);
-            }
           }
           break;
         case "ARGINE_MISSION_ASSIGNED":
@@ -1138,10 +1107,7 @@ export class SkillPokerApp {
           break;
         case "ARGINE_AWAKENED":
           this.vfx.playArgineAwakened(this.getRelativeSeatKey(event.seat), event.chargesLeft);
-          this.showToast(
-            `${this.getRelativeLabelForSeat(event.seat)}觉醒 · 密文重铸！接下来 ${event.chargesLeft} 手出牌复制字母牌`,
-            2400,
-          );
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "密文觉醒！", 1600, true);
           break;
         case "ARGINE_LETTER_ADDED":
           this.vfx.playArgineLetterAdded(
@@ -1150,46 +1116,32 @@ export class SkillPokerApp {
           );
           if (event.card) {
             this.pendingGeneratedIds.add(event.card.id);
-            this.showToast(
-              `密文重铸 · 复制 ${event.card.label} 入手（剩余 ${event.chargesLeft} 次）`,
-              2000,
-            );
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `密文 +${event.card.label}`, 1300);
           } else {
-            const label = this.getRelativeLabelForSeat(event.seat);
             this.showSeatBubbleByAbsoluteSeat(event.seat, "密文 +1", 1100);
-            this.showToast(`${label}发动密文重铸 · 复制 1 张字母牌`, 1800);
           }
           break;
         case "PALLAS_TRAPS_PLACED": {
           PaperSound.play("ui_tap", { seat: this.getRelativeSeatKey(event.seat) });
-          const label = this.getRelativeLabelForSeat(event.seat);
           if (event.placedCount > 0) {
             this.showSeatBubbleByAbsoluteSeat(event.seat, `伏兵 ×${event.placedCount}`, 1200);
-            this.showToast(`${label}已在手牌暗置 ${event.placedCount} 处伏兵`, 1800);
           }
           break;
         }
         case "PALLAS_TRAP_TRIGGERED": {
-          const ownerLabel = this.getRelativeLabelForSeat(event.ownerSeat);
-          const victimLabel = this.getRelativeLabelForSeat(event.victimSeat);
           const comboLabel = formatComboLabel(event.combo);
           this.vfx.playPallasTrapTriggered(
             this.getRelativeSeatKey(event.ownerSeat),
             comboLabel,
           );
           this.showSeatBubbleByAbsoluteSeat(event.ownerSeat, "伏兵反客！", 1600, true);
-          this.showToast(
-            `♠Q 智计伏兵触发！${victimLabel}打出的${comboLabel}反归${ownerLabel}所有！`,
-            2600,
-          );
           break;
         }
         case "PALLAS_TRAP_DISARMED":
           this.vfx.playPallasTrapDisarmed(this.getRelativeSeatKey(event.disarmedBySeat));
-          this.showToast("凯撒裁破伏兵 · 帕拉斯的陷阱被拆除！", 2000);
+          this.showSeatBubbleByAbsoluteSeat(event.disarmedBySeat, "裁破伏兵！", 1400, true);
           break;
         case "OGIER_REVOLUTION_TRIGGERED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playOgierRevolution(this.getRelativeSeatKey(event.seat), event.active);
           this.showSeatBubbleByAbsoluteSeat(
             event.seat,
@@ -1197,32 +1149,14 @@ export class SkillPokerApp {
             1900,
             true,
           );
-          this.showToast(
-            event.active
-              ? `♠J ${label}发动全局逆转革命！本局 3 最大、2 最小（双王不变）`
-              : `♠J ${label}再次发动逆转革命 · 本局恢复正常牌序（2 最大、3 最小）`,
-            3600,
-          );
           break;
         }
         case "LANCELOT_AWAKENED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playLancelotAwakened(this.getRelativeSeatKey(event.seat));
           this.showSeatBubbleByAbsoluteSeat(event.seat, "红黑觉醒！", 1900, true);
-          this.showToast(
-            `♣J ${label}红黑兼备觉醒！此后每次出牌皆锁定全红/全黑/混色接牌！`,
-            3800,
-          );
           break;
         }
         case "LANCELOT_COLOR_LOCKED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
-          const colorText =
-            event.pattern === "all_red"
-              ? "全红牌（♥/♦/大王）"
-              : event.pattern === "all_black"
-                ? "全黑牌（♠/♣/小王）"
-                : "红黑混色牌";
           const bubbleText =
             event.pattern === "all_red"
               ? "锁全红"
@@ -1231,12 +1165,9 @@ export class SkillPokerApp {
                 : "锁混色";
           this.vfx.playLancelotColorLock(this.getRelativeSeatKey(event.seat), event.pattern);
           this.showSeatBubbleByAbsoluteSeat(event.seat, bubbleText, 1600);
-          this.showToast(`♣J ${label}纹章同色 · 本墩非炸弹接牌必须为${colorText}`, 3200);
           break;
         }
         case "ALEXANDRE_TRICK_CLEARED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
-          const reasonText = event.reason === "sum_mult3" ? "面值和为 3 的倍数" : "含 8 牌型";
           const playedCards =
             lastPlayedInBatch && lastPlayedInBatch.seat === event.seat
               ? lastPlayedInBatch.cards
@@ -1250,23 +1181,16 @@ export class SkillPokerApp {
             event.reason,
             playedLabels,
           );
-          const cardsText = playedLabels.length > 0 ? `[${playedLabels.join(" ")}] ` : "";
           this.showSeatBubbleByAbsoluteSeat(
             event.seat,
             playedLabels.length > 0 ? playedLabels.join(" ") : "圣数斩墩！",
             2200,
             true,
           );
-          this.showToast(
-            `♣K ${label}打出 ${cardsText}触发圣数斩墩（${reasonText}）· 清桌连出！（下手禁单张）`,
-            3800,
-          );
           break;
         }
         case "CHARLES_KING_SKIPPED": {
-          const skippedLabel = this.getRelativeLabelForSeat(event.skippedSeat);
           this.showSeatBubbleByAbsoluteSeat(event.skippedSeat, "敕封禁出", 1800, true);
-          this.showToast(`♥K 王权敕封生效！${skippedLabel}本墩被封锁跳过`, 3000);
           break;
         }
         case "RACHEL_DRAWN":
@@ -1274,9 +1198,7 @@ export class SkillPokerApp {
             this.getRelativeSeatKey(event.seat),
             (event.cards ?? []).map((c) => c.label),
           );
-          if (event.cards) {
-            this.showToast(`♦Q 剪纸拼贴 · 已生成 3 张牌，请任选 0–3 张（拿走的本手必打，可全都不要）`, 2200);
-          } else {
+          if (!event.cards) {
             this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴抽牌…", 1100);
           }
           break;
@@ -1284,25 +1206,13 @@ export class SkillPokerApp {
           this.vfx.playRachelPicked(this.getRelativeSeatKey(event.seat), event.pickedCount);
           if (event.cards) {
             for (const c of event.cards) this.pendingGeneratedIds.add(c.id);
-            if (event.pickedCount === 0) {
-              this.showToast("已放弃全部拼贴牌 · 请正常先手出牌", 1800);
-            } else {
-              this.showToast(`已拿走 ${event.pickedCount} 张拼贴牌 · 须在本手全部打出`, 2000);
-            }
+          } else if (event.pickedCount === 0) {
+            this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴弃选", 1200);
           } else {
-            const label = this.getRelativeLabelForSeat(event.seat);
-            if (event.pickedCount === 0) {
-              this.showSeatBubbleByAbsoluteSeat(event.seat, "拼贴弃选", 1200);
-              this.showToast(`${label}放弃了全部剪纸拼贴牌`, 1700);
-            } else {
-              this.showSeatBubbleByAbsoluteSeat(event.seat, `拼贴 +${event.pickedCount}`, 1200);
-              this.showToast(`${label}从剪纸拼贴拿走 ${event.pickedCount} 张牌`, 1700);
-            }
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `拼贴 +${event.pickedCount}`, 1200);
           }
           break;
         case "HECTOR_BURNED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
-          const burnedText = event.burnedCards.map((c) => c.label).join(" ");
           const toLabel = VALUE_TO_RANK_LABEL[event.boostedRank] ?? String(event.boostedRank);
           this.vfx.playHectorBurned(
             this.getRelativeSeatKey(event.seat),
@@ -1310,22 +1220,18 @@ export class SkillPokerApp {
             toLabel,
           );
           this.showSeatBubbleByAbsoluteSeat(event.seat, `焚稿→${toLabel}`, 1400, true);
-          this.showToast(`♦J ${label}明弃 [${burnedText}] · 焚稿升阶至 ${toLabel}！`, 2300);
           break;
         }
         case "DIRECTION_REVERSED": {
           const dirText = event.direction === -1 ? "逆时针" : "顺时针";
           this.vfx.playDirectionReversed(this.getRelativeSeatKey(event.seat), event.direction);
           this.showSeatBubbleByAbsoluteSeat(event.seat, dirText, 1400, true);
-          this.showToast(`大王 弄臣逆流触发！出牌方向反转为${dirText}`, 2100);
           break;
         }
         case "BLUFF_PLAYED": {
-          const label = this.getRelativeLabelForSeat(event.seat);
           const claimedLabel = formatComboLabel(event.claimedCombo);
           this.vfx.playBluffPlayed(this.getRelativeSeatKey(event.seat), claimedLabel);
           this.showSeatBubbleByAbsoluteSeat(event.seat, `明牌：${claimedLabel}`, 1600, true);
-          this.showToast(`小王 ${label}明牌打出「${claimedLabel}」· 对手可选择质疑真伪或放行！`, 2400);
           break;
         }
         case "BLUFF_CHALLENGE_RESULT": {
@@ -1339,30 +1245,18 @@ export class SkillPokerApp {
               `真实牌 [${realText}] 撒谎 · ${ownerLabel}倒收 ${event.penaltyCardCount} 张`,
             );
             this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑成功！", 1700, true);
-            this.showToast(
-              `质疑揭穿！真实牌 [${realText}] 为伪装，${ownerLabel}倒收 ${event.penaltyCardCount} 张，${challengerLabel}获先手！`,
-              3000,
-            );
           } else {
-            const revCard = event.revealedChallengerCard ? `，亮出最大牌 ${event.revealedChallengerCard.label}` : "";
             this.vfx.playBluffVerdict(
               false,
               this.getRelativeSeatKey(event.ownerSeat),
               `明牌为真 [${realText}] · ${challengerLabel}本墩禁出`,
             );
             this.showSeatBubbleByAbsoluteSeat(event.challengerSeat, "质疑失败！", 1700, true);
-            this.showToast(
-              `明牌为真 [${realText}]！${challengerLabel}质疑失败本墩禁出${revCard}！`,
-              2800,
-            );
           }
           break;
         }
         case "JUDITH_THORN_TRIGGERED": {
-          const jLabel = this.getRelativeLabelForSeat(event.seat);
-          const tLabel = this.getRelativeLabelForSeat(event.targetSeat);
           const charId = this.getSeatCharacterId(event.seat);
-          const def = getCharacterDefinition(charId);
           if (event.choice === "take_min" && event.card) {
             this.vfx.playJudithThorn(
               this.getRelativeSeatKey(event.seat),
@@ -1376,10 +1270,6 @@ export class SkillPokerApp {
               `抽牌 ${event.card.label}`,
               1600,
               true,
-            );
-            this.showToast(
-              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 随机抽走${tLabel}手牌 ${event.card.label}！`,
-              3200,
             );
           } else if (event.choice === "give_prev" && event.card) {
             this.vfx.playJudithThorn(
@@ -1395,15 +1285,10 @@ export class SkillPokerApp {
               1600,
               true,
             );
-            this.showToast(
-              `${def.cardCode} ${jLabel}发动带刺蔷薇 · 弃手牌 ${event.card.label} 塞进${tLabel}手牌！`,
-              3200,
-            );
           }
           break;
         }
         case "CHARLES_DECREE_CHOSEN": {
-          const label = this.getRelativeLabelForSeat(event.seat);
           this.vfx.playCharlesDecree(this.getRelativeSeatKey(event.seat), event.label);
           this.showSeatBubbleByAbsoluteSeat(
             event.seat,
@@ -1411,10 +1296,6 @@ export class SkillPokerApp {
             1800,
             true,
           );
-          const verb = event.isSwitch
-            ? `转换全场敕令为【${event.label}】（剩 ${event.switchesLeft ?? 0} 次）`
-            : `刻下全场敕令【${event.label}】`;
-          this.showToast(`♥K ${label}${verb}：${event.description}`, 3200);
           break;
         }
         case "JOKER_RED_WILD_PLAYED": {
@@ -1437,10 +1318,6 @@ export class SkillPokerApp {
             `百变 ${event.originalCard.label}→${event.asRank}`,
             1800,
             true,
-          );
-          this.showToast(
-            `大王 ${label}发动百变小丑 · 将 ${event.originalCard.label} 伪装成 ${event.asRank} 打出！`,
-            3000,
           );
           break;
         }
