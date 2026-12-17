@@ -35,6 +35,8 @@ export interface AnimatedCard {
   velocity: CardPose;
   target: CardPose;
   path: FlightPath | null;
+  _lastTransform?: string;
+  _lastFlipMode?: number;
   _lastFlip?: number;
   _lastLiftBucket?: number;
   _lastAlpha?: number;
@@ -55,6 +57,18 @@ interface ScheduledTask {
 }
 
 const AXES: readonly (keyof CardPose)[] = ["x", "y", "angle", "size", "flip", "lift", "alpha"];
+
+function poseNearEqual(a: CardPose, b: CardPose): boolean {
+  return (
+    Math.abs(a.x - b.x) < 0.03 &&
+    Math.abs(a.y - b.y) < 0.03 &&
+    Math.abs(a.angle - b.angle) < 0.03 &&
+    Math.abs(a.size - b.size) < 0.03 &&
+    Math.abs(a.flip - b.flip) < 0.1 &&
+    Math.abs(a.lift - b.lift) < 0.1 &&
+    Math.abs(a.alpha - b.alpha) < 0.005
+  );
+}
 
 export function createPose(
   x: number,
@@ -85,36 +99,54 @@ class MotionEngine {
   }
 
   private paint(item: AnimatedCard): void {
-    const { x, y, angle, size, flip, lift, alpha } = item.pose;
+    const { x, y, angle, size, flip, alpha } = item.pose;
     const style = item.element.style;
-    style.transform = `translate3d(${(x - 60).toFixed(2)}px,${(y - 86).toFixed(2)}px,0) rotate(${angle.toFixed(2)}deg) scale(${(Math.max(0.01, size) / 120).toFixed(4)})`;
-
-    const flipRounded = Math.round(flip * 2) / 2;
-    if (item._lastFlip !== flipRounded) {
-      item._lastFlip = flipRounded;
-      item.face.style.transform = `rotateY(${flipRounded}deg)`;
-      item.back.style.transform = `rotateY(${flipRounded - 180}deg)`;
-    }
-
-    const height = Math.max(0, lift);
-    const liftBucket = Math.round(height / 2) * 2;
-    if (item._lastLiftBucket !== liftBucket) {
-      item._lastLiftBucket = liftBucket;
-      const contact = `1.4px ${(2 + liftBucket * 0.1).toFixed(1)}px ${(1.8 + liftBucket * 0.14).toFixed(1)}px rgb(16 24 38 / ${(0.36 / (1 + liftBucket / 20)).toFixed(3)})`;
-      const ambient = `${(3 + liftBucket * 0.36).toFixed(1)}px ${(6 + liftBucket * 0.58).toFixed(1)}px ${(7 + liftBucket * 0.51).toFixed(1)}px rgb(16 24 38 / ${(0.22 / (1 + liftBucket / 65)).toFixed(3)})`;
-      style.boxShadow = `${contact}, ${ambient}`;
-    }
 
     const clampedAlpha = Math.round(Math.min(1, Math.max(0, alpha)) * 100) / 100;
-    if (item._lastAlpha !== clampedAlpha) {
-      item._lastAlpha = clampedAlpha;
-      style.opacity = String(clampedAlpha);
-    }
-
     const visible = clampedAlpha >= 0.001;
     if (item._lastVisible !== visible) {
       item._lastVisible = visible;
       style.visibility = visible ? "visible" : "hidden";
+    }
+    if (!visible) return;
+
+    const nextTransform = `translate(${(x - 60).toFixed(2)}px,${(y - 86).toFixed(2)}px) rotate(${angle.toFixed(2)}deg) scale(${(Math.max(0.01, size) / 120).toFixed(4)})`;
+    if (item._lastTransform !== nextTransform) {
+      item._lastTransform = nextTransform;
+      style.transform = nextTransform;
+    }
+
+    const flipRounded = Math.round(flip * 2) / 2;
+    if (item._lastFlip !== flipRounded) {
+      item._lastFlip = flipRounded;
+      const mode = flipRounded <= 0.25 ? 0 : flipRounded >= 179.75 ? 2 : 1;
+      if (item._lastFlipMode !== mode) {
+        item._lastFlipMode = mode;
+        item.element.classList.toggle("is-flipping", mode === 1);
+        if (mode === 0) {
+          item.face.style.visibility = "visible";
+          item.face.style.transform = "";
+          item.back.style.visibility = "hidden";
+          item.back.style.transform = "";
+        } else if (mode === 2) {
+          item.face.style.visibility = "hidden";
+          item.face.style.transform = "";
+          item.back.style.visibility = "visible";
+          item.back.style.transform = "";
+        } else {
+          item.face.style.visibility = "visible";
+          item.back.style.visibility = "visible";
+        }
+      }
+      if (mode === 1) {
+        item.face.style.transform = `rotateY(${flipRounded}deg)`;
+        item.back.style.transform = `rotateY(${flipRounded - 180}deg)`;
+      }
+    }
+
+    if (item._lastAlpha !== clampedAlpha) {
+      item._lastAlpha = clampedAlpha;
+      style.opacity = String(clampedAlpha);
     }
   }
 
@@ -140,11 +172,12 @@ class MotionEngine {
 
   aim(item: AnimatedCard, target: CardPose): void {
     item.path = null;
-    item.target = target;
-    if (!this.active.has(item)) {
-      item.element.style.willChange = "transform";
-      this.active.add(item);
+    if (!this.active.has(item) && poseNearEqual(item.pose, target)) {
+      item.target = target;
+      return;
     }
+    item.target = target;
+    this.active.add(item);
     this.wake();
   }
 
@@ -153,9 +186,7 @@ class MotionEngine {
     item.pose = { ...pose };
     item.target = { ...pose };
     for (const axis of AXES) item.velocity[axis] = 0;
-    if (this.active.delete(item)) {
-      item.element.style.willChange = "auto";
-    }
+    this.active.delete(item);
     this.paint(item);
   }
 
@@ -174,10 +205,7 @@ class MotionEngine {
     item.velocity.angle += vAngle;
     item.velocity.lift += vLift;
     item.velocity.size += vSize;
-    if (!this.active.has(item)) {
-      item.element.style.willChange = "transform";
-      this.active.add(item);
-    }
+    this.active.add(item);
     this.wake();
   }
 
@@ -268,7 +296,6 @@ class MotionEngine {
       Object.assign(item.pose, item.target);
       for (const axis of AXES) item.velocity[axis] = 0;
       this.active.delete(item);
-      item.element.style.willChange = "auto";
     }
   }
 

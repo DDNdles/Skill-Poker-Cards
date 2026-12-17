@@ -499,7 +499,7 @@ h1, h2, p { margin: 0; }
 .stock-fan .sample:first-child { rotate: -10deg; }
 .stock-fan .sample:nth-child(2) { z-index: 1; translate: 0 calc(-.45 * var(--sh)); }
 .stock-fan .sample:last-child { rotate: 10deg; }
-.stage:has(#deck:enabled:hover) .card[data-zone="stock"] { translate: -1px -6px; }
+.stage.deck-hovered .card[data-zone="stock"] { translate: -1px -6px; }
 .stage[data-mode="landlord"] .card[data-zone="stock"] { transition: translate .22s var(--spring); }
 .stage[data-mode="draw"][data-screen="landlord"] .hand-zone { z-index: 40; }
 .table {
@@ -512,20 +512,18 @@ h1, h2, p { margin: 0; }
   height: var(--mat-height);
 }
 .mat { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: var(--surface); }
-.corners { position: absolute; inset: 0; filter: var(--object); }
+.corners { position: absolute; inset: 0; contain: layout style; }
 .corners svg {
   position: absolute;
   width: 6.4%;
   height: 15%;
   color: var(--red);
-  transition: translate .3s ease-out;
-  translate: var(--mx, 0) var(--my, 0);
+  filter: var(--object);
 }
 .corners svg:first-child { left: 13%; top: 14%; color: var(--mint); rotate: -15deg; }
 .corners svg:nth-child(2) { right: 13%; top: 14%; rotate: 12deg; }
 .corners svg:nth-child(3) { bottom: 14%; left: 13%; rotate: -11deg; }
 .corners svg:last-child { bottom: 14%; right: 13%; rotate: 10deg; }
-.corners svg:nth-child(2), .corners svg:nth-child(3) { translate: calc(-1 * var(--mx, 0px)) calc(-1 * var(--my, 0px)); }
 .multiplier {
   position: absolute;
   z-index: 2;
@@ -561,6 +559,7 @@ h1, h2, p { margin: 0; }
   white-space: nowrap;
   font: 750 clamp(13px, calc(1.85 * var(--sh)), 20px)/1.45 var(--sans);
   letter-spacing: .07em;
+  contain: layout style;
 }
 .toast, .double-receive {
   padding: .36em 1.5em;
@@ -579,10 +578,10 @@ h1, h2, p { margin: 0; }
   clip-path: polygon(0 6%, 100% 0, 97% 50%, 100% 100%, 0 94%, 3% 50%);
   box-shadow: inset 1px 1px #ffffff88, inset -1px -2px #c6ccc7;
 }
-.table:has(.toast:not([hidden]), .double-receive:not([hidden])) .table-status { visibility: hidden; }
+.table.has-table-banner .table-status { visibility: hidden; }
 .cut-mode .table-status { border-bottom: 2px dashed var(--mint); }
 
-.seat { position: absolute; width: var(--figure-width); }
+.seat { position: absolute; width: var(--figure-width); contain: layout style; }
 .opponent { top: calc(var(--center) - var(--figure-width) * .98); }
 .opponent-left { left: calc(50% - var(--mat-width) / 2 - var(--figure-width) * 1.04); }
 .opponent-right { right: calc(50% - var(--mat-width) / 2 - var(--figure-width) * 1.04); }
@@ -672,7 +671,7 @@ h1, h2, p { margin: 0; }
 .player .purse { width: 57%; margin-top: -12%; margin-right: 5%; }
 
 .hand-zone, .hand { position: absolute; inset: 0; pointer-events: none; }
-.hand-zone { z-index: 12; }
+.hand-zone { z-index: 12; contain: layout style; transform: translateZ(0); }
 .hand-note {
   position: absolute;
   bottom: 1.35%;
@@ -691,8 +690,11 @@ h1, h2, p { margin: 0; }
   height: 172px;
   border-radius: 5px;
   touch-action: none;
+  contain: layout style;
+  box-shadow: 1.4px 2.4px 2.4px rgb(16 24 38 / 0.300), 4.4px 8.3px 9.0px rgb(16 24 38 / 0.207);
+}
+.card.is-flipping {
   transform-style: preserve-3d;
-  will-change: transform, opacity;
 }
 .card:focus-visible { outline: 3px dashed var(--red); outline-offset: 2px; }
 .sample {
@@ -711,9 +713,11 @@ h1, h2, p { margin: 0; }
   border-radius: inherit;
   background: var(--card);
   box-shadow: inset 1.2px 1.2px #fff, inset -1px -2px #cfd3ce, 0 0 1.5px #16223555;
+}
+.card.is-flipping .face, .card.is-flipping .back {
   backface-visibility: hidden;
 }
-.face, .back { position: absolute; inset: 0; }
+.face, .back { position: absolute; inset: 0; contain: layout style size; }
 .face > svg, .back > svg, .fragment > svg { width: 100%; height: 100%; fill: currentColor; }
 .face > svg, .fragment > svg { position: relative; z-index: 2; }
 .face text, .fragment text { font-family: Arial, sans-serif; font-weight: 800; text-anchor: middle; }
@@ -735,6 +739,7 @@ h1, h2, p { margin: 0; }
   display: grid;
   gap: calc(1.5 * var(--sh));
   justify-items: center;
+  contain: layout style;
 }
 .action-play, .action-pass {
   width: 93%;

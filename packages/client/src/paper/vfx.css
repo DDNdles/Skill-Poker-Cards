@@ -23,6 +23,7 @@
   pointer-events: none;
   user-select: none;
   overflow: visible;
+  contain: layout style;
 }
 
 .table-vfx-felt-clip {
@@ -31,6 +32,7 @@
   pointer-events: none;
   clip-path: polygon(16.2% 1%, 83.8% 1%, 99.5% 35%, 99.5% 65%, 83.8% 99%, 16.2% 99%, 0.5% 65%, 0.5% 35%);
   overflow: hidden;
+  contain: strict;
 }
 
 #app > #vfx-stage,
@@ -42,6 +44,7 @@
   pointer-events: none;
   user-select: none;
   overflow: hidden;
+  contain: strict;
 }
 
 .vfx-canvas,
@@ -54,7 +57,10 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+  contain: layout style;
 }
+
+.vfx-canvas { contain: strict; }
 
 .vfx-fx-layer { z-index: 1; }
 .vfx-canvas { z-index: 2; }
@@ -304,6 +310,7 @@
   height: 100%;
   object-fit: contain;
   filter: var(--vfx-die-shadow);
+  transform: translateZ(0);
 }
 
 .vfx-cutin-copy {
@@ -360,6 +367,7 @@
   place-items: center;
   margin-left: auto;
   filter: var(--vfx-die-shadow);
+  will-change: transform, opacity;
   animation: vfx-motif-pop calc(210ms * var(--cutin-scale, 1)) cubic-bezier(0.12, 1.38, 0.24, 1) 40ms both;
 }
 

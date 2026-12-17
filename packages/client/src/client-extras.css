@@ -403,7 +403,7 @@
 }
 
 /* Avoid sandbox toolbar overlap with corner reaction toggle */
-.stage:has(.tools.sandbox-enabled) .reaction-toggle {
+.stage.has-sandbox-tools .reaction-toggle {
   top: 13.8%;
   right: 2.4%;
 }
@@ -1196,6 +1196,7 @@
 }
 
 .countdown-ring {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1208,19 +1209,35 @@
   animation: ring-urgent .55s ease-in-out infinite;
 }
 
-@keyframes ring-urgent {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgb(225 78 59 / .45); }
-  50% { transform: scale(1.12); box-shadow: 0 0 0 6px rgb(225 78 59 / 0); }
+.countdown-ring::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 3px solid rgb(225 78 59 / .45);
+  pointer-events: none;
+  animation: ring-urgent-halo .55s ease-in-out infinite;
 }
 
-#app:has(.caesar-bar:not([hidden])) .table-status,
-#app:has(.caesar-bar:not([hidden])) .double-receive,
-#app:has(.caesar-bar:not([hidden])) .table-rules-strip,
-#app:has(.caesar-bar:not([hidden])) .play-origin-badge {
+@keyframes ring-urgent {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+@keyframes ring-urgent-halo {
+  0% { transform: scale(0.85); opacity: 1; }
+  50% { transform: scale(1.22); opacity: 0; }
+  100% { transform: scale(0.85); opacity: 1; }
+}
+
+#app.has-caesar-bar .table-status,
+#app.has-caesar-bar .double-receive,
+#app.has-caesar-bar .table-rules-strip,
+#app.has-caesar-bar .play-origin-badge {
   visibility: hidden;
 }
 
-#app:has(.caesar-bar:not([hidden])) .toast.stage-toast {
+#app.has-caesar-bar .toast.stage-toast {
   top: calc(var(--mat-top) + calc(1.2 * var(--sh)));
   translate: -50% 0;
 }
@@ -2203,6 +2220,7 @@
   pointer-events: none;
   rotate: -2deg;
   filter: var(--object);
+  contain: layout style;
   transition:
     left 0.3s var(--spring),
     top 0.3s var(--spring),
@@ -2242,7 +2260,7 @@
   rotate: 4deg;
 }
 
-#app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"] {
+#app.has-caesar-bar .turn-clock[data-seat="player"] {
   left: calc(50% + var(--mat-width) * 0.43);
   top: calc(var(--mat-top) + var(--mat-height) * 0.34);
   translate: -50% -50%;
@@ -2265,7 +2283,6 @@
 
 .turn-clock-hand-group {
   transform-origin: 56px 63px;
-  transition: transform 0.14s linear;
 }
 
 .turn-clock-sec {
@@ -2960,7 +2977,7 @@ html[data-compact-landscape="1"] #app[data-screen="doubling"] .turn-clock[data-s
   translate: -50% -50%;
 }
 
-html[data-compact-landscape="1"] #app:has(.caesar-bar:not([hidden])) .turn-clock[data-seat="player"] {
+html[data-compact-landscape="1"] #app.has-caesar-bar .turn-clock[data-seat="player"] {
   left: calc(50% + var(--mat-width) * 0.43);
   top: calc(var(--mat-top) + var(--mat-height) * 0.34);
   translate: -50% -50%;
@@ -3071,7 +3088,7 @@ html[data-compact-landscape="1"] .toast.stage-toast {
   height: auto;
 }
 
-html[data-compact-landscape="1"] #app:has(.caesar-bar:not([hidden])) .toast.stage-toast {
+html[data-compact-landscape="1"] #app.has-caesar-bar .toast.stage-toast {
   top: calc(var(--mat-top) + calc(1 * var(--sh)));
   bottom: auto;
 }
@@ -3203,8 +3220,8 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
   align-items: center;
   gap: .65em;
 }
-#app .phase-topline:has(> :only-child:empty) { display: none; }
-#app .phase-topline:has(.inline-clock) { justify-content: center; }
+#app .phase-topline.is-empty-topline { display: none; }
+#app .phase-topline.has-inline-clock { justify-content: center; }
 #app #turn-clock.inline-clock {
   position: static;
   flex: none;
@@ -3248,12 +3265,12 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
   text-shadow: none;
   background: transparent;
 }
-#app :is(.table-status, .double-receive):has(> #toast:not([hidden])) {
+#app :is(.table-status, .double-receive).has-active-toast {
   visibility: visible;
   width: 82%;
   justify-content: center;
 }
-#app :is(.table-status, .double-receive):has(> #toast:not([hidden])) > span { display: none; }
+#app :is(.table-status, .double-receive).has-active-toast > span { display: none; }
 #app :is(.table-status, .double-receive) > #toast {
   position: static;
   translate: none;

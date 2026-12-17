@@ -54,6 +54,7 @@ import {
 } from "../paper/vfx.js";
 import {
   bindStageViewport,
+  getCachedStageRect,
   syncStageViewport,
   toStagePoint,
   toStageRect,
@@ -278,6 +279,9 @@ export class SkillPokerApp {
   private parallaxRafId = 0;
   private pendingParallaxX = 0;
   private pendingParallaxY = 0;
+  private lastParallaxX = Number.NaN;
+  private lastParallaxY = Number.NaN;
+  private cornerSvgs: SVGSVGElement[] | null = null;
   private hintCursor = 0;
   private hintStateKey = "";
   private surrenderConfirmUntil = 0;
@@ -318,6 +322,13 @@ export class SkillPokerApp {
   private readonly vfx: PaperVfxEngine;
   private countdownTimerKey = "";
   private lastCountdownSecond = -1;
+  private cachedVfxBaseAnchors: Omit<VfxAnchors, "playedCardCenters"> | null = null;
+  private lastInlineClockHost: HTMLElement | null = null;
+  private lastToastHost: HTMLElement | null = null;
+  private readonly cardUiCache = new WeakMap<
+    AnimatedCard,
+    { zone: CardZone; z: string; pe: string; tab: number; ah: string; ap: string; flags: number }
+  >();
 
   constructor(options?: SkillPokerAppOptions) {
     this.spectateMode = Boolean(options?.spectate);
@@ -403,6 +414,7 @@ export class SkillPokerApp {
   private setupSandboxControls(): void {
     const toolsBar = queryRequired<HTMLElement>("#tools-bar");
     toolsBar.classList.toggle("sandbox-enabled", this.sandboxEnabled);
+    this.app.classList.toggle("has-sandbox-tools", this.sandboxEnabled);
     for (const btn of document.querySelectorAll<HTMLElement>(".sandbox-only")) {
       btn.hidden = !this.sandboxEnabled;
     }
@@ -435,14 +447,16 @@ export class SkillPokerApp {
       ) {
         return;
       }
+      const prev = this.hovered;
+      if (prev === animated) return;
       this.hovered = animated;
       PaperSound.play("card_hover", { seat: "player" });
-      this.layout();
+      this.refreshHoveredHandCards(prev, animated);
     });
     animated.element.addEventListener("pointerleave", () => {
       if (this.hovered !== animated) return;
       this.hovered = null;
-      if (!this.drag) this.layout();
+      if (!this.drag) this.refreshHoveredHandCards(animated, null);
     });
     animated.element.addEventListener("click", (e) => {
       if (animated.zone === "played") {
@@ -505,6 +519,12 @@ export class SkillPokerApp {
     this.app.addEventListener("pointerup", (e) => this.onPointerFinish(e, false));
     this.app.addEventListener("pointercancel", (e) => this.onPointerFinish(e, true));
     this.app.addEventListener("lostpointercapture", (e) => this.onPointerFinish(e, true));
+    this.drawButton.addEventListener("pointerenter", () => {
+      if (!this.drawButton.disabled) this.app.classList.add("deck-hovered");
+    });
+    this.drawButton.addEventListener("pointerleave", () => {
+      this.app.classList.remove("deck-hovered");
+    });
     this.app.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       this.clearSelections();
@@ -931,6 +951,47 @@ export class SkillPokerApp {
     this.challengeBar.hidden = true;
     this.judithBar.hidden = true;
     this.caesarBar.hidden = true;
+    this.syncTableUiClasses();
+  }
+
+  private syncTableUiClasses(): void {
+    const anyBarOpen =
+      !this.decreeBar.hidden ||
+      !this.wildBar.hidden ||
+      !this.trapBar.hidden ||
+      !this.rachelBar.hidden ||
+      !this.hectorBar.hidden ||
+      !this.bluffBar.hidden ||
+      !this.challengeBar.hidden ||
+      !this.judithBar.hidden ||
+      !this.caesarBar.hidden;
+    this.app.classList.toggle("has-caesar-bar", anyBarOpen);
+
+    const toastVisible = !this.toastEl.hidden;
+    const toastParent = this.toastEl.parentElement;
+    if (this.lastToastHost && this.lastToastHost !== toastParent) {
+      this.lastToastHost.classList.remove("has-active-toast");
+    }
+    this.lastToastHost = toastParent;
+    if (toastParent && (toastParent === this.doubleEl || toastParent === this.statusEl.parentElement)) {
+      toastParent.classList.toggle("has-active-toast", toastVisible);
+    }
+    const toastInTable = toastVisible && toastParent !== null && this.table.contains(toastParent);
+    this.table.classList.toggle("has-table-banner", toastInTable || !this.doubleEl.hidden);
+  }
+
+  private refreshHoveredHandCards(prev: AnimatedCard | null, next: AnimatedCard | null): void {
+    const pile = this.zones.hand;
+    const len = pile.length;
+    if (len === 0) return;
+    if (prev && prev.zone === "hand") {
+      const idx = pile.indexOf(prev);
+      if (idx >= 0) Motion.aim(prev, this.targetPose(prev, "hand", idx, len));
+    }
+    if (next && next.zone === "hand") {
+      const idx = pile.indexOf(next);
+      if (idx >= 0) Motion.aim(next, this.targetPose(next, "hand", idx, len));
+    }
   }
 
   private attachSession(adapter: GameSessionAdapter): void {
@@ -1452,14 +1513,14 @@ export class SkillPokerApp {
             : "ready";
     }
 
-    this.app.dataset.screen = this.screen;
-    this.app.dataset.mode = this.visualMode;
+    if (this.app.dataset.screen !== this.screen) this.app.dataset.screen = this.screen;
+    if (this.app.dataset.mode !== this.visualMode) this.app.dataset.mode = this.visualMode;
 
     const mySeatView = snapshot.seats[snapshot.viewerSeat];
     if (isPlayableCharacterId(mySeatView.characterId)) {
       this.selectedHero = mySeatView.characterId;
     }
-    this.app.dataset.hero = this.selectedHero;
+    if (this.app.dataset.hero !== this.selectedHero) this.app.dataset.hero = this.selectedHero;
 
     if (prevScreen === "select" && this.screen !== "select") {
       this.measure();
@@ -1758,15 +1819,17 @@ export class SkillPokerApp {
   }
 
   private measure(): void {
+    this.cachedVfxBaseAnchors = null;
     this.vfx.withZeroedShake(() => {
       const vp = syncStageViewport(this.app, { spectate: this.spectateMode });
+      const appRect = getCachedStageRect(this.app);
       const width = this.app.clientWidth || vp.width;
       const height = this.app.clientHeight || vp.height;
       this.vfx.resize(width, height);
       const compact = vp.compactLandscape;
-      const mat = toStageRect(this.app, this.table.getBoundingClientRect());
+      const mat = toStageRect(this.app, this.table.getBoundingClientRect(), appRect);
       const center = mat.x + mat.width / 2;
-      const clip = toStageRect(this.app, this.drawButton.getBoundingClientRect());
+      const clip = toStageRect(this.app, this.drawButton.getBoundingClientRect(), appRect);
       const deck = createPose(
         clip.left + clip.width / 2,
         clip.y + clip.height * 0.42,
@@ -1784,8 +1847,8 @@ export class SkillPokerApp {
         6,
       );
       const stack = createPose(center, mat.y + mat.height * 0.5, middle.size * 0.91, 0, 180, 3);
-      const playerBox = toStageRect(this.app, queryRequired<HTMLElement>(".player").getBoundingClientRect());
-      const railBox = toStageRect(this.app, queryRequired<HTMLElement>(".action-rail").getBoundingClientRect());
+      const playerBox = toStageRect(this.app, queryRequired<HTMLElement>(".player").getBoundingClientRect(), appRect);
+      const railBox = toStageRect(this.app, queryRequired<HTMLElement>(".action-rail").getBoundingClientRect(), appRect);
       const handStart = compact
         ? Math.max(72, playerBox.right + 12)
         : Math.max(140, playerBox.right + 36);
@@ -1797,8 +1860,8 @@ export class SkillPokerApp {
         : railVisible
           ? Math.min(width - 180, railBox.left - 44)
           : Math.max(handStart + 360, width - handStart);
-      const leftBox = toStageRect(this.app, queryRequired<HTMLElement>("#left-stack").getBoundingClientRect());
-      const rightBox = toStageRect(this.app, queryRequired<HTMLElement>("#right-stack").getBoundingClientRect());
+      const leftBox = toStageRect(this.app, queryRequired<HTMLElement>("#left-stack").getBoundingClientRect(), appRect);
+      const rightBox = toStageRect(this.app, queryRequired<HTMLElement>("#right-stack").getBoundingClientRect(), appRect);
       const leftWing: WingRect = {
         left: 16,
         right: Math.max(200, mat.left - 18),
@@ -2011,23 +2074,53 @@ export class SkillPokerApp {
         const isMandatory = isHandZone && mandatoryIds.has(card.id);
         const isWildTarget = isMyWild && zone === "hand" && this.wildDraft?.cardId === card.id;
         const isGiveTarget = zone === "hand" && judithGiveId === card.id;
-        card.element.dataset.zone = zone;
-        card.element.style.zIndex = String(ZONE_DEPTHS[zone] + index);
-        card.element.style.pointerEvents = interactive ? "auto" : "none";
-        card.element.tabIndex = interactive ? 0 : -1;
-        card.element.setAttribute(
-          "aria-hidden",
-          String(zone !== "hand" && !(zone === "played" && this.screen === "table")),
-        );
-        card.element.setAttribute("aria-pressed", String(isSelected || this.cutTargetIds.has(card.id)));
-        card.element.classList.toggle("selected", isSelected);
-        card.element.classList.toggle("is-trapped", isTrapped);
-        card.element.classList.toggle("burn-target", isBurn);
-        card.element.classList.toggle("mandatory-card", isMandatory);
-        card.element.classList.toggle("wild-target", isWildTarget);
-        card.element.classList.toggle("give-target", isGiveTarget);
-        card.element.classList.toggle("cut-selectable", canCutTable && zone === "played");
-        card.element.classList.toggle("cut-target", this.cutTargetIds.has(card.id));
+        const isCutSelectable = canCutTable && zone === "played";
+        const isCutTarget = this.cutTargetIds.has(card.id);
+        const zStr = String(ZONE_DEPTHS[zone] + index);
+        const peStr = interactive ? "auto" : "none";
+        const tabIdx = interactive ? 0 : -1;
+        const ahStr = String(zone !== "hand" && !(zone === "played" && this.screen === "table"));
+        const apStr = String(isSelected || isCutTarget);
+        const flags =
+          (isSelected ? 1 : 0) |
+          (isTrapped ? 2 : 0) |
+          (isBurn ? 4 : 0) |
+          (isMandatory ? 8 : 0) |
+          (isWildTarget ? 16 : 0) |
+          (isGiveTarget ? 32 : 0) |
+          (isCutSelectable ? 64 : 0) |
+          (isCutTarget ? 128 : 0);
+
+        const prevUi = this.cardUiCache.get(card);
+        if (!prevUi || prevUi.zone !== zone) card.element.dataset.zone = zone;
+        if (!prevUi || prevUi.z !== zStr) card.element.style.zIndex = zStr;
+        if (!prevUi || prevUi.pe !== peStr) card.element.style.pointerEvents = peStr;
+        if (!prevUi || prevUi.tab !== tabIdx) card.element.tabIndex = tabIdx;
+        if (!prevUi || prevUi.ah !== ahStr) card.element.setAttribute("aria-hidden", ahStr);
+        if (!prevUi || prevUi.ap !== apStr) card.element.setAttribute("aria-pressed", apStr);
+        if (!prevUi || prevUi.flags !== flags) {
+          const diff = prevUi ? prevUi.flags ^ flags : 0xff;
+          const cl = card.element.classList;
+          if (diff & 1) cl.toggle("selected", isSelected);
+          if (diff & 2) cl.toggle("is-trapped", isTrapped);
+          if (diff & 4) cl.toggle("burn-target", isBurn);
+          if (diff & 8) cl.toggle("mandatory-card", isMandatory);
+          if (diff & 16) cl.toggle("wild-target", isWildTarget);
+          if (diff & 32) cl.toggle("give-target", isGiveTarget);
+          if (diff & 64) cl.toggle("cut-selectable", isCutSelectable);
+          if (diff & 128) cl.toggle("cut-target", isCutTarget);
+        }
+        if (prevUi) {
+          prevUi.zone = zone;
+          prevUi.z = zStr;
+          prevUi.pe = peStr;
+          prevUi.tab = tabIdx;
+          prevUi.ah = ahStr;
+          prevUi.ap = apStr;
+          prevUi.flags = flags;
+        } else {
+          this.cardUiCache.set(card, { zone, z: zStr, pe: peStr, tab: tabIdx, ah: ahStr, ap: apStr, flags });
+        }
         card.zone = zone;
 
         const custom = motions?.get(card);
@@ -2942,6 +3035,7 @@ export class SkillPokerApp {
     } else {
       this.doubleEl.hidden = true;
     }
+    this.syncTableUiClasses();
 
     // Play / Pass / Skill buttons
     const playBtn = queryRequired<HTMLButtonElement>(".action-play");
@@ -3055,8 +3149,13 @@ export class SkillPokerApp {
     const decisionRow = this.doubleEl.hidden ? this.statusEl.parentElement! : this.doubleEl;
     const toastHost = !hideClock && timer.kind === "turn" ? decisionRow : this.app;
     if (this.toastEl.parentElement !== toastHost) toastHost.append(this.toastEl);
+    this.syncTableUiClasses();
 
     if (hideClock) {
+      if (this.lastInlineClockHost) {
+        this.lastInlineClockHost.classList.remove("has-inline-clock");
+        this.lastInlineClockHost = null;
+      }
       this.turnClockEl.hidden = true;
       this.turnClockEl.classList.remove("is-urgent");
       this.countdownTimerKey = "";
@@ -3120,35 +3219,57 @@ export class SkillPokerApp {
       host = decisionRow;
     }
     if (this.turnClockEl.parentElement !== host) host.append(this.turnClockEl);
-    this.turnClockEl.classList.toggle("inline-clock", host !== this.app);
-    this.turnClockEl.dataset.seat = seatKey;
-    this.turnClockLabelEl.textContent = kindTag;
+    const isInline = host !== this.app;
+    this.turnClockEl.classList.toggle("inline-clock", isInline);
+    if (this.lastInlineClockHost && this.lastInlineClockHost !== host) {
+      this.lastInlineClockHost.classList.remove("has-inline-clock");
+    }
+    this.lastInlineClockHost = isInline ? host : null;
+    if (isInline && host.classList.contains("phase-topline")) {
+      host.classList.add("has-inline-clock");
+    }
+    if (this.turnClockEl.dataset.seat !== seatKey) this.turnClockEl.dataset.seat = seatKey;
+    if (this.turnClockLabelEl.textContent !== kindTag) this.turnClockLabelEl.textContent = kindTag;
     this.turnClockEl.hidden = false;
 
     const totalMs = Math.max(1000, timer.durationMs);
     const endTime = timer.startedAt + timer.bufferMs + timer.durationMs;
+    let lastSecText = "";
+    let lastSweepDeg = -1;
+    let lastUrgent = false;
+    const clockTotalSec = Math.max(1, Math.round(totalMs / 1000));
     const tick = (): void => {
       const remainingMs = Math.max(0, endTime - Date.now());
       const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
-      const elapsedRatio = Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
-      const sweepDeg = Math.round(elapsedRatio * 360);
 
-      this.turnClockSecEl.textContent = `${seconds}s`;
-      if (!this.reducedMotion.matches) {
-        this.turnClockHandEl.style.transform = `rotate(${sweepDeg}deg)`;
+      const secText = `${seconds}s`;
+      if (secText !== lastSecText) {
+        lastSecText = secText;
+        this.turnClockSecEl.textContent = secText;
+        if (!this.reducedMotion.matches) {
+          const sweepDeg = Math.round(((clockTotalSec - seconds) / clockTotalSec) * 360);
+          if (sweepDeg !== lastSweepDeg) {
+            lastSweepDeg = sweepDeg;
+            this.turnClockHandEl.style.transform = `rotate(${sweepDeg}deg)`;
+          }
+        }
       }
 
       const urgent =
         remainingMs > 0 &&
         ((timer.kind === "pending_resolve" && remainingMs <= 2000) ||
           (timer.kind !== "pending_resolve" && timer.seat === roomInfo.mySeat && remainingMs <= 5000));
-      this.turnClockEl.classList.toggle("is-urgent", urgent);
+      if (urgent !== lastUrgent) {
+        lastUrgent = urgent;
+        this.turnClockEl.classList.toggle("is-urgent", urgent);
+      }
 
       if (ring && secEl) {
         if (remainingMs <= 2000 && remainingMs > 0) {
           ring.hidden = false;
-          secEl.textContent = String(seconds);
-        } else {
+          const rSec = String(seconds);
+          if (secEl.textContent !== rSec) secEl.textContent = rSec;
+        } else if (!ring.hidden) {
           ring.hidden = true;
         }
       }
@@ -3163,7 +3284,7 @@ export class SkillPokerApp {
       }
     };
     tick();
-    this.countdownInterval = setInterval(tick, 140);
+    this.countdownInterval = setInterval(tick, 200);
   }
 
   private clearCountdownInterval(): void {
@@ -3221,15 +3342,26 @@ export class SkillPokerApp {
       setTimeout(() => streak.remove(), 460);
     }
 
-    // 3. Re-trigger origin badge entrance animation immediately
+    // 3. Re-trigger origin badge entrance animation immediately without forced sync reflow
     const label = this.getRelativeLabelForSeat(absSeat);
     const arrowText =
       side === "left" ? `${label}出牌 →` : side === "right" ? `← ${label}出牌` : `${label}出牌`;
     this.playOriginBadgeEl.hidden = false;
     this.playOriginBadgeEl.textContent = arrowText;
-    this.playOriginBadgeEl.className = "play-origin-badge";
-    void this.playOriginBadgeEl.offsetWidth;
     this.playOriginBadgeEl.className = `play-origin-badge from-${side}`;
+    const enterTransform =
+      side === "left"
+        ? "translateX(-28px) scale(0.86)"
+        : side === "right"
+          ? "translateX(28px) scale(0.86)"
+          : "translateY(22px) scale(0.86)";
+    this.playOriginBadgeEl.animate(
+      [
+        { opacity: 0, transform: enterTransform },
+        { opacity: 1, transform: "translate(0, 0) scale(1)" },
+      ],
+      { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
   }
 
   private isMyCaesarWindow(): boolean {
@@ -4477,8 +4609,25 @@ export class SkillPokerApp {
         this.parallaxRafId = requestAnimationFrame(() => {
           this.parallaxRafId = 0;
           if (!this.cornersEl) return;
-          this.cornersEl.style.setProperty("--mx", `${this.pendingParallaxX.toFixed(2)}px`);
-          this.cornersEl.style.setProperty("--my", `${this.pendingParallaxY.toFixed(2)}px`);
+          const px = this.pendingParallaxX;
+          const py = this.pendingParallaxY;
+          if (
+            Math.abs(px - this.lastParallaxX) < 0.8 &&
+            Math.abs(py - this.lastParallaxY) < 0.8
+          ) {
+            return;
+          }
+          this.lastParallaxX = px;
+          this.lastParallaxY = py;
+          if (!this.cornerSvgs) {
+            this.cornerSvgs = Array.from(this.cornersEl.querySelectorAll<SVGSVGElement>("svg"));
+          }
+          const pos = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
+          const neg = `translate(${(-px).toFixed(1)}px, ${(-py).toFixed(1)}px)`;
+          for (let i = 0; i < this.cornerSvgs.length; i += 1) {
+            const svg = this.cornerSvgs[i];
+            if (svg) svg.style.transform = i === 1 || i === 2 ? neg : pos;
+          }
         });
       }
     }
@@ -4698,10 +4847,20 @@ export class SkillPokerApp {
     this.toastCancel?.();
     this.toastEl.textContent = message;
     this.toastEl.hidden = !message;
+    this.syncTableUiClasses();
     if (!message) return;
+    let lastOp = "1";
+    this.toastEl.style.opacity = "1";
     this.toastCancel = Motion.effect(duration, (progress) => {
-      this.toastEl.style.opacity = String(Math.min(1, (1 - progress) * 8));
-      if (progress === 1) this.toastEl.hidden = true;
+      const nextOp = Math.min(1, (1 - progress) * 8).toFixed(2);
+      if (nextOp !== lastOp) {
+        lastOp = nextOp;
+        this.toastEl.style.opacity = nextOp;
+      }
+      if (progress === 1) {
+        this.toastEl.hidden = true;
+        this.syncTableUiClasses();
+      }
     });
   }
 
@@ -4778,108 +4937,126 @@ export class SkillPokerApp {
   }
 
   private buildVfxAnchors(): VfxAnchors {
-    return this.vfx.withZeroedShake(() => {
-      const width = this.app.clientWidth || this.desk.width || window.innerWidth;
-      const height = this.app.clientHeight || this.desk.height || window.innerHeight;
-      const compact = this.desk.compact;
+    let base = this.cachedVfxBaseAnchors;
+    if (!base) {
+      base = this.vfx.withZeroedShake(() => {
+        const appRect = getCachedStageRect(this.app);
+        const width = this.desk?.width || this.app.clientWidth || window.innerWidth;
+        const height = this.desk?.height || this.app.clientHeight || window.innerHeight;
+        const compact = this.desk?.compact ?? false;
 
-      const rawMat = toStageRect(this.app, this.table.getBoundingClientRect());
-      const mat =
-        rawMat.width > 10 && rawMat.height > 10
-          ? rawMat
-          : new DOMRect(
-              width * 0.155,
-              height * 0.18,
-              Math.min(width * 0.69, height * 1.28),
-              height * 0.47,
-            );
-      const centerX = mat.left + mat.width / 2;
-      const centerY = mat.top + mat.height * 0.49;
+        const rawMat = toStageRect(this.app, this.table.getBoundingClientRect(), appRect);
+        const mat =
+          rawMat.width > 10 && rawMat.height > 10
+            ? rawMat
+            : new DOMRect(
+                width * 0.155,
+                height * 0.18,
+                Math.min(width * 0.69, height * 1.28),
+                height * 0.47,
+              );
+        const centerX = mat.left + mat.width / 2;
+        const centerY = mat.top + mat.height * 0.49;
 
-      const multBox = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>(".multiplier").getBoundingClientRect(),
-      );
-      const multiplierRect =
-        multBox.width > 4
-          ? multBox
-          : new DOMRect(centerX - 42, mat.top - 24, 84, 96);
+        const multBox = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>(".multiplier").getBoundingClientRect(),
+          appRect,
+        );
+        const multiplierRect =
+          multBox.width > 4
+            ? multBox
+            : new DOMRect(centerX - 42, mat.top - 24, 84, 96);
 
-      const leftStack = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>("#left-stack").getBoundingClientRect(),
-      );
-      const rightStack = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>("#right-stack").getBoundingClientRect(),
-      );
-      const leftBust = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>('[data-seat="left"] .bust').getBoundingClientRect(),
-      );
-      const rightBust = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>('[data-seat="right"] .bust').getBoundingClientRect(),
-      );
-      const playerBust = toStageRect(
-        this.app,
-        queryRequired<HTMLElement>('[data-seat="player"] .bust').getBoundingClientRect(),
-      );
+        const leftStack = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>("#left-stack").getBoundingClientRect(),
+          appRect,
+        );
+        const rightStack = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>("#right-stack").getBoundingClientRect(),
+          appRect,
+        );
+        const leftBust = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>('[data-seat="left"] .bust').getBoundingClientRect(),
+          appRect,
+        );
+        const rightBust = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>('[data-seat="right"] .bust').getBoundingClientRect(),
+          appRect,
+        );
+        const playerBust = toStageRect(
+          this.app,
+          queryRequired<HTMLElement>('[data-seat="player"] .bust').getBoundingClientRect(),
+          appRect,
+        );
 
-      const validHandBounds =
-        this.desk.handEnd > this.desk.handStart + 80 && rawMat.width > 10;
-      const handLeft = validHandBounds ? this.desk.handStart : width * 0.2;
-      const handRight = validHandBounds ? this.desk.handEnd : width * 0.8;
-      const handCenterX = (handLeft + handRight) / 2;
-      const cardSize = compact
-        ? Math.max(46, Math.min(height * 0.155, width * 0.088))
-        : Math.min(height * 0.139, width * 0.087);
-      const handCenterY = height * (compact ? 0.825 : 0.83);
-      const handTopY = handCenterY - cardSize * 0.56;
+        const validHandBounds =
+          this.desk.handEnd > this.desk.handStart + 80 && rawMat.width > 10;
+        const handLeft = validHandBounds ? this.desk.handStart : width * 0.2;
+        const handRight = validHandBounds ? this.desk.handEnd : width * 0.8;
+        const handCenterX = (handLeft + handRight) / 2;
+        const cardSize = compact
+          ? Math.max(46, Math.min(height * 0.155, width * 0.088))
+          : Math.min(height * 0.139, width * 0.087);
+        const handCenterY = height * (compact ? 0.825 : 0.83);
+        const handTopY = handCenterY - cardSize * 0.56;
 
-      return {
-        width,
-        height,
-        mobile: compact,
-        mat,
-        centerX,
-        centerY,
-        multiplierRect,
-        seats: {
-          left: {
-            cardAnchorX: leftStack.width > 4 ? leftStack.left + leftStack.width / 2 : width * 0.095,
-            cardAnchorY: leftStack.height > 4 ? leftStack.top + leftStack.height * 0.38 : height * 0.48,
-            bustCenterX: leftBust.width > 4 ? leftBust.left + leftBust.width / 2 : width * 0.095,
-            bustCenterY: leftBust.height > 4 ? leftBust.top + leftBust.height * 0.46 : height * 0.34,
+        const computed: Omit<VfxAnchors, "playedCardCenters"> = {
+          width,
+          height,
+          mobile: compact,
+          mat,
+          centerX,
+          centerY,
+          multiplierRect,
+          seats: {
+            left: {
+              cardAnchorX: leftStack.width > 4 ? leftStack.left + leftStack.width / 2 : width * 0.095,
+              cardAnchorY: leftStack.height > 4 ? leftStack.top + leftStack.height * 0.38 : height * 0.48,
+              bustCenterX: leftBust.width > 4 ? leftBust.left + leftBust.width / 2 : width * 0.095,
+              bustCenterY: leftBust.height > 4 ? leftBust.top + leftBust.height * 0.46 : height * 0.34,
+            },
+            right: {
+              cardAnchorX: rightStack.width > 4 ? rightStack.left + rightStack.width / 2 : width * 0.905,
+              cardAnchorY: rightStack.height > 4 ? rightStack.top + rightStack.height * 0.38 : height * 0.48,
+              bustCenterX: rightBust.width > 4 ? rightBust.left + rightBust.width / 2 : width * 0.905,
+              bustCenterY: rightBust.height > 4 ? rightBust.top + rightBust.height * 0.46 : height * 0.34,
+            },
+            player: {
+              cardAnchorX: handCenterX,
+              cardAnchorY: handTopY + 22,
+              bustCenterX: playerBust.width > 4 ? playerBust.left + playerBust.width / 2 : width * 0.085,
+              bustCenterY: playerBust.height > 4 ? playerBust.top + playerBust.height * 0.46 : height * 0.82,
+            },
           },
-          right: {
-            cardAnchorX: rightStack.width > 4 ? rightStack.left + rightStack.width / 2 : width * 0.905,
-            cardAnchorY: rightStack.height > 4 ? rightStack.top + rightStack.height * 0.38 : height * 0.48,
-            bustCenterX: rightBust.width > 4 ? rightBust.left + rightBust.width / 2 : width * 0.905,
-            bustCenterY: rightBust.height > 4 ? rightBust.top + rightBust.height * 0.46 : height * 0.34,
+          handBand: {
+            left: handLeft,
+            right: handRight,
+            topY: handTopY,
+            centerX: handCenterX,
+            centerY: handCenterY,
           },
-          player: {
-            cardAnchorX: handCenterX,
-            cardAnchorY: handTopY + 22,
-            bustCenterX: playerBust.width > 4 ? playerBust.left + playerBust.width / 2 : width * 0.085,
-            bustCenterY: playerBust.height > 4 ? playerBust.top + playerBust.height * 0.46 : height * 0.82,
-          },
-        },
-        handBand: {
-          left: handLeft,
-          right: handRight,
-          topY: handTopY,
-          centerX: handCenterX,
-          centerY: handCenterY,
-        },
-        playedCardCenters: this.zones.played.map((c) => ({
-          x: c.pose.x,
-          y: c.pose.y,
-          rank: c.card.rank,
-          isRed: c.card.isRed,
-        })),
-      };
-    });
+        };
+        if (rawMat.width > 10 && rawMat.height > 10) {
+          this.cachedVfxBaseAnchors = computed;
+        }
+        return computed;
+      });
+    }
+
+    return {
+      ...base,
+      playedCardCenters: this.zones.played.map((c) => ({
+        x: c.pose.x,
+        y: c.pose.y,
+        rank: c.card.rank,
+        isRed: c.card.isRed,
+      })),
+    };
   }
 
   /**

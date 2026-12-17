@@ -13,6 +13,26 @@ const MOBILE_PORTRAIT_MAX_WIDTH = 768;
 const COMPACT_LANDSCAPE_MAX_HEIGHT = 520;
 
 let orientationLockAttempted = false;
+let lastSyncedWidth = -1;
+let lastSyncedHeight = -1;
+let lastSyncedForced = false;
+let lastSyncedCompact = false;
+const cachedStageRects = new WeakMap<HTMLElement, DOMRect>();
+
+export function invalidateStageRect(stage?: HTMLElement | null): void {
+  if (stage) cachedStageRects.delete(stage);
+}
+
+export function getCachedStageRect(stage: HTMLElement): DOMRect {
+  let rect = cachedStageRects.get(stage);
+  if (!rect || (rect.width === 0 && rect.height === 0)) {
+    rect = stage.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      cachedStageRects.set(stage, rect);
+    }
+  }
+  return rect;
+}
 
 export function getViewportDimensions(): { readonly width: number; readonly height: number } {
   const vv = window.visualViewport;
@@ -42,16 +62,32 @@ export function syncStageViewport(
   const height = forcedLandscape ? vw : vh;
   const compactLandscape = height <= COMPACT_LANDSCAPE_MAX_HEIGHT;
 
-  const root = document.documentElement;
-  root.dataset.landscapeMode = forcedLandscape ? "forced" : "native";
-  root.dataset.compactLandscape = compactLandscape ? "1" : "0";
-  stage.dataset.landscapeMode = forcedLandscape ? "forced" : "native";
-  stage.dataset.compactLandscape = compactLandscape ? "1" : "0";
+  const changed =
+    width !== lastSyncedWidth ||
+    height !== lastSyncedHeight ||
+    forcedLandscape !== lastSyncedForced ||
+    compactLandscape !== lastSyncedCompact;
 
-  root.style.setProperty("--stage-w", `${width}px`);
-  root.style.setProperty("--stage-h", `${height}px`);
-  root.style.setProperty("--sw", `${(width / 100).toFixed(4)}px`);
-  root.style.setProperty("--sh", `${(height / 100).toFixed(4)}px`);
+  if (changed) {
+    lastSyncedWidth = width;
+    lastSyncedHeight = height;
+    lastSyncedForced = forcedLandscape;
+    lastSyncedCompact = compactLandscape;
+
+    const root = document.documentElement;
+    const modeStr = forcedLandscape ? "forced" : "native";
+    const compactStr = compactLandscape ? "1" : "0";
+    if (root.dataset.landscapeMode !== modeStr) root.dataset.landscapeMode = modeStr;
+    if (root.dataset.compactLandscape !== compactStr) root.dataset.compactLandscape = compactStr;
+    if (stage.dataset.landscapeMode !== modeStr) stage.dataset.landscapeMode = modeStr;
+    if (stage.dataset.compactLandscape !== compactStr) stage.dataset.compactLandscape = compactStr;
+
+    root.style.setProperty("--stage-w", `${width}px`);
+    root.style.setProperty("--stage-h", `${height}px`);
+    root.style.setProperty("--sw", `${(width / 100).toFixed(4)}px`);
+    root.style.setProperty("--sh", `${(height / 100).toFixed(4)}px`);
+  }
+  cachedStageRects.delete(stage);
 
   return { width, height, forcedLandscape, compactLandscape };
 }
@@ -65,7 +101,7 @@ export function toStagePoint(
   clientX: number,
   clientY: number,
 ): { readonly x: number; readonly y: number } {
-  const appRect = stage.getBoundingClientRect();
+  const appRect = getCachedStageRect(stage);
   if (!isStageForcedLandscape(stage)) {
     return {
       x: clientX - appRect.left,
@@ -85,8 +121,8 @@ export function toStagePoint(
  * Convert a screen-space DOMRect (from Element.getBoundingClientRect())
  * into the logical landscape coordinate space of `#app.stage`.
  */
-export function toStageRect(stage: HTMLElement, rect: DOMRect): DOMRect {
-  const appRect = stage.getBoundingClientRect();
+export function toStageRect(stage: HTMLElement, rect: DOMRect, precomputedAppRect?: DOMRect): DOMRect {
+  const appRect = precomputedAppRect ?? getCachedStageRect(stage);
   if (!isStageForcedLandscape(stage)) {
     return new DOMRect(
       rect.left - appRect.left,

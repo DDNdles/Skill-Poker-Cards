@@ -64,6 +64,14 @@ const SAMPLE_KEYS: Readonly<Record<LocalInstrument, AudioAssetKey>> = {
   clarinet: "clarinet",
 };
 
+function yieldToMain(): Promise<void> {
+  const sched = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (sched && typeof sched.yield === "function") {
+    return sched.yield();
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 export class InstrumentBank {
   private readonly samplers = new Map<
     LocalInstrument,
@@ -74,46 +82,45 @@ export class InstrumentBank {
 
   async prepare(context: BaseAudioContext, buses: AudioBusSystem): Promise<void> {
     const scheduler = Scheduler(context, { lookaheadMs: 4000 });
-    await Promise.all(
-      ALL_INSTRUMENTS.map(async (instrument) => {
-        const buffers = this.samples.get(SAMPLE_KEYS[instrument]);
-        const anchors = NOTE_ANCHORS[instrument];
-        if (buffers.length === 0) return;
-        const localBuffers: Record<string, AudioBuffer> = {};
-        for (let index = 0; index < buffers.length; index += 1) {
-          const buffer = buffers[index];
-          const noteName = anchors[index];
-          if (buffer && noteName !== undefined) localBuffers[noteName] = buffer;
-        }
+    for (const instrument of ALL_INSTRUMENTS) {
+      const buffers = this.samples.get(SAMPLE_KEYS[instrument]);
+      const anchors = NOTE_ANCHORS[instrument];
+      if (buffers.length === 0) continue;
+      const localBuffers: Record<string, AudioBuffer> = {};
+      for (let index = 0; index < buffers.length; index += 1) {
+        const buffer = buffers[index];
+        const noteName = anchors[index];
+        if (buffer && noteName !== undefined) localBuffers[noteName] = buffer;
+      }
 
-        const samplers = {
-          left: Sampler(context, {
-            buffers: localBuffers,
-            destination: buses.createVoiceRoute("stinger", "left", 0.08).panner,
-            velocity: 54,
-            scheduler,
-          }),
-          player: Sampler(context, {
-            buffers: localBuffers,
-            destination: buses.createVoiceRoute("stinger", "player", 0.08).panner,
-            velocity: 54,
-            scheduler,
-          }),
-          right: Sampler(context, {
-            buffers: localBuffers,
-            destination: buses.createVoiceRoute("stinger", "right", 0.08).panner,
-            velocity: 54,
-            scheduler,
-          }),
-        };
-        this.samplers.set(instrument, samplers);
-        await Promise.all([
-          samplers.left.ready,
-          samplers.player.ready,
-          samplers.right.ready,
-        ]);
-      }),
-    );
+      const samplers = {
+        left: Sampler(context, {
+          buffers: localBuffers,
+          destination: buses.createVoiceRoute("stinger", "left", 0.08).panner,
+          velocity: 54,
+          scheduler,
+        }),
+        player: Sampler(context, {
+          buffers: localBuffers,
+          destination: buses.createVoiceRoute("stinger", "player", 0.08).panner,
+          velocity: 54,
+          scheduler,
+        }),
+        right: Sampler(context, {
+          buffers: localBuffers,
+          destination: buses.createVoiceRoute("stinger", "right", 0.08).panner,
+          velocity: 54,
+          scheduler,
+        }),
+      };
+      this.samplers.set(instrument, samplers);
+      await Promise.all([
+        samplers.left.ready,
+        samplers.player.ready,
+        samplers.right.ready,
+      ]);
+      await yieldToMain();
+    }
   }
 
   play(

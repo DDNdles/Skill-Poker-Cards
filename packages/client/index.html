@@ -19,7 +19,7 @@
   <body>
     <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
-        <filter id="die" x="-35%" y="-45%" width="180%" height="210%" color-interpolation-filters="sRGB">
+        <filter id="die" x="-14%" y="-16%" width="128%" height="134%" color-interpolation-filters="sRGB">
           <feMorphology in="SourceAlpha" operator="dilate" radius="3"/>
           <feGaussianBlur stdDeviation=".48"/>
           <feComponentTransfer result="outline"><feFuncA type="linear" slope="2" intercept="-.44"/></feComponentTransfer>
@@ -30,7 +30,7 @@
           <feComposite in2="outline" operator="in" result="stock"/>
           <feMerge><feMergeNode in="edge"/><feMergeNode in="stock"/><feMergeNode in="SourceGraphic"/></feMerge>
         </filter>
-        <filter id="layer" x="-40%" y="-45%" width="190%" height="210%" color-interpolation-filters="sRGB">
+        <filter id="layer" x="-16%" y="-16%" width="136%" height="140%" color-interpolation-filters="sRGB">
           <feOffset in="SourceAlpha" dx="1" dy="1.4" result="under"/>
           <feComposite in="SourceAlpha" in2="under" operator="out" result="rim"/>
           <feFlood flood-color="white" flood-opacity=".55"/>

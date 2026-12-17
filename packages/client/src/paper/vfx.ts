@@ -307,6 +307,10 @@ class TableShakeController {
         break;
     }
 
+    if (!this.isRunning) {
+      this.tableEl.style.willChange = "transform";
+      for (const el of this.seatEls) el.style.willChange = "transform";
+    }
     this.isRunning = true;
     this.apply();
   }
@@ -408,8 +412,10 @@ class TableShakeController {
     this.seatVy = 0;
     this.isRunning = false;
     this.tableEl.style.transform = "";
+    this.tableEl.style.willChange = "auto";
     for (const el of this.seatEls) {
       el.style.transform = "";
+      el.style.willChange = "auto";
     }
   }
 }
@@ -453,6 +459,7 @@ class PaperCanvasEngine {
   private width = 1280;
   private height = 720;
   private dpr = 1;
+  private dirty = false;
 
   constructor(canvas: HTMLCanvasElement, reduced: MediaQueryList) {
     this.canvas = canvas;
@@ -466,11 +473,24 @@ class PaperCanvasEngine {
   }
 
   resize(width: number, height: number): void {
-    this.width = Math.max(1, width);
-    this.height = Math.max(1, height);
-    this.dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    const nextW = Math.max(1, width);
+    const nextH = Math.max(1, height);
+    const nextDpr = Math.min(1.5, window.devicePixelRatio || 1);
+    const pixelW = Math.round(nextW * nextDpr);
+    const pixelH = Math.round(nextH * nextDpr);
+    if (
+      this.canvas.width === pixelW &&
+      this.canvas.height === pixelH &&
+      this.width === nextW &&
+      this.height === nextH
+    ) {
+      return;
+    }
+    this.width = nextW;
+    this.height = nextH;
+    this.dpr = nextDpr;
+    this.canvas.width = pixelW;
+    this.canvas.height = pixelH;
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
   }
@@ -711,7 +731,16 @@ class PaperCanvasEngine {
   step(dt: number): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    if (this.particles.length === 0) {
+      if (this.dirty) {
+        ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        ctx.clearRect(0, 0, this.width, this.height);
+        this.dirty = false;
+      }
+      return;
+    }
 
+    this.dirty = true;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
@@ -720,7 +749,9 @@ class PaperCanvasEngine {
       if (!p) continue;
       p.age += dt;
       if (p.age >= p.life) {
-        this.particles.splice(i, 1);
+        const last = this.particles.length - 1;
+        if (i !== last) this.particles[i] = this.particles[last]!;
+        this.particles.pop();
         continue;
       }
 
@@ -739,11 +770,12 @@ class PaperCanvasEngine {
 
       this.drawParticle(ctx, p, t);
     }
+    ctx.globalAlpha = 1;
   }
 
   private drawParticle(ctx: CanvasRenderingContext2D, p: PaperParticle, t: number): void {
     const alpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
-    ctx.save();
+    const dpr = this.dpr;
     ctx.globalAlpha = alpha;
 
     if (p.kind === "starRing") {
@@ -751,8 +783,9 @@ class PaperCanvasEngine {
       const radius = (p.maxRadius ?? 180) * eased;
       const inner = radius * (0.64 + t * 0.22);
       const pts = p.points ?? 16;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
+      const c = Math.cos(p.rot) * dpr;
+      const s = Math.sin(p.rot) * dpr;
+      ctx.setTransform(c, s, -s, c, p.x * dpr, p.y * dpr);
       ctx.beginPath();
       for (let i = 0; i < pts * 2; i += 1) {
         const a = (i * Math.PI) / pts;
@@ -769,13 +802,13 @@ class PaperCanvasEngine {
       ctx.lineWidth = Math.max(1.5, (1 - t) * 7.5);
       ctx.strokeStyle = p.color;
       ctx.stroke();
-      ctx.restore();
       return;
     }
 
     if (p.kind === "wedge") {
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
+      const c = Math.cos(p.rot) * dpr;
+      const s = Math.sin(p.rot) * dpr;
+      ctx.setTransform(c, s, -s, c, p.x * dpr, p.y * dpr);
       const len = p.size * (1.25 - t * 0.4);
       const halfW = p.size * p.aspect * (1 - t * 0.55);
       // Hard cardstock shadow
@@ -799,34 +832,30 @@ class PaperCanvasEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
       return;
     }
 
     const flipScale = Math.cos(p.flip);
     const absFlip = Math.max(0.16, Math.abs(flipScale));
+    const c = Math.cos(p.rot) * dpr;
+    const s = Math.sin(p.rot) * dpr;
+    const sc = -s * absFlip;
+    const cc = c * absFlip;
 
     // Tactile offset drop shadow
-    ctx.save();
-    ctx.translate(p.x + 3.5, p.y + 5);
-    ctx.rotate(p.rot);
-    ctx.scale(1, absFlip);
+    ctx.setTransform(c, s, sc, cc, (p.x + 3.5) * dpr, (p.y + 5) * dpr);
     ctx.fillStyle = "rgba(27,28,30,0.34)";
     this.tracePaperShape(ctx, p);
     ctx.fill();
-    ctx.restore();
 
     // Actual matte cardstock piece (flips to crisp white backing on reverse face!)
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot);
-    ctx.scale(1, absFlip);
+    ctx.setTransform(c, s, sc, cc, p.x * dpr, p.y * dpr);
     ctx.fillStyle = flipScale < 0 && p.kind !== "suit" ? PALETTE.card : p.color;
     ctx.strokeStyle = p.edgeColor;
     ctx.lineWidth = p.kind === "suit" ? 2 : 1.5;
     this.tracePaperShape(ctx, p);
     ctx.fill();
     ctx.stroke();
-    ctx.restore();
   }
 
   private tracePaperShape(ctx: CanvasRenderingContext2D, p: PaperParticle): void {
@@ -928,9 +957,10 @@ class PaperCanvasEngine {
 
   clear(): void {
     this.particles.length = 0;
-    if (this.ctx) {
+    if (this.ctx && this.dirty) {
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       this.ctx.clearRect(0, 0, this.width, this.height);
+      this.dirty = false;
     }
   }
 }
@@ -1112,12 +1142,18 @@ export class PaperVfxEngine {
     const mx = mr.width > 0 ? mr.left + mr.width / 2 : anchors.centerX;
     const my = mr.height > 0 ? mr.top + mr.height / 2 : anchors.mat.top;
 
-    this.multiplierEl.classList.remove("vfx-mult-hit");
-    void this.multiplierEl.offsetWidth;
-    this.multiplierEl.classList.add("vfx-mult-hit");
-    this.schedule(460, () => {
-      this.multiplierEl.classList.remove("vfx-mult-hit");
-    });
+    if (!this.reduced.matches) {
+      this.multiplierEl.animate(
+        [
+          { transform: "scale(1) rotate(0deg)" },
+          { transform: "scale(1.52) rotate(-11deg) translateY(-10%)", offset: 0.24 },
+          { transform: "scale(0.88) rotate(6deg)", offset: 0.52 },
+          { transform: "scale(1.14) rotate(-3deg)", offset: 0.76 },
+          { transform: "scale(1) rotate(0deg)" },
+        ],
+        { duration: 420, easing: "cubic-bezier(0.12, 1.42, 0.24, 1)" },
+      );
+    }
 
     this.canvas.emitCardstockBurst(mx, my, intense ? 22 : 12, {
       speedMin: 180,
@@ -1574,11 +1610,13 @@ export class PaperVfxEngine {
           <polygon points="0,58 148,52 132,68 18,74 36,64" fill="${PALETTE.mint}" stroke="${PALETTE.card}" stroke-width="2.5"/>
           <polygon points="16,104 176,90 160,110 26,120 48,110" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="2.5"/>
           <polygon points="40,148 192,126 178,144 54,162" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="2.5"/>
-          <!-- Layered origami paper airplane with #die rim and #layer cast shadow -->
+          <!-- Layered origami paper airplane with #die rim and hard paper-cut shadows -->
           <g filter="url(#die)">
-            <polygon points="408,76 122,22 204,104" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="3" filter="url(#layer)"/>
+            <polygon points="410,79 124,25 206,107" fill="rgb(16 24 41 / 0.34)"/>
+            <polygon points="408,76 122,22 204,104" fill="${PALETTE.card}" stroke="${PALETTE.blue}" stroke-width="3"/>
             <polygon points="408,76 204,104 176,168 242,118" fill="${PALETTE.blue}" stroke="${PALETTE.card}" stroke-width="2.5"/>
-            <polygon points="408,76 242,118 318,162" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3" filter="url(#layer)"/>
+            <polygon points="410,79 244,121 320,165" fill="rgb(16 24 41 / 0.36)"/>
+            <polygon points="408,76 242,118 318,162" fill="${PALETTE.red}" stroke="${PALETTE.card}" stroke-width="3"/>
             <polygon points="408,76 196,96 248,112" fill="${PALETTE.mint}"/>
             <line x1="404" y1="77" x2="180" y2="112" stroke="${PALETTE.ink}" stroke-width="2.5" stroke-dasharray="7 5"/>
           </g>
