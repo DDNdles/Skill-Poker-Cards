@@ -1,6 +1,8 @@
 packages:
   - "packages/*"
+  - "video"
 
 allowBuilds:
   esbuild: true
+  ffmpeg-static: true
   msgpackr-extract: false
