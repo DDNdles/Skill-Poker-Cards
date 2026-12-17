@@ -3029,10 +3029,20 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
   animation: none;
   filter: none;
 }
-.inline-clock svg, .inline-clock .turn-clock-label { display: none; }
+.inline-clock .turn-clock-label { display: none; }
+.inline-clock .turn-clock-face { padding-left: 1.55em; }
+.inline-clock .turn-clock-face svg {
+  position: absolute;
+  left: -.88em;
+  top: 50%;
+  translate: 0 -50%;
+  width: 2.3em;
+  height: auto;
+}
 #app #turn-clock.inline-clock .turn-clock-sec {
   position: static;
   display: block;
+  padding: 1px 0;
   translate: none;
   transform: none;
   font: inherit;
