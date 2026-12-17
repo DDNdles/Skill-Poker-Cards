@@ -37,6 +37,7 @@ export interface SkillPokerRoomConfig {
   readonly doubleTimeoutMs: number;
   readonly decreeSetupTimeoutMs: number;
   readonly trapSetupTimeoutMs: number;
+  readonly caesarResponseTimeoutMs: number;
   readonly responseScheduleMs: readonly [number, number, number];
   readonly animationBufferMs: number;
   readonly turnResponseBudgetMs: number;
@@ -54,10 +55,11 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
   doubleTimeoutMs: 30_000,
   decreeSetupTimeoutMs: 30_000,
   trapSetupTimeoutMs: 30_000,
+  caesarResponseTimeoutMs: 10_000,
   responseScheduleMs: [6_000, 4_000, 3_000],
   animationBufferMs: 350,
-  turnResponseBudgetMs: 20_000,
-  matchResponseBudgetMs: 60_000,
+  turnResponseBudgetMs: 30_000,
+  matchResponseBudgetMs: 90_000,
   reconnectionSeconds: 30,
   aiThinkDelayMs: 1350,
   registry: defaultRoomRegistry,
@@ -119,6 +121,7 @@ export class SkillPokerRoom extends Room {
       seed: initialSeed,
       config: {
         defaultResponseDurationMs: this.roomConfig.responseScheduleMs[0],
+        caesarResponseDurationMs: this.roomConfig.caesarResponseTimeoutMs,
       },
       seats: [
         { name: "等待入座", characterId: "lahire", isAI: false, connected: false, ready: false },
@@ -1023,7 +1026,10 @@ export class SkillPokerRoom extends Room {
       }
 
       const scheduleIdx = Math.min(pending.windowIndexInTurn, 2);
-      const baseMs = this.roomConfig.responseScheduleMs[scheduleIdx] ?? 3000;
+      const baseMs =
+        pending.kind === "caesar_cut"
+          ? this.roomConfig.caesarResponseTimeoutMs
+          : (this.roomConfig.responseScheduleMs[scheduleIdx] ?? 3000);
       const effectiveMs = Math.max(400, Math.min(baseMs, turnRemaining, matchRemaining));
       const bufferMs = this.roomConfig.animationBufferMs;
       const startedAt = Date.now();

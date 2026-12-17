@@ -3204,7 +3204,9 @@ export class SkillPokerApp {
               : timer.kind === "trap_setup"
                 ? `${who}布伏`
                 : timer.kind === "pending_resolve"
-                  ? `${who}响应`
+                  ? this.snapshot?.pendingResolve?.kind === "caesar_cut"
+                    ? `${who}剪牌`
+                    : `${who}响应`
                   : timer.seat === roomInfo.mySeat
                     ? `你出牌`
                     : `${who}思考`;
@@ -3238,9 +3240,10 @@ export class SkillPokerApp {
     let lastSweepDeg = -1;
     let lastUrgent = false;
     const clockTotalSec = Math.max(1, Math.round(totalMs / 1000));
+    const pendingUrgentMs = totalMs >= 10_000 ? 3000 : 2000;
     const tick = (): void => {
       const remainingMs = Math.max(0, endTime - Date.now());
-      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      const seconds = Math.max(0, Math.min(clockTotalSec, Math.ceil(remainingMs / 1000)));
 
       const secText = `${seconds}s`;
       if (secText !== lastSecText) {
@@ -3257,7 +3260,7 @@ export class SkillPokerApp {
 
       const urgent =
         remainingMs > 0 &&
-        ((timer.kind === "pending_resolve" && remainingMs <= 2000) ||
+        ((timer.kind === "pending_resolve" && remainingMs <= pendingUrgentMs) ||
           (timer.kind !== "pending_resolve" && timer.seat === roomInfo.mySeat && remainingMs <= 5000));
       if (urgent !== lastUrgent) {
         lastUrgent = urgent;
@@ -3265,7 +3268,7 @@ export class SkillPokerApp {
       }
 
       if (ring && secEl) {
-        if (remainingMs <= 2000 && remainingMs > 0) {
+        if (remainingMs <= pendingUrgentMs && remainingMs > 0) {
           ring.hidden = false;
           const rSec = String(seconds);
           if (secEl.textContent !== rSec) secEl.textContent = rSec;

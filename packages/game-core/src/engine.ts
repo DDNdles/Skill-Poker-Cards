@@ -63,11 +63,14 @@ import type {
   TeamSide,
 } from "./types.js";
 
+export const DEFAULT_CAESAR_RESPONSE_DURATION_MS = 10_000;
+
 export const DEFAULT_MATCH_CONFIG: MatchConfig = Object.freeze({
   baseScore: 1,
   maxMultiplier: 256,
   startingScore: 1000,
   defaultResponseDurationMs: 6000,
+  caesarResponseDurationMs: DEFAULT_CAESAR_RESPONSE_DURATION_MS,
 });
 
 export interface CreateSeatInit {
@@ -125,6 +128,11 @@ export function createGameState(options?: CreateGameOptions): GameState {
     startingScore: options?.config?.startingScore ?? DEFAULT_MATCH_CONFIG.startingScore,
     defaultResponseDurationMs:
       options?.config?.defaultResponseDurationMs ?? DEFAULT_MATCH_CONFIG.defaultResponseDurationMs,
+    caesarResponseDurationMs:
+      options?.config?.caesarResponseDurationMs ??
+      (options?.config?.defaultResponseDurationMs !== undefined
+        ? Math.max(options.config.defaultResponseDurationMs, DEFAULT_CAESAR_RESPONSE_DURATION_MS)
+        : DEFAULT_CAESAR_RESPONSE_DURATION_MS),
   };
 
   const seat0 = createSeatState(0, options?.seats?.[0], config.startingScore);
@@ -892,7 +900,7 @@ function openCaesarResolveForSeat(
   }
 
   const windowIndexInTurn = responder.turnResponseCount;
-  const durationMs = getResponseWindowDurationMs(state.config.defaultResponseDurationMs, windowIndexInTurn);
+  const durationMs = state.config.caesarResponseDurationMs ?? DEFAULT_CAESAR_RESPONSE_DURATION_MS;
 
   state.phase = "pending_resolve";
   state.pendingResolve = {

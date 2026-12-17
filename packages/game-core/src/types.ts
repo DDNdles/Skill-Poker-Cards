@@ -371,6 +371,7 @@ export interface MatchConfig {
   readonly maxMultiplier: number | null;
   readonly startingScore: number;
   readonly defaultResponseDurationMs: number;
+  readonly caesarResponseDurationMs?: number;
 }
 
 export interface RoundSettlement {

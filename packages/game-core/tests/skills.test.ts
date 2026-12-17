@@ -568,12 +568,13 @@ describe("Caesar (♦K) Divide & Conquer response window rules", () => {
     expect(offBomb.state.phase).toBe("turn_play");
     expect(offBomb.state.pendingResolve).toBeNull();
 
-    // Normal AUTO mode: bomb K opens pending_resolve for Caesar (seat 1)
+    // Normal AUTO mode: bomb K opens pending_resolve for Caesar (seat 1) with 10s timer
     r = dispatch(r.state, { type: "play_cards", seat: 0, cardIds: ["S-K", "H-K", "D-K", "C-K"] });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("pending_resolve");
     expect(r.state.pendingResolve?.responderSeat).toBe(1);
     expect(r.state.pendingResolve?.maxRemovable).toBe(3);
+    expect(r.state.pendingResolve?.durationMs).toBe(10_000);
 
     // Timeout defaults 100% to reaction_pass without spending resources
     const timedOut = dispatch(r.state, { type: "reaction_pass", seat: 1, timedOut: true });

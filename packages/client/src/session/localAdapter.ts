@@ -664,7 +664,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       const pending = st.pendingResolve;
       const responder = pending.responderSeat;
       if (responder === 0) {
-        const durationMs = pending.durationMs || 6000;
+        const durationMs = pending.durationMs || (pending.kind === "caesar_cut" ? 10_000 : 6000);
         this.activeTimer = {
           kind: "pending_resolve",
           seat: 0,
