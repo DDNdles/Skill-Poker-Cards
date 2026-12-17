@@ -2988,3 +2988,106 @@ html[data-compact-landscape="1"] .play-origin-badge {
   font-size: 10px;
   padding: .18em .6em;
 }
+
+/* Keep game decisions clear of raised cards and the opponent's score. */
+html:not([data-compact-landscape="1"]) .action-rail {
+  width: min(calc(16 * var(--sw)), calc(25 * var(--sh)));
+  gap: calc(.75 * var(--sh));
+}
+html:not([data-compact-landscape="1"]) .action-cut { height: calc(9 * var(--sh)); }
+html:not([data-compact-landscape="1"]) .selection-heading h2 {
+  font-size: min(calc(3.6 * var(--sw)), calc(5 * var(--sh)));
+}
+#app[data-screen="auction"] .seat-bubble,
+#app[data-screen="doubling"] .seat-bubble { visibility: hidden; }
+#app .table-status, #app .double-receive, #app .phase-topline {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+}
+#app .phase-topline:has(> :only-child:empty) { display: none; }
+#app .phase-topline:has(.inline-clock) { justify-content: center; }
+#app #turn-clock.inline-clock {
+  position: static;
+  flex: none;
+  translate: none;
+  rotate: none;
+  filter: none;
+  transition: none;
+  padding: .16em .46em;
+  color: var(--blue);
+  background: var(--card);
+  border: 1px solid currentColor;
+  font: 900 1em/1 var(--mono);
+  letter-spacing: 0;
+}
+#app #turn-clock.inline-clock.is-urgent { background: var(--red); color: white; }
+#app #turn-clock.inline-clock .turn-clock-face {
+  width: auto;
+  height: auto;
+  aspect-ratio: auto;
+  animation: none;
+  filter: none;
+}
+.inline-clock svg, .inline-clock .turn-clock-label { display: none; }
+#app #turn-clock.inline-clock .turn-clock-sec {
+  position: static;
+  display: block;
+  translate: none;
+  transform: none;
+  font: inherit;
+  color: inherit;
+  text-shadow: none;
+  background: transparent;
+}
+#app :is(.table-status, .double-receive):has(> #toast:not([hidden])) {
+  visibility: visible;
+  width: 82%;
+  justify-content: center;
+}
+#app :is(.table-status, .double-receive):has(> #toast:not([hidden])) > span { display: none; }
+#app :is(.table-status, .double-receive) > #toast {
+  position: static;
+  translate: none;
+  rotate: none;
+  padding: 0;
+  color: inherit;
+  filter: none;
+  font: inherit;
+  letter-spacing: normal;
+}
+#app :is(.table-status, .double-receive) > #toast::before { display: none; }
+#app .room-hud { gap: max(12px, 1.2em); }
+#app .room-hud button { min-height: 28px; }
+#app[data-hero="caesar"] .skill-ticket { width: 72%; white-space: nowrap; letter-spacing: 0; }
+#app #reaction-help, #double-rules, #score-details {
+  color: var(--blue);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+#app #reaction-help { font: 800 11px/1 var(--sans); }
+#double-rules { font: 800 12px/1.5 var(--sans); }
+.paper-dialog {
+  margin: auto;
+  width: min(360px, 90vw);
+  padding: 22px;
+  text-align: center;
+  border: 2px solid var(--blue);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 5px 6px var(--mint);
+  font: 700 14px/1.65 var(--sans);
+}
+#app > .paper-dialog[open] { display: block; }
+.paper-dialog::backdrop { background: #13284870; }
+.paper-dialog p { margin: 12px auto 18px; white-space: pre-line; }
+.paper-dialog form { display: flex; gap: 16px; justify-content: center; }
+.paper-dialog button {
+  background: var(--blue);
+  color: white;
+  padding: 9px 16px;
+  font: 800 14px/1.3 var(--sans);
+}
+.paper-dialog button[value="leave"] { background: var(--red); }
+html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360px, 90vh); }

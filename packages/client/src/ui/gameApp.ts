@@ -164,7 +164,8 @@ export class SkillPokerApp {
   private readonly drawButton = queryRequired<HTMLButtonElement>("#deck");
   private readonly statusEl = queryRequired<HTMLElement>("#status");
   private readonly toastEl = queryRequired<HTMLElement>("#toast");
-  private readonly doubleEl = queryRequired<HTMLElement>("#double-receive");
+  private readonly doubleEl = queryRequired<HTMLElement>(".double-receive");
+  private readonly doubleLabel = queryRequired<HTMLElement>("#double-receive");
   private readonly rulesStripEl = queryRequired<HTMLElement>("#table-rules-strip");
 
   // Inline skill bars
@@ -473,7 +474,27 @@ export class SkillPokerApp {
     this.pendingGeneratedIds.clear();
   }
 
+  private scoreDetails = "";
+  private readonly leaveDialog = queryRequired<HTMLDialogElement>("#leave-dialog");
+  private readonly rulesDialog = queryRequired<HTMLDialogElement>("#rules-dialog");
+
   private bindEvents(): void {
+    this.leaveDialog.addEventListener("close", () => {
+      if (this.leaveDialog.returnValue === "leave") void this.returnToSelect();
+    });
+    queryRequired("#double-rules").addEventListener("click", () => {
+      queryRequired("#rules-title").textContent = "双接规则";
+      queryRequired("#rules-text").textContent = getCharacterDefinition("lahire").summary;
+      this.rulesDialog.showModal();
+    });
+    queryRequired("#score-details").addEventListener("click", () => {
+      queryRequired("#rules-title").textContent = "结算明细";
+      queryRequired("#rules-text").textContent = this.scoreDetails;
+      this.rulesDialog.showModal();
+    });
+    queryRequired("#reaction-help").addEventListener("click", () => {
+      this.showToast("自动只响应他人出牌，开启也能剪自己的牌。", 4500);
+    });
     this.app.addEventListener("pointermove", (e) => this.onPointerMove(e));
     this.app.addEventListener("pointerup", (e) => this.onPointerFinish(e, false));
     this.app.addEventListener("pointercancel", (e) => this.onPointerFinish(e, true));
@@ -497,6 +518,7 @@ export class SkillPokerApp {
     });
     document.addEventListener("keydown", (e) => {
       PaperSound.unlock();
+      if (this.leaveDialog.open || this.rulesDialog.open) return;
       if (e.key === "Escape") {
         if (this.heroIntroActive) {
           this.confirmHeroIntro();
@@ -611,7 +633,7 @@ export class SkillPokerApp {
       this.syncVfxSpeedButton();
       PaperSound.play("ui_tab");
       this.showToast(
-        nextSpeed === 1 ? "技能画面已切换为 1×（从容观赏）" : "技能画面已切换为 2×（快速节奏）",
+        `技能动画 ${nextSpeed}×`,
         1800,
       );
     });
@@ -627,7 +649,7 @@ export class SkillPokerApp {
       "toggle-ready": () => this.toggleLobbyReady(),
       "fill-ai-start": () => void this.dispatchAction({ type: "fill_ai_and_start" }),
       "leave-room": () => void this.returnToSelect(),
-      "back-to-select": () => void this.returnToSelect(),
+      "back-to-select": () => this.requestLeave(),
       surrender: () => this.onSurrenderClick(),
       "close-inspector": () => this.closeHeroInspector(),
       "start-play": () => void this.dispatchAction({ type: "confirm_landlord" }),
@@ -664,7 +686,7 @@ export class SkillPokerApp {
       },
       "judith-skip": () => void this.dispatchAction({ type: "judith_thorn", choice: "skip" }),
       rematch: () => void this.dispatchAction({ type: "rematch" }),
-      "change-character": () => void this.returnToSelect(),
+      "change-character": () => this.requestLeave(),
       shuffle: () => this.runSandboxAction("restart"),
       deal: () => this.runSandboxAction("restart"),
       bomb: () => this.runSandboxAction("bomb"),
@@ -724,7 +746,8 @@ export class SkillPokerApp {
     queryRequired<HTMLElement>("#showcase-skill-type").textContent =
       def.skillType === "active" ? "主动技能" : "被动技能";
     queryRequired<HTMLElement>("#showcase-skill-name").textContent = def.skillNameZh;
-    queryRequired<HTMLElement>("#showcase-summary").textContent = def.summary;
+    queryRequired<HTMLElement>("#showcase-summary").textContent = this.shortSkill(def.id);
+    queryRequired<HTMLElement>("#double-rules").hidden = def.id !== "lahire";
 
     for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.character === this.selectedHero));
@@ -825,6 +848,28 @@ export class SkillPokerApp {
     this.closeHeroInspector();
   }
 
+  private shortSkill(id: CharacterId): string {
+    if (id === "lahire") return "地主出满 10 张、农民合计出满 13 张后觉醒。觉醒后，接牌者要连压两手。";
+    if (id === "s_k_david") return "顺子、连对、飞机也能隔一点出，例如 33、55、77。";
+    if (id === "caesar") return "每局可削牌 2 次，共 4 张。出牌后，在响应时间内剪掉桌上的牌，改变牌型。";
+    return getCharacterDefinition(id).summary;
+  }
+
+  private requestLeave(): void {
+    if (this.roomInfo?.mode !== "local" || this.spectateMode) {
+      void this.returnToSelect();
+      return;
+    }
+    this.resetSurrenderConfirm();
+    const finished = this.screen === "result";
+    queryRequired("#leave-copy").textContent = finished
+      ? "重新入桌将从第 1 局、1,000 分开始。"
+      : "本局将结束，重新入桌从 1,000 分开始。";
+    queryRequired("#leave-cancel").textContent = finished ? "留在牌桌" : "继续游戏";
+    this.leaveDialog.returnValue = "";
+    this.leaveDialog.showModal();
+  }
+
   private async returnToSelect(): Promise<void> {
     await this.teardownSession();
     this.clearCountdownInterval();
@@ -856,6 +901,7 @@ export class SkillPokerApp {
     this.playOriginBadgeEl.hidden = true;
     this.statusEl.textContent = "";
     this.toastEl.hidden = true;
+    this.app.append(this.toastEl);
     this.reactionToggle.hidden = true;
     this.roomHud.hidden = true;
     this.app.classList.remove("cut-mode");
@@ -944,7 +990,6 @@ export class SkillPokerApp {
           const isSelf = this.roomInfo ? event.seat === this.roomInfo.mySeat : event.seat === 0;
           if (event.sealed && !isSelf) {
             PaperSound.play("ui_tap", { seat: side });
-            this.showSeatBubbleByAbsoluteSeat(event.seat, "已出价", 1400, false);
           } else {
             this.vfx.playBid(side, event.bid, charId);
           }
@@ -1973,6 +2018,9 @@ export class SkillPokerApp {
       snapshot.phase !== "dealing" &&
       snapshot.phase !== "bidding" &&
       snapshot.phase !== "round_end";
+    const exit = queryRequired<HTMLButtonElement>("#back-to-select");
+    exit.hidden = this.screen === "result" && !this.spectateMode;
+    exit.textContent = roomInfo.mode === "local" ? "离开牌桌" : "返回大厅";
     this.surrenderBtn.hidden = !canSurrender;
     if (!canSurrender) this.resetSurrenderConfirm();
     if (this.spectateMode) {
@@ -2013,7 +2061,7 @@ export class SkillPokerApp {
       fillAiBtn.hidden = roomInfo.hostSeat !== snapshot.viewerSeat;
     }
 
-    this.reactionToggle.hidden = this.spectateMode || this.screen !== "table";
+    this.reactionToggle.hidden = this.spectateMode || this.screen !== "table" || selfSeat.skillState.kind !== "caesar";
     for (const btn of this.reactionToggle.querySelectorAll<HTMLButtonElement>("[data-reaction-mode]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.reactionMode === snapshot.myReactionMode));
     }
@@ -2179,17 +2227,10 @@ export class SkillPokerApp {
     if (this.screen === "result" && snapshot.settlement) {
       const s = snapshot.settlement;
       const myRole = snapshot.landlordSeat === snapshot.viewerSeat ? "landlord" : "farmers";
-      const won = s.winnerSide === myRole;
       const myDelta = s.deltas[snapshot.viewerSeat];
       const myEffectiveMult = s.seatMultipliers[snapshot.viewerSeat];
 
-      queryRequired<HTMLElement>("#result-title").textContent = this.spectateMode
-        ? s.winnerSide === "landlord"
-          ? "地主阵营获胜"
-          : "农民阵营获胜"
-        : won
-          ? "这一局，赢了"
-          : "这一局，惜败";
+      queryRequired<HTMLElement>("#result-title").textContent = s.winnerSide === "landlord" ? "地主获胜" : "农民获胜";
       queryRequired<HTMLElement>("#result-role").textContent = this.spectateMode
         ? `${selfSeat.name}（${myRole === "landlord" ? "地主" : "农民"}）`
         : myRole === "landlord"
@@ -2215,14 +2256,26 @@ export class SkillPokerApp {
       }
 
       const capSuffix = s.capped && s.maxMultiplier ? `（封顶 ×${s.maxMultiplier}）` : "";
-      const remSummary =
-        s.winnerSide === "landlord"
-          ? `农民余牌 ${s.remainingCards
-              .filter((_, idx) => idx !== snapshot.landlordSeat)
-              .join("+")} 张`
-          : `地主余牌 ${snapshot.landlordSeat !== null ? s.remainingCards[snapshot.landlordSeat] : 0} 张`;
-      queryRequired<HTMLElement>("#result-breakdown").textContent =
-        `${parts.join(" · ")} = ×${myEffectiveMult}${capSuffix} ｜ ${remSummary}`;
+      const landlord = snapshot.landlordSeat!;
+      const farmers = ([0, 1, 2] as const).filter(seat => seat !== landlord);
+      const landlordWon = s.winnerSide === "landlord";
+      const remSummary = landlordWon
+        ? `农民剩 ${farmers.map(seat => s.remainingCards[seat]).join("、")} 张`
+        : `地主剩 ${s.remainingCards[landlord]} 张`;
+      const changes = farmers.map(seat => {
+        const points = Math.abs(s.deltas[seat]);
+        const count = Math.max(1, s.remainingCards[landlordWon ? seat : landlord]);
+        const mult = s.seatMultipliers[seat];
+        const base = s.baseScore;
+        return `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${points} 分（${count} 张 × ${base} 分 × ${mult}）`;
+      });
+      const same = s.deltas[farmers[0]!] === s.deltas[farmers[1]!];
+      const outcome = same
+        ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 分`
+        : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 分`).join("，");
+      const reason = s.surrenderedBy != null ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · ` : "";
+      queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
+      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, `地主合计 ${s.deltas[landlord]} 分`].join("\n");
 
       queryRequired<HTMLElement>("#result-delta").textContent = `${myDelta >= 0 ? "+" : ""}${myDelta}`;
       queryRequired<HTMLElement>("#result-total").textContent = selfSeat.score.toLocaleString("en-US");
@@ -2250,8 +2303,8 @@ export class SkillPokerApp {
         this.cutButton.title = `狂热冲锋 · 己方已出 ${sk.progress}/${sk.threshold} 张`;
         break;
       case "caesar":
-        labelEl.textContent = "CUT";
-        countEl.textContent = `${pad2(sk.charges)}/${pad2(sk.quota)}`;
+        labelEl.textContent = this.isMyCaesarWindow() ? "削牌" : "削牌说明";
+        countEl.textContent = `${sk.charges}次 / ${sk.quota}张`;
         this.cutButton.title = `分而治之 · 剩余 ${sk.charges} 次 / ${sk.quota} 张`;
         break;
       case "argine":
@@ -2355,6 +2408,7 @@ export class SkillPokerApp {
     if (sk.kind === "lahire" || sk.kind === "argine") {
       this.lastKnownAwakened = awakened;
     }
+    this.cutButton.setAttribute("aria-label", this.cutButton.title);
     this.cutButton.classList.toggle("awakened", awakened);
     this.cutButton.classList.toggle("is-armed", armed);
   }
@@ -2491,7 +2545,7 @@ export class SkillPokerApp {
         tag.textContent = `拼贴 ${sk.charges}/${sk.maxCharges}`;
         break;
       case "david":
-        tag.textContent = "竖琴跳格";
+        tag.textContent = "可隔点连牌";
         break;
       case "hector":
         tag.textContent = `焚稿 ${sk.charges}/${sk.maxCharges}`;
@@ -2526,7 +2580,7 @@ export class SkillPokerApp {
         const dr = snapshot.doubleReceive;
         const step = dr.completed + 1;
         this.doubleEl.hidden = false;
-        this.doubleEl.textContent = `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
+        this.doubleLabel.textContent = `${this.getRelativeLabelForSeat(dr.targetSeat)}需双接 · ${step}/2`;
       } else {
         this.doubleEl.hidden = true;
       }
@@ -2841,7 +2895,7 @@ export class SkillPokerApp {
       const step = dr.completed + 1;
       const isMeTarget = dr.targetSeat === snapshot.viewerSeat;
       this.doubleEl.hidden = false;
-      this.doubleEl.textContent = isMeTarget
+      this.doubleLabel.textContent = isMeTarget
         ? dr.completed === 0
           ? `你需双接 · 1/2（可用炸弹直接破除）`
           : `你需双接 · 2/2（再压过 ${formatComboLabel(dr.baseCombo)}，取两手最大留桌）`
@@ -2855,7 +2909,10 @@ export class SkillPokerApp {
     const passBtn = queryRequired<HTMLButtonElement>(".action-pass");
     const isLead = snapshot.tableCombo === null;
     const ruleCtx = buildComboRuleContextFromView(snapshot);
-    const beatTarget = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
+    const preview = isMyTurn ? this.previewPlay(snapshot) : null;
+    if (preview && !preview.ok && !this.doubleEl.hidden) {
+      this.doubleLabel.textContent = preview.message;
+    }
 
     let mustContinueDoubleReceive = false;
     if (
@@ -2873,7 +2930,7 @@ export class SkillPokerApp {
       this.bluffDraft !== null ||
       this.charlesSwitchMode ||
       this.wildDraft !== null;
-    playBtn.disabled = !isMyTurn || blockedByInlineBar || this.selectedIds.size === 0;
+    playBtn.disabled = blockedByInlineBar || !preview?.ok;
     this.hintButton.disabled = !isMyTurn || blockedByInlineBar;
     passBtn.disabled = !isMyTurn || isLead || mustContinueDoubleReceive || blockedByInlineBar;
     passBtn.title = isLead
@@ -2925,30 +2982,8 @@ export class SkillPokerApp {
               : "考虑是否削牌";
         this.statusEl.textContent = `${who} 正在${actionText}…`;
       } else if (isMyTurn) {
-        const selectedCards = this.getSelectedCards(snapshot);
-        if (selectedCards.length > 0) {
-          const previewCtx = {
-            ...ruleCtx,
-            revolutionActive: this.ogierRevolutionArmed
-              ? !ruleCtx.revolutionActive
-              : ruleCtx.revolutionActive,
-          };
-          const combo = analyzeCombo(selectedCards, previewCtx);
-          if (!combo) {
-            this.statusEl.textContent = "已选牌型不合法";
-          } else if (!isLead && !canBeat(combo, beatTarget, previewCtx)) {
-            this.statusEl.textContent = `${formatComboLabel(combo)} · 无法压过目标牌型`;
-          } else if (!isLead && !checkTableRuleConstraints(selectedCards, combo, false, previewCtx).ok) {
-            const check = checkTableRuleConstraints(selectedCards, combo, false, previewCtx);
-            this.statusEl.textContent = !check.ok ? check.message : "不满足当前桌规";
-          } else {
-            const suffix = this.ogierRevolutionArmed
-              ? ruleCtx.revolutionActive
-                ? "（恢复正常牌序）"
-                : "（附带全局革命）"
-              : "";
-            this.statusEl.textContent = `准备打出：${formatComboLabel(combo)}${suffix}`;
-          }
+        if (preview) {
+          this.statusEl.textContent = preview.message;
         } else {
           this.statusEl.textContent = isLead
             ? "轮到你先手出牌"
@@ -2977,6 +3012,10 @@ export class SkillPokerApp {
       this.heroIntroActive ||
       !timer ||
       timer.kind === "landlord_reveal";
+
+    const decisionRow = this.doubleEl.hidden ? this.statusEl.parentElement! : this.doubleEl;
+    const toastHost = !hideClock && timer.kind === "turn" ? decisionRow : this.app;
+    if (this.toastEl.parentElement !== toastHost) toastHost.append(this.toastEl);
 
     if (hideClock) {
       this.turnClockEl.hidden = true;
@@ -3030,6 +3069,15 @@ export class SkillPokerApp {
                   ? `你出牌`
                   : `${who}思考`;
 
+    // Keep the active seat's countdown in the row that owns the decision.
+    let host: HTMLElement = this.app;
+    if (this.screen === "auction" || this.screen === "doubling") {
+      host = queryRequired<HTMLElement>(`#${this.screen}-panel .phase-topline`);
+    } else if (timer.kind === "turn") {
+      host = decisionRow;
+    }
+    if (this.turnClockEl.parentElement !== host) host.append(this.turnClockEl);
+    this.turnClockEl.classList.toggle("inline-clock", host !== this.app);
     this.turnClockEl.dataset.seat = seatKey;
     this.turnClockLabelEl.textContent = kindTag;
     this.turnClockEl.hidden = false;
@@ -3197,7 +3245,7 @@ export class SkillPokerApp {
     const speed = this.vfx.getSkillSpeed();
     this.vfxSpeedToggle.dataset.speed = String(speed);
     const label = this.vfxSpeedToggle.querySelector("span");
-    if (label) label.textContent = `技能 ${speed}×`;
+    if (label) label.textContent = `动画 ${speed}×`;
   }
 
   private renderHeroIntro(snapshot: PlayerViewState): void {
@@ -3211,7 +3259,7 @@ export class SkillPokerApp {
     const confirmedCount = snapshot.introConfirmed.filter(Boolean).length;
     const myConfirmed = snapshot.introConfirmed[snapshot.viewerSeat];
 
-    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 三人登场（已确认 ${confirmedCount}/3）`;
+    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局`;
     this.heroIntroGrid.replaceChildren(
       ...entries.map(({ seat, tag, isSelf }) => {
         const seatView = snapshot.seats[seat];
@@ -3254,7 +3302,7 @@ export class SkillPokerApp {
 
         const desc = document.createElement("p");
         desc.className = "hero-intro-desc";
-        desc.textContent = def.summary;
+        desc.textContent = this.shortSkill(def.id);
 
         card.append(head, skillRow, desc);
         return card;
@@ -3273,7 +3321,7 @@ export class SkillPokerApp {
       this.heroIntroBtnLabel.textContent = `已确认 · 等待 (${confirmedCount}/3)`;
     } else {
       this.heroIntroContinueBtn.disabled = false;
-      this.heroIntroBtnLabel.textContent = `确认准备 (${confirmedCount}/3)`;
+      this.heroIntroBtnLabel.textContent = "准备";
     }
   }
 
@@ -3303,8 +3351,8 @@ export class SkillPokerApp {
 
     const mySeat = snapshot.seats[snapshot.viewerSeat];
     const currentDef = getCharacterDefinition(mySeat.characterId);
-    this.resultHeroCurrentEl.textContent = `下一局：${currentDef.cardCode} ${currentDef.nameZh}`;
-    this.resultHeroSkillNoteEl.textContent = `【${currentDef.skillNameZh}】${currentDef.summary}`;
+    this.resultHeroCurrentEl.textContent = `下局使用 ${currentDef.cardCode} ${currentDef.nameZh}`;
+    this.resultHeroSkillNoteEl.textContent = `【${currentDef.skillNameZh}】${this.shortSkill(currentDef.id)}`;
 
     if (!this.resultHeroPickerBound) {
       this.resultHeroPickerBound = true;
@@ -3636,6 +3684,39 @@ export class SkillPokerApp {
     return snapshot.myHand.filter((c) => this.selectedIds.has(c.id));
   }
 
+  private previewPlay(snapshot: PlayerViewState): { ok: boolean; message: string } | null {
+    const cards = this.getSelectedCards(snapshot);
+    if (!cards.length) return null;
+    const ctx = buildComboRuleContextFromView(snapshot);
+    const rule = this.ogierRevolutionArmed ? { ...ctx, revolutionActive: !ctx.revolutionActive } : ctx;
+    if (rule.mandatoryCardIds?.some(id => !this.selectedIds.has(id))) {
+      return { ok: false, message: "请选中全部拼贴牌" };
+    }
+    const combo = analyzeCombo(cards, rule);
+    if (!combo) return { ok: false, message: cards.length === 2 ? "这两张不能一起出" : "这些牌不能一起出" };
+    const target = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
+    if (target) {
+      if (!canBeat(combo, target, rule)) return { ok: false, message: `要大过${formatComboLabel(target)}` };
+      const check = checkTableRuleConstraints(cards, combo, false, rule);
+      if (!check.ok) return { ok: false, message: check.message };
+      const dr = snapshot.doubleReceive;
+      const skill = snapshot.seats[snapshot.viewerSeat].skillState;
+      if (dr?.completed === 0 && dr.targetSeat === snapshot.viewerSeat && !combo.bombTier &&
+          !(skill.kind === "alexandre" && skill.triggersLeft > 0 && checkAlexandreSacredCut(cards) !== null)) {
+        const rest = snapshot.myHand.filter(card => !this.selectedIds.has(card.id));
+        if (rest.length && !hasAnyBeatingMove(rest, dr.baseCombo, rule)) {
+          return { ok: false, message: "双接还需留一手能压过的牌" };
+        }
+      }
+    } else if (rule.forbidSingleLead && combo.kind === "single" &&
+        generateLegalMoves(snapshot.myHand, null, { ruleCtx: { ...rule, forbidSingleLead: false }, maxMoves: 60 })
+          .some(move => move.length > 1)) {
+      return { ok: false, message: "圣数斩墩后不能先出单张" };
+    }
+    const suffix = this.ogierRevolutionArmed ? (ctx.revolutionActive ? "（恢复牌序）" : "（革命）") : "";
+    return { ok: true, message: `准备打出：${formatComboLabel(combo)}${suffix}` };
+  }
+
   private async playSelectedCards(): Promise<void> {
     if (!this.snapshot || this.snapshot.phase !== "turn_play") return;
     if (this.snapshot.currentSeat !== this.snapshot.viewerSeat) {
@@ -3651,6 +3732,10 @@ export class SkillPokerApp {
       return;
     }
 
+    if (queryRequired<HTMLButtonElement>(".action-play").disabled) {
+      PaperSound.play("ui_invalid");
+      return;
+    }
     const options = this.ogierRevolutionArmed ? { ogierRevolution: true } : undefined;
 
     const prevRev = this.ogierRevolutionArmed;
@@ -3723,7 +3808,7 @@ export class SkillPokerApp {
       this.showToast(
         isDoubleReceiveFirst
           ? "当前手牌无法完成拉海尔双接（缺少第 2 手或炸弹），可点击「过牌」"
-          : "当前没有可压过桌面的合法牌，可点击「过牌」",
+          : "压不过，点「过牌」。",
         2400,
       );
       return;
@@ -3922,7 +4007,7 @@ export class SkillPokerApp {
           else this.showToast("请直接点击场上的牌标记裁切，再点「确认剪牌」", SKILL_TOAST_MS);
         } else {
           this.showToast(
-            `♦K 分而治之 · 剩余 ${sk.charges} 次 / ${sk.quota} 张削牌额度，在他人出牌后响应窗口内发动`,
+            `剩余 ${sk.charges} 次，共可剪 ${sk.quota} 张。出现削牌提示时，点桌牌再确认。`,
             SKILL_TOAST_MS,
           );
         }

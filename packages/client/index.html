@@ -203,6 +203,19 @@
       </defs>
     </svg>
     <main class="stage" id="app" data-screen="select" data-mode="select" data-hero="lahire" aria-label="Skill Poker Cards">
+      <dialog id="leave-dialog" class="paper-dialog" aria-labelledby="leave-title" aria-describedby="leave-copy">
+        <h2 id="leave-title">离开牌桌？</h2>
+        <p id="leave-copy"></p>
+        <form method="dialog">
+          <button id="leave-cancel" autofocus>继续游戏</button>
+          <button value="leave">确认离开</button>
+        </form>
+      </dialog>
+      <dialog id="rules-dialog" class="paper-dialog" aria-labelledby="rules-title">
+        <h2 id="rules-title">双接规则</h2>
+        <p id="rules-text"></p>
+        <form method="dialog"><button>知道了</button></form>
+      </dialog>
       <header class="identity">
         <h1 class="wordmark" aria-label="Skill Poker"><svg class="paper" aria-hidden="true"><use href="#fan"/></svg><span>SKILL<b>POKER</b></span></h1>
         <div class="room-hud" id="room-hud" hidden>
@@ -213,10 +226,10 @@
       </header>
 
       <div class="reaction-toggle" id="reaction-toggle" role="group" aria-label="响应窗口频率开关" hidden>
-        <span class="reaction-toggle-label">响应</span>
-        <button type="button" data-reaction-mode="AUTO" aria-pressed="true">AUTO</button>
-        <button type="button" data-reaction-mode="ON" aria-pressed="false">ON</button>
-        <button type="button" data-reaction-mode="OFF" aria-pressed="false">OFF</button>
+        <button type="button" id="reaction-help" aria-label="削牌响应说明">削牌 ?</button>
+        <button type="button" data-reaction-mode="AUTO" aria-pressed="true">自动</button>
+        <button type="button" data-reaction-mode="ON" aria-pressed="false">开</button>
+        <button type="button" data-reaction-mode="OFF" aria-pressed="false">关</button>
       </div>
 
       <button class="prop bell" id="audio-button" data-action="audio" aria-pressed="true" title="关闭声音" aria-label="声音开关" type="button">
@@ -240,7 +253,7 @@
         aria-label="切换技能动画速度"
         title="切换技能画面速度（1× 较慢观赏 / 2× 快速）"
       >
-        <span>技能 1×</span>
+        <span>动画 1×</span>
       </button>
       <button
         class="audio-mixer-toggle"
@@ -285,7 +298,7 @@
 
       <section class="character-screen" aria-labelledby="character-title">
         <div class="selection-heading">
-          <h2 id="character-title">巴黎宫廷 · 14 角色全集</h2>
+          <h2 id="character-title">巴黎宫廷</h2>
           <div class="mode-tabs" role="tablist" aria-label="对局模式">
             <button type="button" class="mode-tab" role="tab" data-play-mode="local" aria-selected="true">单机人机</button>
             <button type="button" class="mode-tab" role="tab" data-play-mode="online" aria-selected="false">多人联机</button>
@@ -310,7 +323,8 @@
                   <span class="showcase-type-pill" id="showcase-skill-type">被动</span>
                 </div>
                 <div class="showcase-skill-title" id="showcase-skill-name">狂热冲锋 · 双接</div>
-                <p class="showcase-desc" id="showcase-summary">农民累计出 13 张觉醒，地主 10 张。觉醒后出牌，下家须连续接两手。</p>
+                <p class="showcase-desc" id="showcase-summary"></p>
+                <button type="button" id="double-rules" hidden>双接规则</button>
               </div>
             </div>
           </div>
@@ -330,7 +344,7 @@
         <div class="online-bar" id="online-bar" hidden>
           <button type="button" class="paper-btn primary" id="btn-create-room" data-action="create-room">创建好友房</button>
           <div class="join-group">
-            <input type="text" id="room-code-input" inputmode="numeric" maxlength="6" placeholder="输入 6 位房号" aria-label="6 位房间号" />
+            <input type="text" id="room-code-input" inputmode="numeric" maxlength="6" placeholder="6 位房号" aria-label="6 位房间号" />
             <button type="button" class="paper-btn" id="btn-join-room" data-action="join-room">加入</button>
           </div>
           <button type="button" class="paper-btn mint" id="btn-quick-match" data-action="quick-match">快速匹配</button>
@@ -411,8 +425,8 @@
         <div id="table-vfx-layer" class="table-vfx-layer" aria-hidden="true"></div>
 
         <div id="table-rules-strip" class="table-rules-strip" hidden></div>
-        <div id="double-receive" class="double-receive" hidden>下家需双接 · 1/2</div>
-        <div id="status" class="table-status" role="status" aria-live="polite"></div>
+        <div class="double-receive" hidden><span id="double-receive">下家需双接 · 1/2</span></div>
+        <div class="table-status"><span id="status" role="status" aria-live="polite"></span></div>
       </section>
 
       <!-- Unobstructed Skill Dock Layer (above .hand-zone cards, constrained to table width) -->
@@ -621,13 +635,12 @@
 
       <section class="phase-panel hero-intro-panel" id="hero-intro-panel" aria-labelledby="hero-intro-title" hidden>
         <div class="sheet hero-intro-sheet">
-          <div class="phase-topline"><span id="hero-intro-round">本局登场</span></div>
-          <h2 id="hero-intro-title">三人角色一览</h2>
+          <h2 id="hero-intro-title"><span id="hero-intro-round"></span></h2>
           <div class="hero-intro-grid" id="hero-intro-grid"></div>
           <div class="hero-intro-actions">
             <button class="prop ribbon" id="hero-intro-continue" type="button" data-action="dismiss-hero-intro" title="进入抢地主" aria-label="进入抢地主">
               <svg class="paper"><use href="#ribbon"/></svg>
-              <span id="hero-intro-btn-label">确认准备 (0/3)</span>
+              <span id="hero-intro-btn-label">准备</span>
             </button>
           </div>
         </div>
@@ -688,11 +701,10 @@
           <div class="result-scoreboard">
             <div>本局变化<strong id="result-delta"></strong></div>
             <div>你的积分<strong id="result-total"></strong></div>
-            <div>结算倍率<strong id="result-factor"></strong></div>
+            <div><button type="button" id="score-details">倍率明细</button><strong id="result-factor"></strong></div>
           </div>
           <div class="result-hero-picker" id="result-hero-picker">
             <div class="result-hero-picker-head">
-              <span class="result-hero-picker-title">下一局角色（不离开对局即可切换）</span>
               <span class="result-hero-current" id="result-hero-current">当前：拉海尔</span>
             </div>
             <div class="result-hero-grid" id="result-hero-grid" role="group" aria-label="局间更换角色"></div>
