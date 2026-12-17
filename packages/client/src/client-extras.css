@@ -761,10 +761,22 @@
   pointer-events: none;
 }
 
+#app[data-screen="draft"] .toast.stage-toast,
 #app[data-screen="landlord"] .toast.stage-toast,
 #app[data-screen="doubling"] .toast.stage-toast,
 #app[data-screen="result"] .toast.stage-toast {
   display: none;
+}
+
+#app[data-screen="draft"] .seat,
+#app[data-screen="draft"] .multiplier,
+#app[data-screen="draft"] #deck {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#app[data-screen="draft"] .hero-draft-panel:not([hidden]) {
+  display: block;
 }
 
 .caesar-preview {
@@ -1502,27 +1514,193 @@
   z-index: 1;
 }
 
+.hero-draft-panel,
 .hero-intro-panel {
   width: min(calc(92 * var(--sw)), 960px);
   z-index: 560;
 }
 
+.hero-draft-sheet,
 .hero-intro-sheet {
   padding-block: clamp(14px, calc(2.2 * var(--sh)), 22px);
   padding-inline: clamp(44px, 5.6%, 58px);
 }
 
+.hero-draft-sheet::before,
+.hero-draft-sheet::after,
 .hero-intro-sheet::before,
 .hero-intro-sheet::after {
   width: 3.6%;
 }
 
+.hero-draft-topline {
+  margin-bottom: 4px;
+}
+
+.hero-draft-topline #turn-clock.inline-clock {
+  margin-left: 0.65em;
+}
+
+.hero-draft-progress {
+  padding: 2px 8px;
+  background: var(--mint);
+  color: var(--ink);
+  font: 800 11.5px/1.2 var(--mono);
+  clip-path: polygon(3% 0, 100% 5%, 97% 100%, 0 95%);
+}
+
+.hero-draft-grid,
 .hero-intro-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(10px, calc(1.4 * var(--sw)), 16px);
   margin: clamp(10px, calc(1.6 * var(--sh)), 16px) 0 clamp(12px, calc(1.8 * var(--sh)), 18px);
   text-align: left;
+}
+
+.hero-draft-card {
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.hero-draft-card:hover:not(:disabled),
+.hero-draft-card:focus-visible:not(:disabled) {
+  transform: translateY(-4px);
+  border-color: var(--red);
+  box-shadow: 4px 7px 0 rgba(27, 28, 30, 0.28);
+  outline: none;
+}
+
+.hero-draft-card.is-selected {
+  transform: translateY(-5px);
+  border-color: var(--red);
+  background: var(--card);
+  box-shadow: 5px 8px 0 rgba(217, 56, 41, 0.28);
+}
+
+.hero-draft-card.is-dim {
+  opacity: 0.48;
+  transform: none;
+}
+
+.hero-draft-card:disabled {
+  cursor: default;
+}
+
+.hero-draft-pick-pill {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  background: var(--paper);
+  border: 1.5px solid var(--blue);
+  color: var(--blue);
+  font: 800 10.5px/1.15 var(--sans);
+  white-space: nowrap;
+  clip-path: polygon(4% 0, 100% 6%, 96% 100%, 0 94%);
+}
+
+.hero-draft-card.is-selected .hero-draft-pick-pill {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--card);
+}
+
+.hero-draft-actions,
+.hero-intro-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.hero-draft-actions .ribbon,
+.hero-intro-actions .ribbon {
+  width: clamp(276px, calc(34 * var(--sw)), 376px);
+  max-width: 100%;
+  color: var(--red);
+  font-size: clamp(13px, calc(1.65 * var(--sh)), 17px);
+}
+
+.hero-draft-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  filter: grayscale(0.25);
+}
+
+/* Broadcast Studio God-View 3-seat draft board */
+.spectate-draft-col {
+  gap: 8px;
+}
+
+.spectate-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.spectate-draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spectate-draft-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  background: var(--card);
+  border: 1.5px solid rgba(41, 78, 143, 0.35);
+  transition: opacity 160ms ease, border-color 160ms ease;
+}
+
+.spectate-draft-opt.is-picked {
+  border-color: var(--red);
+  box-shadow: 2px 3px 0 rgba(217, 56, 41, 0.28);
+}
+
+.spectate-draft-opt.is-dim {
+  opacity: 0.42;
+}
+
+.spectate-draft-bust {
+  width: 38px;
+  height: 34px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.spectate-draft-opt-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.spectate-draft-opt-meta strong {
+  font: 900 12.5px/1.15 var(--sans);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spectate-draft-opt-meta small {
+  font: 700 10.5px/1.2 var(--sans);
+  color: var(--blue);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spectate-draft-badge {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  background: var(--red);
+  color: var(--card);
+  font: 800 10px/1.1 var(--sans);
 }
 
 .hero-intro-card {
@@ -2544,24 +2722,44 @@ html[data-compact-landscape="1"] .phase-panel {
   font-size: 12px;
 }
 
-/* Pre-bid 3-Hero Intro Panel (placed after .phase-panel to preserve wide 3-column layout) */
+/* Pre-bid 3-Hero Draft & Intro Panels (placed after .phase-panel to preserve wide 3-column layout) */
+html[data-compact-landscape="1"] .phase-panel.hero-draft-panel,
 html[data-compact-landscape="1"] .phase-panel.hero-intro-panel {
   top: 50%;
   width: min(92%, 750px);
 }
 
+html[data-compact-landscape="1"] .sheet.hero-draft-sheet,
 html[data-compact-landscape="1"] .sheet.hero-intro-sheet {
-  padding: 9px clamp(38px, 6.5%, 52px) 10px;
+  padding: 8px clamp(38px, 6.5%, 52px) 9px;
 }
 
+html[data-compact-landscape="1"] .sheet.hero-draft-sheet h2,
 html[data-compact-landscape="1"] .sheet.hero-intro-sheet h2 {
-  font-size: 16px;
+  font-size: 15.5px;
 }
 
+html[data-compact-landscape="1"] .hero-draft-grid,
 html[data-compact-landscape="1"] .hero-intro-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin: 7px 0 8px;
+  margin: 6px 0 7px;
+}
+
+html[data-compact-landscape="1"] .hero-draft-card {
+  padding: 6px 8px 7px;
+  gap: 4px;
+}
+
+html[data-compact-landscape="1"] .hero-draft-pick-pill,
+html[data-compact-landscape="1"] .hero-draft-progress {
+  font-size: 9.5px;
+  padding: 1px 5px;
+}
+
+html[data-compact-landscape="1"] .hero-draft-actions .ribbon {
+  width: 220px;
+  font-size: 12px;
 }
 
 html[data-compact-landscape="1"] .hero-intro-card {
@@ -3088,9 +3286,14 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
   color: var(--ink);
   box-shadow: 5px 6px var(--mint);
   font: 700 14px/1.65 var(--sans);
+  overscroll-behavior: contain;
 }
 #app > .paper-dialog[open] { display: block; }
-.paper-dialog::backdrop { background: #13284870; }
+.paper-dialog::backdrop {
+  background: #13284870;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 .paper-dialog p { margin: 12px auto 18px; white-space: pre-line; }
 .paper-dialog form { display: flex; gap: 16px; justify-content: center; }
 .paper-dialog button {

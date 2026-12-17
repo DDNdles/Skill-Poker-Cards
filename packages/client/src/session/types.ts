@@ -1,5 +1,6 @@
 import type {
   Card,
+  CharacterId,
   ClientAction,
   GameEvent,
   PlayableCharacterId,
@@ -8,7 +9,7 @@ import type {
 } from "@skill-poker/game-core";
 
 export interface SessionTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "doubling" | "decree_setup" | "trap_setup" | "pending_resolve";
+  readonly kind: "hero_draft" | "bid" | "turn" | "landlord_reveal" | "doubling" | "decree_setup" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
@@ -36,6 +37,10 @@ export interface SessionRoomInfo {
   readonly openHands?: Readonly<Record<SeatIndex, readonly Card[]>>;
   readonly openTrappedCardIds?: readonly string[];
   readonly openMandatoryCardIds?: readonly string[];
+  readonly spectateDraft?: {
+    readonly options: readonly [readonly CharacterId[], readonly CharacterId[], readonly CharacterId[]];
+    readonly picks: readonly [CharacterId | null, CharacterId | null, CharacterId | null];
+  };
 }
 
 export interface SessionConnectOptions {

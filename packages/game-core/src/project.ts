@@ -161,6 +161,13 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     currentSeat: state.currentSeat,
     turnDirection: state.turnDirection,
     landlordSeat: state.landlordSeat,
+    myDraftOptions: state.phase === "hero_draft" ? state.draftOptions[viewerSeat].slice() : [],
+    draftPicked: [
+      state.draftPicks[0] !== null,
+      state.draftPicks[1] !== null,
+      state.draftPicks[2] !== null,
+    ],
+    myDraftPick: state.phase === "hero_draft" ? state.draftPicks[viewerSeat] : null,
     introConfirmed: [state.introConfirmed[0], state.introConfirmed[1], state.introConfirmed[2]],
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
@@ -238,6 +245,12 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
  */
 export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: SeatIndex): GameEvent[] {
   return events.map((ev) => {
+    if (ev.type === "HERO_DRAFT_STARTED") {
+      return { ...ev, optionsBySeat: null };
+    }
+    if (ev.type === "HERO_DRAFT_PICKED" && ev.seat !== viewerSeat) {
+      return { ...ev, characterId: null };
+    }
     if (ev.type === "ARGINE_LETTER_ADDED" && ev.seat !== viewerSeat) {
       return { ...ev, card: null };
     }
@@ -267,7 +280,7 @@ const VALID_STANDARD_IDS = new Set<string>(STANDARD_DECK.map((c) => c.id));
  * hand[0] + hand[1] + hand[2] + bottom + table + discard === 54 unique standard cards + generatedCardsCount unique generated cards.
  */
 export function verifyDeckConservation(state: GameState): { ok: true } | { ok: false; reason: string } {
-  if (state.phase === "character_select") {
+  if (state.phase === "character_select" || state.phase === "hero_draft") {
     const total =
       state.seats[0].hand.length +
       state.seats[1].hand.length +
@@ -276,7 +289,7 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
       state.tableCards.length +
       state.discardPile.length;
     if (total === 0 || total === 54 + state.generatedCardsCount) return { ok: true };
-    return { ok: false, reason: `Unexpected card count in character_select: ${total}` };
+    return { ok: false, reason: `Unexpected card count in ${state.phase}: ${total}` };
   }
 
   const all = [

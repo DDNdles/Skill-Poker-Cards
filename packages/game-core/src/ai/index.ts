@@ -1,6 +1,6 @@
 import { findLegalCaesarCuts } from "../caesar.js";
 import { NORMAL_RANKS, createWildDisguisedCard, sortCardsAsc, stepSeat } from "../cards.js";
-import { CHARLES_DECREES } from "../characters.js";
+import { CHARLES_DECREES, PLAYABLE_CHARACTER_IDS, isPlayableCharacterId } from "../characters.js";
 import {
   analyzeCombo,
   boostRankInOrder,
@@ -28,6 +28,7 @@ import type {
   Combo,
   DoubleFactor,
   NormalCardRank,
+  PlayableCharacterId,
   PlayCardsOptions,
   PlayerViewState,
   SeatIndex,
@@ -1707,4 +1708,20 @@ export function decidePallasTraps(view: PlayerViewState): CardId[] {
     if (!picked.includes(item.card.id)) picked.push(item.card.id);
   }
   return picked;
+}
+
+/**
+ * Selects one hero from the viewer's 3 random draft options during `hero_draft`.
+ */
+export function decideDraftHero(view: PlayerViewState, options?: AIDecisionOptions): PlayableCharacterId {
+  const candidates = view.myDraftOptions.filter((id): id is PlayableCharacterId => isPlayableCharacterId(id));
+  if (candidates.length === 0) {
+    return PLAYABLE_CHARACTER_IDS[0] ?? "lahire";
+  }
+  if (options?.conservative) {
+    return candidates[0]!;
+  }
+  const rng = options?.rng ?? Math.random;
+  const idx = Math.floor(rng() * candidates.length);
+  return candidates[idx] ?? candidates[0]!;
 }

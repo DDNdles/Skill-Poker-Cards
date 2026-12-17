@@ -48,7 +48,7 @@ function setupTurnPlay(options: {
       { characterId: options.characters[2], isAI: true },
     ],
   });
-  let r = dispatch(base, { type: "start_round", seed: 12345, startingBidder: options.landlordSeat });
+  let r = dispatch(base, { type: "start_round", seed: 12345, startingBidder: options.landlordSeat, skipDraft: true });
   for (const s of [0, 1, 2] as const) {
     r = dispatch(r.state, { type: "confirm_intro", seat: s });
   }
@@ -619,6 +619,7 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
         type: "start_round",
         seed,
         startingBidder: (matchIdx % 3) as SeatIndex,
+        skipDraft: true,
       });
       expect(startRes.ok).toBe(true);
       state = startRes.state;
@@ -812,4 +813,100 @@ describe("Massive All-364-Triples Adversarial Cross-Skill Stress Fuzzer", () => 
     expect(lancelotLocksRecalculated).toBeGreaterThanOrEqual(0);
     expect(doubleReceiveSameOrLower).toBeGreaterThanOrEqual(0);
   }, 30_000);
+
+  it("fuzzes all 14 mirror-triple same-hero matches (3x identical heroes per table) with zero deadlocks and strict invariants", () => {
+    let mirrorMatches = 0;
+    for (const hero of PLAYABLE_CHARACTER_IDS) {
+      for (let rep = 0; rep < 3; rep += 1) {
+        const seed = (0x51a7c3d1 ^ ((mirrorMatches + 1) * 7919)) >>> 0;
+        const rng = makePrng(seed);
+        const label = `mirror[${hero}x3]#${rep}`;
+        let state = createGameState({
+          seed,
+          seats: [
+            { characterId: hero, isAI: true },
+            { characterId: hero, isAI: true },
+            { characterId: hero, isAI: true },
+          ],
+        });
+        const startRes = dispatch(state, {
+          type: "start_round",
+          seed,
+          startingBidder: (rep % 3) as SeatIndex,
+          skipDraft: true,
+        });
+        expect(startRes.ok).toBe(true);
+        state = startRes.state;
+
+        let steps = 0;
+        while (state.phase !== "round_end") {
+          steps += 1;
+          expect(steps, `[${label}] possible deadlock in phase=${state.phase}`).toBeLessThan(450);
+
+          let res;
+          if (state.phase === "hero_intro") {
+            const seat = ([0, 1, 2] as const).find((s) => !state.introConfirmed[s])!;
+            res = dispatch(state, { type: "confirm_intro", seat });
+          } else if (state.phase === "bidding") {
+            const seat = state.bidEligibleSeats.find((s) => state.bids[s] === null)!;
+            res = dispatch(state, { type: "place_bid", seat, bid: decideBid(projectStateForSeat(state, seat), { rng }) });
+          } else if (state.phase === "landlord_reveal") {
+            res = dispatch(state, { type: "confirm_landlord" });
+          } else if (state.phase === "doubling") {
+            const seat = state.currentSeat;
+            res = dispatch(state, { type: "choose_double", seat, factor: decideDouble(projectStateForSeat(state, seat), { rng }) });
+          } else if (state.phase === "decree_setup") {
+            const seat = state.currentSeat;
+            res = dispatch(state, { type: "choose_decree", seat, decreeId: decideCharlesDecree(projectStateForSeat(state, seat)) });
+          } else if (state.phase === "trap_setup") {
+            const seat = state.currentSeat;
+            res = dispatch(state, { type: "confirm_traps", seat, cardIds: decidePallasTraps(projectStateForSeat(state, seat)) });
+          } else if (state.phase === "pending_resolve" && state.pendingResolve) {
+            const pr = state.pendingResolve;
+            const seat = pr.responderSeat;
+            const view = projectStateForSeat(state, seat);
+            if (pr.kind === "bluff_challenge") {
+              res = dispatch(state, { type: "challenge_bluff", seat, challenge: decideBluffChallenge(view, { rng }).challenge });
+            } else if (pr.kind === "judith_thorn") {
+              const dec = decideJudithThorn(view, { rng });
+              res = dispatch(state, { type: "judith_thorn", seat, choice: dec.choice, cardId: dec.cardId });
+            } else {
+              const dec = decideCaesarReaction(view, { rng });
+              res = dec.action === "cut"
+                ? dispatch(state, { type: "caesar_cut", seat, removeCardIds: dec.removeCardIds })
+                : dispatch(state, { type: "reaction_pass", seat, hesitated: dec.hesitated });
+            }
+          } else {
+            const seat = state.currentSeat;
+            const view = projectStateForSeat(state, seat);
+            const dec = decideTurnAction(view, { rng });
+            if (dec.type === "play_cards") {
+              res = dispatch(state, { type: "play_cards", seat, cardIds: dec.cardIds, options: dec.options });
+            } else if (dec.type === "rachel_draw") {
+              res = dispatch(state, { type: "rachel_draw", seat });
+            } else if (dec.type === "rachel_pick") {
+              res = dispatch(state, { type: "rachel_pick", seat, cardIds: dec.cardIds });
+            } else if (dec.type === "switch_decree") {
+              res = dispatch(state, { type: "switch_decree", seat, decreeId: dec.decreeId });
+            } else if (dec.type === "ogier_revolution") {
+              res = dispatch(state, { type: "ogier_revolution", seat });
+            } else {
+              res = dispatch(state, { type: "pass", seat });
+            }
+          }
+
+          if (!res.ok) {
+            throw new Error(`[${label}] Step ${steps} rejected: ${res.error?.code}: ${res.error?.message}`);
+          }
+          state = res.state;
+          assertAllStateInvariants(state, `${label}@step${steps}`);
+        }
+        expect(state.settlement).not.toBeNull();
+        const d = state.settlement!.deltas;
+        expect(d[0] + d[1] + d[2]).toBe(0);
+        mirrorMatches += 1;
+      }
+    }
+    expect(mirrorMatches).toBe(42);
+  }, 20_000);
 });

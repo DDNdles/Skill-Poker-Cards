@@ -6,6 +6,7 @@ import {
   decideCaesarReaction,
   decideCharlesDecree,
   decideDouble,
+  decideDraftHero,
   decideJudithThorn,
   decideOgierInstantRevolution,
   decidePallasTraps,
@@ -55,11 +56,13 @@ export class LocalSessionAdapter implements GameSessionAdapter {
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
   private humanTimer: ReturnType<typeof setTimeout> | null = null;
   private activeTimer: SessionTimerInfo | null = null;
+  private heroDraftStartedAt: number | null = null;
   private disposed = false;
 
   async connect(options?: SessionConnectOptions): Promise<void> {
     this.disposed = false;
     this.clearAiTimer();
+    this.heroDraftStartedAt = null;
     const hero: PlayableCharacterId = options?.characterId ?? "lahire";
     const [rightHero, leftHero] = pickDistinctOpponents(hero);
 
@@ -79,7 +82,16 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     const startRes = engineDispatch(this.state, { type: "start_round", seed, startingBidder: 0 });
     if (startRes.ok) {
       this.state = startRes.state;
+      this.syncAISeatNames();
       this.scheduleAndEmit(startRes.events);
+    }
+  }
+
+  private syncAISeatNames(): void {
+    if (!this.state) return;
+    for (const s of [1, 2] as const) {
+      const def = getCharacterDefinition(this.state.seats[s].characterId);
+      this.state.seats[s].name = `${def.cardCode} ${def.nameZh}`;
     }
   }
 
@@ -127,6 +139,13 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         }
         break;
       }
+      case "pick_draft_hero":
+        result = engineDispatch(this.state, {
+          type: "pick_draft_hero",
+          seat: 0,
+          characterId: action.characterId,
+        });
+        break;
       case "confirm_intro":
         result = engineDispatch(this.state, { type: "confirm_intro", seat: 0 });
         break;
@@ -211,20 +230,8 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         });
         break;
       case "rematch": {
-        const myHero = isPlayableCharacterId(this.state.seats[0].characterId)
-          ? this.state.seats[0].characterId
-          : "lahire";
-        const [rightHero, leftHero] = pickDistinctOpponents(myHero);
-        const rightDef = getCharacterDefinition(rightHero);
-        const leftDef = getCharacterDefinition(leftHero);
-        const r1 = engineDispatch(this.state, { type: "select_character", seat: 1, characterId: rightHero });
-        const r2 = r1.ok
-          ? engineDispatch(r1.state, { type: "select_character", seat: 2, characterId: leftHero })
-          : r1;
-        const base = r2.ok ? r2.state : this.state;
-        base.seats[1].name = `${rightDef.cardCode} ${rightDef.nameZh}`;
-        base.seats[2].name = `${leftDef.cardCode} ${leftDef.nameZh}`;
-        result = engineDispatch(base, {
+        this.heroDraftStartedAt = null;
+        result = engineDispatch(this.state, {
           type: "rematch",
           seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
         });
@@ -245,6 +252,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     }
 
     this.state = result.state;
+    if (result.events.some((ev) => ev.type === "DEALT")) {
+      this.syncAISeatNames();
+    }
     this.scheduleAndEmit(result.events);
     return { ok: true };
   }
@@ -314,6 +324,81 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     if (this.disposed || !this.state) return;
 
     const st = this.state;
+    if (st.phase !== "hero_draft") {
+      this.heroDraftStartedAt = null;
+    }
+
+    if (st.phase === "hero_draft") {
+      if (this.heroDraftStartedAt === null) {
+        this.heroDraftStartedAt = Date.now();
+      }
+      const startedAt = this.heroDraftStartedAt;
+      const deadline = startedAt + LOCAL_ACTION_TIMEOUT_MS;
+
+      const pendingAiSeat = ([1, 2] as const).find((s) => st.draftPicks[s] === null);
+      if (pendingAiSeat !== undefined) {
+        this.aiTimer = setTimeout(() => {
+          if (
+            this.disposed ||
+            !this.state ||
+            this.state.phase !== "hero_draft" ||
+            this.state.draftPicks[pendingAiSeat] !== null
+          ) {
+            return;
+          }
+          const choice = decideDraftHero(projectStateForSeat(this.state, pendingAiSeat));
+          const res = engineDispatch(this.state, {
+            type: "pick_draft_hero",
+            seat: pendingAiSeat,
+            characterId: choice,
+          });
+          if (res.ok) {
+            this.state = res.state;
+            if (res.events.some((ev) => ev.type === "DEALT")) {
+              this.syncAISeatNames();
+            }
+            this.scheduleAndEmit(res.events);
+          }
+        }, 460);
+      }
+
+      if (st.draftPicks[0] === null) {
+        const remainingMs = Math.max(50, deadline - Date.now());
+        this.activeTimer = {
+          kind: "hero_draft",
+          seat: 0,
+          startedAt,
+          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          bufferMs: 0,
+        };
+        this.humanTimer = setTimeout(() => {
+          if (
+            this.disposed ||
+            !this.state ||
+            this.state.phase !== "hero_draft" ||
+            this.state.draftPicks[0] !== null
+          ) {
+            return;
+          }
+          const fallback = this.state.draftOptions[0]?.[0] ?? "lahire";
+          const res = engineDispatch(this.state, {
+            type: "pick_draft_hero",
+            seat: 0,
+            characterId: fallback,
+            timedOut: true,
+          });
+          if (res.ok) {
+            this.state = res.state;
+            if (res.events.some((ev) => ev.type === "DEALT")) {
+              this.syncAISeatNames();
+            }
+            this.scheduleAndEmit(res.events);
+          }
+        }, remainingMs);
+      }
+      return;
+    }
+
     if (st.phase === "hero_intro") {
       const pendingAiSeat = ([1, 2] as const).find((s) => !st.introConfirmed[s]);
       if (pendingAiSeat !== undefined) {

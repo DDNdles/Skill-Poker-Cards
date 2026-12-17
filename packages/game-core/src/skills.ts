@@ -151,10 +151,16 @@ const laHireHooks: CharacterSkillHooks = {
     }
 
     // Trigger double-receive on first non-locked-out seat (respecting turnDirection!) whenever awakened La Hire plays
+    // Guard against overwriting an in-progress double-receive when another awakened La Hire is mid-double-receive (1/2)!
+    const midDoubleReceive =
+      state.doubleReceive !== null &&
+      state.doubleReceive.targetSeat === ownerSeat &&
+      state.doubleReceive.completed === 1;
     if (
       actorSeat === ownerSeat &&
       owner.skillState.awakened &&
       combo &&
+      !midDoubleReceive &&
       state.seats[actorSeat].hand.length > 0
     ) {
       let targetSeat = stepSeat(ownerSeat, state.turnDirection);
@@ -165,13 +171,14 @@ const laHireHooks: CharacterSkillHooks = {
         }
       }
       if (!state.tableRuleState.lockedOutSeats.includes(targetSeat) && targetSeat !== ownerSeat) {
+        const effectiveBaseCombo = state.tableCombo ?? combo;
         state.doubleReceive = {
           sourceSeat: ownerSeat,
           targetSeat,
           required: 2,
           completed: 0,
           disruptedByCaesar: false,
-          baseCombo: { ...combo },
+          baseCombo: { ...effectiveBaseCombo },
           firstPlayCards: null,
           firstPlayCombo: null,
         };

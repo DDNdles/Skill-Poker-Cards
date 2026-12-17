@@ -63,7 +63,7 @@ import { LocalSessionAdapter } from "../session/localAdapter.js";
 import type { GameSessionAdapter, SessionRoomInfo } from "../session/types.js";
 
 type RelativeSeatKey = "player" | "left" | "right";
-type ScreenState = "select" | "auction" | "landlord" | "doubling" | "table" | "result";
+type ScreenState = "select" | "draft" | "auction" | "landlord" | "doubling" | "table" | "result";
 
 export interface SkillPokerAppOptions {
   readonly spectate?: boolean;
@@ -225,14 +225,19 @@ export class SkillPokerApp {
   private readonly lobbyPanel = queryRequired<HTMLElement>("#lobby-panel");
   private readonly startBtn = queryRequired<HTMLButtonElement>("#start-match");
   private readonly vfxSpeedToggle = queryRequired<HTMLButtonElement>("#vfx-speed-toggle");
+  private readonly heroDraftPanel = queryRequired<HTMLElement>("#hero-draft-panel");
+  private readonly heroDraftRoundEl = queryRequired<HTMLElement>("#hero-draft-round");
+  private readonly heroDraftProgressEl = queryRequired<HTMLElement>("#hero-draft-progress");
+  private readonly heroDraftTitleEl = queryRequired<HTMLElement>("#hero-draft-title");
+  private readonly heroDraftGrid = queryRequired<HTMLElement>("#hero-draft-grid");
+  private readonly heroDraftActions = queryRequired<HTMLElement>("#hero-draft-actions");
+  private readonly heroDraftConfirmBtn = queryRequired<HTMLButtonElement>("#hero-draft-confirm");
+  private readonly heroDraftBtnLabel = queryRequired<HTMLElement>("#hero-draft-btn-label");
   private readonly heroIntroPanel = queryRequired<HTMLElement>("#hero-intro-panel");
   private readonly heroIntroGrid = queryRequired<HTMLElement>("#hero-intro-grid");
   private readonly heroIntroRoundEl = queryRequired<HTMLElement>("#hero-intro-round");
   private readonly heroIntroContinueBtn = queryRequired<HTMLButtonElement>("#hero-intro-continue");
   private readonly heroIntroBtnLabel = queryRequired<HTMLElement>("#hero-intro-btn-label");
-  private readonly resultHeroGrid = queryRequired<HTMLElement>("#result-hero-grid");
-  private readonly resultHeroCurrentEl = queryRequired<HTMLElement>("#result-hero-current");
-  private readonly resultHeroSkillNoteEl = queryRequired<HTMLElement>("#result-hero-skill-note");
   private readonly rematchBtn = queryRequired<HTMLButtonElement>("#btn-rematch");
   private readonly rematchBtnLabel = queryRequired<HTMLElement>("#rematch-btn-label");
   private readonly turnClockEl = queryRequired<HTMLElement>("#turn-clock");
@@ -268,7 +273,8 @@ export class SkillPokerApp {
   private alexandreHoldCards: readonly Card[] = [];
   private alexandreHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private heroIntroActive = false;
-  private resultHeroPickerBound = false;
+  private selectedDraftHero: PlayableCharacterId | null = null;
+  private lastDraftKey = "";
   private parallaxRafId = 0;
   private pendingParallaxX = 0;
   private pendingParallaxY = 0;
@@ -641,6 +647,7 @@ export class SkillPokerApp {
     // Named actions
     const actionHandlers: Record<string, () => void> = {
       audio: () => this.toggleAudio(),
+      "confirm-hero-draft": () => this.confirmHeroDraft(),
       "dismiss-hero-intro": () => this.confirmHeroIntro(),
       "start-match": () => void this.startLocalMatch(),
       "create-room": () => void this.connectOnline("create"),
@@ -895,6 +902,9 @@ export class SkillPokerApp {
       discard: [...this.cards],
     };
     this.hideAllInlineBars();
+    this.heroDraftPanel.hidden = true;
+    this.selectedDraftHero = null;
+    this.lastDraftKey = "";
     this.rulesStripEl.hidden = true;
     this.doubleEl.hidden = true;
     this.turnClockEl.hidden = true;
@@ -943,6 +953,9 @@ export class SkillPokerApp {
   private async teardownSession(): Promise<void> {
     this.clearAlexandreHold();
     this.dismissHeroIntro();
+    this.heroDraftPanel.hidden = true;
+    this.selectedDraftHero = null;
+    this.lastDraftKey = "";
     this.unsubscribeSession?.();
     this.unsubscribeSession = null;
     if (this.session) {
@@ -963,6 +976,21 @@ export class SkillPokerApp {
 
     for (const event of events) {
       switch (event.type) {
+        case "HERO_DRAFT_STARTED":
+          this.clearAlexandreHold();
+          this.vfx.interrupt();
+          this.purgeEphemeralCards();
+          this.resetLocalSkillDrafts();
+          this.selectedDraftHero = null;
+          this.lastDraftKey = "";
+          this.lastKnownAwakened = false;
+          PaperSound.play("ui_tab", { seat: "center" });
+          break;
+        case "HERO_DRAFT_PICKED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          PaperSound.play("ui_tap", { seat: side });
+          break;
+        }
         case "DEALT":
           this.clearAlexandreHold();
           this.vfx.interrupt();
@@ -1394,6 +1422,9 @@ export class SkillPokerApp {
     if (snapshot.phase === "character_select") {
       this.screen = "select";
       this.visualMode = "select";
+    } else if (snapshot.phase === "hero_draft") {
+      this.screen = "draft";
+      this.visualMode = "draft";
     } else if (snapshot.phase === "dealing" || snapshot.phase === "hero_intro" || snapshot.phase === "bidding") {
       this.screen = "auction";
       const canBidNow =
@@ -1464,6 +1495,14 @@ export class SkillPokerApp {
       this.judithGiveCardId = null;
     } else if (this.judithGiveCardId && !myHandIdSet.has(this.judithGiveCardId)) {
       this.judithGiveCardId = null;
+    }
+
+    if (snapshot.phase === "hero_draft") {
+      this.renderHeroDraft(snapshot, roomInfo);
+    } else {
+      this.heroDraftPanel.hidden = true;
+      this.selectedDraftHero = null;
+      this.lastDraftKey = "";
     }
 
     if (snapshot.phase === "hero_intro") {
@@ -3055,23 +3094,27 @@ export class SkillPokerApp {
     const seatKey = this.getRelativeSeatKey(timer.seat);
     const who = this.getRelativeLabelForSeat(timer.seat);
     const kindTag =
-      timer.kind === "bid"
-        ? `抢地主 · ${totalSec}s`
-        : timer.kind === "doubling"
-          ? `${who}加倍`
-          : timer.kind === "decree_setup"
-            ? `${who}敕令`
-            : timer.kind === "trap_setup"
-              ? `${who}布伏`
-              : timer.kind === "pending_resolve"
-                ? `${who}响应`
-                : timer.seat === roomInfo.mySeat
-                  ? `你出牌`
-                  : `${who}思考`;
+      timer.kind === "hero_draft"
+        ? `限时选将 · ${totalSec}s`
+        : timer.kind === "bid"
+          ? `抢地主 · ${totalSec}s`
+          : timer.kind === "doubling"
+            ? `${who}加倍`
+            : timer.kind === "decree_setup"
+              ? `${who}敕令`
+              : timer.kind === "trap_setup"
+                ? `${who}布伏`
+                : timer.kind === "pending_resolve"
+                  ? `${who}响应`
+                  : timer.seat === roomInfo.mySeat
+                    ? `你出牌`
+                    : `${who}思考`;
 
     // Keep the active seat's countdown in the row that owns the decision.
     let host: HTMLElement = this.app;
-    if (this.screen === "auction" || this.screen === "doubling") {
+    if (this.screen === "draft") {
+      host = queryRequired<HTMLElement>("#hero-draft-panel .hero-draft-topline");
+    } else if (this.screen === "auction" || this.screen === "doubling") {
       host = queryRequired<HTMLElement>(`#${this.screen}-panel .phase-topline`);
     } else if (timer.kind === "turn") {
       host = decisionRow;
@@ -3248,6 +3291,207 @@ export class SkillPokerApp {
     if (label) label.textContent = `动画 ${speed}×`;
   }
 
+  private renderHeroDraft(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
+    const pickedCount = snapshot.draftPicked.filter(Boolean).length;
+    this.heroDraftRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 限时选将`;
+    this.heroDraftProgressEl.textContent = `已锁定 ${pickedCount}/3`;
+    this.heroDraftPanel.hidden = false;
+
+    // Broadcast Studio God-View: show all 3 players' 3 random candidate heroes & live lock-in status
+    if (this.spectateMode && roomInfo.spectateDraft) {
+      this.heroDraftTitleEl.textContent = "三家随机选将（允许重复）";
+      this.heroDraftActions.hidden = true;
+      this.heroDraftGrid.classList.add("is-spectate-draft");
+      const rel = getRelativeSeats(snapshot.viewerSeat);
+      const entries: ReadonlyArray<{ readonly seat: SeatIndex; readonly tag: string; readonly isSelf: boolean }> = [
+        { seat: rel.left, tag: "左座", isSelf: false },
+        { seat: rel.self, tag: "底座", isSelf: true },
+        { seat: rel.right, tag: "右座", isSelf: false },
+      ];
+      const { options, picks } = roomInfo.spectateDraft;
+      this.heroDraftGrid.replaceChildren(
+        ...entries.map(({ seat, tag, isSelf }) => {
+          const seatView = snapshot.seats[seat];
+          const seatOpts = options[seat] ?? [];
+          const picked = picks[seat];
+          const col = document.createElement("article");
+          col.className = `hero-intro-card spectate-draft-col${isSelf ? " is-self" : ""}`;
+
+          const head = document.createElement("div");
+          head.className = "spectate-draft-head";
+          const seatLabel = document.createElement("strong");
+          seatLabel.className = "hero-intro-name";
+          seatLabel.textContent = `${tag} · ${seatView.name}`;
+          const statusPill = document.createElement("span");
+          statusPill.className = `hero-intro-status${picked ? " is-ready" : ""}`;
+          statusPill.textContent = picked ? "已锁定" : "选将中…";
+          head.append(seatLabel, statusPill);
+
+          const optList = document.createElement("div");
+          optList.className = "spectate-draft-list";
+          for (const charId of seatOpts) {
+            const def = getCharacterDefinition(charId);
+            const item = document.createElement("div");
+            item.className = `spectate-draft-opt${picked === charId ? " is-picked" : picked ? " is-dim" : ""}`;
+            const img = document.createElement("img");
+            img.className = "spectate-draft-bust";
+            img.alt = def.nameZh;
+            applyCharacterBustImage(img, def.id);
+            const info = document.createElement("div");
+            info.className = "spectate-draft-opt-meta";
+            const title = document.createElement("strong");
+            title.textContent = `${def.cardCode} ${def.nameZh}`;
+            const skill = document.createElement("small");
+            skill.textContent = def.skillNameZh;
+            info.append(title, skill);
+            item.append(img, info);
+            if (picked === charId) {
+              const tagEl = document.createElement("span");
+              tagEl.className = "spectate-draft-badge";
+              tagEl.textContent = "出战";
+              item.append(tagEl);
+            }
+            optList.append(item);
+          }
+
+          col.append(head, optList);
+          return col;
+        }),
+      );
+      return;
+    }
+
+    this.heroDraftGrid.classList.remove("is-spectate-draft");
+    this.heroDraftTitleEl.textContent = "随机三选一（可重复）";
+    this.heroDraftActions.hidden = false;
+
+    const myOptions = snapshot.myDraftOptions.filter((id): id is PlayableCharacterId => isPlayableCharacterId(id));
+    const myLocked = snapshot.myDraftPick && isPlayableCharacterId(snapshot.myDraftPick) ? snapshot.myDraftPick : null;
+    if (myLocked) {
+      this.selectedDraftHero = myLocked;
+    } else if (this.selectedDraftHero && !myOptions.includes(this.selectedDraftHero)) {
+      this.selectedDraftHero = null;
+    }
+
+    const draftKey = `${snapshot.roundNumber}:${myOptions.join(",")}`;
+    if (draftKey !== this.lastDraftKey) {
+      this.lastDraftKey = draftKey;
+      this.heroDraftGrid.replaceChildren(
+        ...myOptions.map((charId) => {
+          const def = getCharacterDefinition(charId);
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "hero-intro-card hero-draft-card";
+          card.dataset.draftHero = def.id;
+          card.setAttribute("aria-pressed", "false");
+
+          const head = document.createElement("div");
+          head.className = "hero-intro-card-head";
+          const img = document.createElement("img");
+          img.className = "hero-intro-bust";
+          img.alt = def.nameZh;
+          applyCharacterBustImage(img, def.id);
+          const meta = document.createElement("div");
+          meta.className = "hero-intro-meta";
+          const seatLine = document.createElement("span");
+          seatLine.className = "hero-intro-seat";
+          seatLine.textContent = def.cardCode;
+          const nameLine = document.createElement("strong");
+          nameLine.className = "hero-intro-name";
+          nameLine.textContent = def.nameZh;
+          meta.append(seatLine, nameLine);
+
+          const statusPill = document.createElement("span");
+          statusPill.className = "hero-draft-pick-pill";
+          statusPill.textContent = "候选";
+
+          head.append(img, meta, statusPill);
+
+          const skillRow = document.createElement("div");
+          skillRow.className = "hero-intro-skill-row";
+          const skillName = document.createElement("span");
+          skillName.className = "hero-intro-skill-name";
+          skillName.textContent = def.skillNameZh;
+          const skillType = document.createElement("span");
+          skillType.className = "hero-intro-skill-type";
+          skillType.textContent = def.skillType === "active" ? "主动" : "被动";
+          skillRow.append(skillName, skillType);
+
+          const desc = document.createElement("p");
+          desc.className = "hero-intro-desc";
+          desc.textContent = this.shortSkill(def.id);
+
+          card.append(head, skillRow, desc);
+          card.addEventListener("click", () => {
+            if (!this.snapshot || this.snapshot.phase !== "hero_draft" || this.snapshot.myDraftPick !== null) {
+              return;
+            }
+            if (this.selectedDraftHero === def.id) {
+              PaperSound.play("ui_tap");
+              this.confirmHeroDraft();
+              return;
+            }
+            this.selectedDraftHero = def.id;
+            PaperSound.play("card_select", { selectedCount: 1, seat: "player" });
+            this.syncHeroDraftSelectionUI(this.snapshot);
+          });
+          return card;
+        }),
+      );
+    }
+
+    this.syncHeroDraftSelectionUI(snapshot);
+  }
+
+  private syncHeroDraftSelectionUI(snapshot: PlayerViewState): void {
+    const pickedCount = snapshot.draftPicked.filter(Boolean).length;
+    const myLocked = snapshot.myDraftPick;
+    const activeId = myLocked ?? this.selectedDraftHero;
+
+    for (const btn of this.heroDraftGrid.querySelectorAll<HTMLButtonElement>(".hero-draft-card")) {
+      const id = btn.dataset.draftHero ?? "";
+      const isSelected = id === activeId;
+      btn.classList.toggle("is-self", isSelected);
+      btn.classList.toggle("is-selected", isSelected);
+      btn.classList.toggle("is-locked", Boolean(myLocked && isSelected));
+      btn.classList.toggle("is-dim", Boolean(myLocked && !isSelected));
+      btn.disabled = Boolean(myLocked);
+      btn.setAttribute("aria-pressed", String(isSelected));
+      const pill = btn.querySelector<HTMLElement>(".hero-draft-pick-pill");
+      if (pill) {
+        pill.textContent = myLocked ? (isSelected ? "已锁定" : "未选") : isSelected ? "已选中" : "候选";
+      }
+    }
+
+    if (myLocked) {
+      const def = getCharacterDefinition(myLocked);
+      this.heroDraftConfirmBtn.disabled = true;
+      this.heroDraftBtnLabel.textContent = `已锁定 ${def.nameZh} · 等待 (${pickedCount}/3)`;
+    } else if (this.selectedDraftHero) {
+      const def = getCharacterDefinition(this.selectedDraftHero);
+      this.heroDraftConfirmBtn.disabled = false;
+      this.heroDraftBtnLabel.textContent = `锁定出战 · ${def.nameZh}`;
+    } else {
+      this.heroDraftConfirmBtn.disabled = true;
+      this.heroDraftBtnLabel.textContent = "点击角色选择出战";
+    }
+  }
+
+  private confirmHeroDraft(): void {
+    if (
+      !this.snapshot ||
+      this.snapshot.phase !== "hero_draft" ||
+      this.snapshot.myDraftPick !== null ||
+      !this.selectedDraftHero
+    ) {
+      return;
+    }
+    void this.dispatchAction({
+      type: "pick_draft_hero",
+      characterId: this.selectedDraftHero,
+    });
+  }
+
   private renderHeroIntro(snapshot: PlayerViewState): void {
     const rel = getRelativeSeats(snapshot.viewerSeat);
     const entries: ReadonlyArray<{ readonly seat: SeatIndex; readonly tag: string; readonly isSelf: boolean }> = [
@@ -3341,42 +3585,12 @@ export class SkillPokerApp {
   }
 
   private renderResultHeroPicker(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
-    if (this.spectateMode) {
-      const picker = document.querySelector<HTMLElement>("#result-hero-picker");
-      if (picker) picker.hidden = true;
-      return;
-    }
+    // Per-round hero selection now happens in the 30s 3-hero random draft at the start of every round.
     const picker = document.querySelector<HTMLElement>("#result-hero-picker");
-    if (picker) picker.hidden = false;
+    if (picker) picker.hidden = true;
+    if (this.spectateMode) return;
 
     const mySeat = snapshot.seats[snapshot.viewerSeat];
-    const currentDef = getCharacterDefinition(mySeat.characterId);
-    this.resultHeroCurrentEl.textContent = `下局使用 ${currentDef.cardCode} ${currentDef.nameZh}`;
-    this.resultHeroSkillNoteEl.textContent = `【${currentDef.skillNameZh}】${this.shortSkill(currentDef.id)}`;
-
-    if (!this.resultHeroPickerBound) {
-      this.resultHeroPickerBound = true;
-      this.resultHeroGrid.replaceChildren(
-        ...CHARACTER_REGISTRY.filter((d) => d.playable).map((def) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "result-hero-btn";
-          btn.dataset.resultHero = def.id;
-          btn.innerHTML = `<small>${def.cardCode}</small><span>${def.nameZh}</span>`;
-          btn.addEventListener("click", () => {
-            if (!this.snapshot || this.snapshot.phase !== "round_end") return;
-            PaperSound.play("ui_tap");
-            void this.dispatchAction({ type: "select_character", characterId: def.id });
-          });
-          return btn;
-        }),
-      );
-    }
-
-    for (const btn of this.resultHeroGrid.querySelectorAll<HTMLButtonElement>(".result-hero-btn")) {
-      btn.classList.toggle("is-active", btn.dataset.resultHero === mySeat.characterId);
-    }
-
     if (roomInfo.mode === "online" && roomInfo.humanCount > 1) {
       const humanSeats = snapshot.seats.filter((s) => !s.isAI);
       const readyHumans = humanSeats.filter((s) => s.ready).length;

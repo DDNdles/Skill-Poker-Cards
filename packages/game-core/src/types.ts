@@ -89,6 +89,7 @@ export type ColorPattern = "all_red" | "all_black" | "mixed";
 
 export type GamePhase =
   | "character_select"
+  | "hero_draft"
   | "dealing"
   | "hero_intro"
   | "bidding"
@@ -404,6 +405,10 @@ export interface GameState {
   currentSeat: SeatIndex;
   turnDirection: 1 | -1;
   landlordSeat: SeatIndex | null;
+  /** Per-seat 3 randomly offered heroes for the current round's hero_draft phase */
+  draftOptions: [CharacterId[], CharacterId[], CharacterId[]];
+  /** Per-seat picked hero during hero_draft (null until picked) */
+  draftPicks: [CharacterId | null, CharacterId | null, CharacterId | null];
   introConfirmed: [boolean, boolean, boolean];
   highestBid: number;
   highestBidder: SeatIndex | null;
@@ -459,6 +464,20 @@ export interface PlayCardsOptions {
 }
 
 export type GameEvent =
+  | {
+      readonly type: "HERO_DRAFT_STARTED";
+      readonly roundNumber: number;
+      /** Per-seat 3 random hero options; sanitized to null for clients in sanitizeEventsForSeat */
+      readonly optionsBySeat: readonly [readonly CharacterId[], readonly CharacterId[], readonly CharacterId[]] | null;
+    }
+  | {
+      readonly type: "HERO_DRAFT_PICKED";
+      readonly seat: SeatIndex;
+      /** Chosen characterId visible to owner; sanitized to null for other seats during draft */
+      readonly characterId: CharacterId | null;
+      readonly pickedCount: number;
+      readonly timedOut?: boolean;
+    }
   | { readonly type: "DEALT"; readonly roundNumber: number; readonly redealCount: number; readonly firstBidder: SeatIndex }
   | { readonly type: "INTRO_CONFIRMED"; readonly seat: SeatIndex; readonly confirmedCount: number }
   | { readonly type: "BIDDING_STARTED"; readonly roundNumber: number }
@@ -707,7 +726,8 @@ export type GameEvent =
 
 export type GameCommand =
   | { readonly type: "select_character"; readonly seat: SeatIndex; readonly characterId: CharacterId }
-  | { readonly type: "start_round"; readonly seed?: number; readonly startingBidder?: SeatIndex }
+  | { readonly type: "start_round"; readonly seed?: number; readonly startingBidder?: SeatIndex; readonly skipDraft?: boolean }
+  | { readonly type: "pick_draft_hero"; readonly seat: SeatIndex; readonly characterId: CharacterId; readonly timedOut?: boolean }
   | { readonly type: "confirm_intro"; readonly seat: SeatIndex }
   | { readonly type: "place_bid"; readonly seat: SeatIndex; readonly bid: BidValue }
   | { readonly type: "confirm_landlord"; readonly seat?: SeatIndex }
@@ -737,7 +757,7 @@ export type GameCommand =
     }
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }
   | { readonly type: "set_reaction_mode"; readonly seat: SeatIndex; readonly mode: ReactionMode }
-  | { readonly type: "rematch"; readonly seed?: number };
+  | { readonly type: "rematch"; readonly seed?: number; readonly skipDraft?: boolean };
 
 export interface DispatchError {
   readonly code: string;
@@ -806,6 +826,12 @@ export interface PlayerViewState {
   readonly currentSeat: SeatIndex;
   readonly turnDirection: 1 | -1;
   readonly landlordSeat: SeatIndex | null;
+  /** Viewer's own 3 randomly offered heroes during hero_draft (empty outside hero_draft) */
+  readonly myDraftOptions: readonly CharacterId[];
+  /** Whether each seat has locked in their hero during hero_draft */
+  readonly draftPicked: readonly [boolean, boolean, boolean];
+  /** Viewer's own locked-in hero during hero_draft (null until picked) */
+  readonly myDraftPick: CharacterId | null;
   readonly introConfirmed: readonly [boolean, boolean, boolean];
   readonly highestBid: number;
   readonly highestBidder: SeatIndex | null;

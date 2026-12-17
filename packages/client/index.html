@@ -310,7 +310,7 @@
             <div class="showcase-standee">
               <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
               <span class="theatre"><img class="paper" id="showcase-art" src="/assets/characters/la-hire.svg" alt="拉海尔" /></span>
-              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>已选定</span></span>
+              <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>角色图鉴</span></span>
             </div>
             <div class="showcase-note">
               <div class="showcase-leaf">
@@ -632,6 +632,23 @@
           </span>
         </button>
       </nav>
+
+      <section class="phase-panel hero-draft-panel" id="hero-draft-panel" aria-labelledby="hero-draft-title" hidden>
+        <div class="sheet hero-draft-sheet">
+          <div class="phase-topline hero-draft-topline">
+            <span id="hero-draft-round">第 1 局 · 限时选将</span>
+            <span class="hero-draft-progress" id="hero-draft-progress">已锁定 0/3</span>
+          </div>
+          <h2 id="hero-draft-title">随机三选一（可重复）</h2>
+          <div class="hero-draft-grid" id="hero-draft-grid" role="group" aria-label="本局随机三位候选角色"></div>
+          <div class="hero-draft-actions" id="hero-draft-actions">
+            <button class="prop ribbon" id="hero-draft-confirm" type="button" data-action="confirm-hero-draft" title="锁定出战角色" aria-label="锁定出战角色" disabled>
+              <svg class="paper"><use href="#ribbon"/></svg>
+              <span id="hero-draft-btn-label">请选择角色</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       <section class="phase-panel hero-intro-panel" id="hero-intro-panel" aria-labelledby="hero-intro-title" hidden>
         <div class="sheet hero-intro-sheet">

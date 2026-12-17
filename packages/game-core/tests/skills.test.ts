@@ -5,6 +5,8 @@ import {
   dispatch,
   getCardById,
   previewCaesarCut,
+  projectStateForSeat,
+  sanitizeEventsForSeat,
   verifyDeckConservation,
 } from "../src/index.js";
 import type { Card, GameState, SeatIndex } from "../src/index.js";
@@ -35,7 +37,7 @@ function setupControlledPlayState(opts: {
       { characterId: opts.characters[2], isAI: true },
     ],
   });
-  let r = dispatch(base, { type: "start_round", seed: 42, startingBidder: opts.landlordSeat });
+  let r = dispatch(base, { type: "start_round", seed: 42, startingBidder: opts.landlordSeat, skipDraft: true });
   expect(r.ok).toBe(true);
   for (const s of [0, 1, 2] as const) {
     r = dispatch(r.state, { type: "confirm_intro", seat: s });
@@ -76,10 +78,96 @@ function setupControlledPlayState(opts: {
   return state;
 }
 
+describe("Per-round 3-hero random draft (hero_draft) & duplicate heroes", () => {
+  it("gives each seat 3 distinct random heroes per round, seals options/picks against cheating, allows duplicate heroes, and re-drafts on rematch", () => {
+    let state = createGameState({ seed: 202612 });
+    const startRes = dispatch(state, { type: "start_round", seed: 202612, startingBidder: 0 });
+    expect(startRes.ok).toBe(true);
+    state = startRes.state;
+    expect(state.phase).toBe("hero_draft");
+    expect(state.roundNumber).toBe(1);
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+
+    // Every seat has 3 distinct random options
+    for (const s of [0, 1, 2] as const) {
+      expect(state.draftOptions[s]).toHaveLength(3);
+      expect(new Set(state.draftOptions[s]).size).toBe(3);
+      expect(state.draftPicks[s]).toBeNull();
+    }
+
+    // Anti-cheat projection: each viewer sees only their own 3 options
+    const view0 = projectStateForSeat(state, 0);
+    expect(view0.myDraftOptions).toEqual(state.draftOptions[0]);
+    expect(view0.draftPicked).toEqual([false, false, false]);
+    expect(view0.myDraftPick).toBeNull();
+    expect(view0.myHand).toEqual([]);
+
+    // Reject choosing a hero outside seat 0's 3 options
+    const invalidHero = (["lahire", "caesar", "s_k_david", "h_k_charles"] as const).find(
+      (id) => !state.draftOptions[0].includes(id),
+    )!;
+    expect(dispatch(state, { type: "pick_draft_hero", seat: 0, characterId: invalidHero }).ok).toBe(false);
+
+    // Force an overlapping hero across all 3 seats to explicitly verify duplicate-hero support
+    state.draftOptions = [
+      ["caesar", "lahire", "joker_red"],
+      ["caesar", "s_q_pallas", "h_k_charles"],
+      ["caesar", "c_j_lancelot", "joker_black"],
+    ];
+
+    const pick0 = dispatch(state, { type: "pick_draft_hero", seat: 0, characterId: "caesar" });
+    expect(pick0.ok).toBe(true);
+    state = pick0.state;
+    expect(state.phase).toBe("hero_draft");
+    // Anti-cheat: seat 1 cannot see what seat 0 picked before draft finishes
+    const sanitizedForSeat1 = sanitizeEventsForSeat(pick0.events, 1);
+    const pickEv = sanitizedForSeat1.find((e) => e.type === "HERO_DRAFT_PICKED");
+    expect(pickEv && pickEv.type === "HERO_DRAFT_PICKED" ? pickEv.characterId : "LEAK").toBeNull();
+    expect(projectStateForSeat(state, 1).draftPicked).toEqual([true, false, false]);
+    expect(projectStateForSeat(state, 0).myDraftPick).toBe("caesar");
+
+    // Seat 0 cannot pick twice
+    expect(dispatch(state, { type: "pick_draft_hero", seat: 0, characterId: "lahire" }).ok).toBe(false);
+
+    // Seat 1 and Seat 2 also pick Caesar (3 duplicate Caesars!)
+    state = dispatch(state, { type: "pick_draft_hero", seat: 1, characterId: "caesar" }).state;
+    expect(state.phase).toBe("hero_draft");
+    const pick2 = dispatch(state, { type: "pick_draft_hero", seat: 2, characterId: "caesar" });
+    expect(pick2.ok).toBe(true);
+    state = pick2.state;
+
+    // All 3 picked -> deals cards and enters hero_intro with roundNumber still 1
+    expect(state.phase).toBe("hero_intro");
+    expect(state.roundNumber).toBe(1);
+    expect(state.seats.map((s) => s.characterId)).toEqual(["caesar", "caesar", "caesar"]);
+    expect(state.seats.map((s) => s.hand.length)).toEqual([17, 17, 17]);
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+
+    // Confirm intro -> bidding -> surrender -> round_end -> rematch enters fresh round 2 hero_draft!
+    for (const s of [0, 1, 2] as const) state = dispatch(state, { type: "confirm_intro", seat: s }).state;
+    expect(state.phase).toBe("bidding");
+    state = dispatch(state, { type: "place_bid", seat: 0, bid: 3 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 1, bid: 0 }).state;
+    state = dispatch(state, { type: "place_bid", seat: 2, bid: 0 }).state;
+    state = dispatch(state, { type: "confirm_landlord" }).state;
+    state = dispatch(state, { type: "surrender", seat: 0 }).state;
+    expect(state.phase).toBe("round_end");
+
+    const rematchRes = dispatch(state, { type: "rematch", seed: 99999 });
+    expect(rematchRes.ok).toBe(true);
+    expect(rematchRes.state.phase).toBe("hero_draft");
+    expect(rematchRes.state.roundNumber).toBe(2);
+    for (const s of [0, 1, 2] as const) {
+      expect(rematchRes.state.draftOptions[s]).toHaveLength(3);
+      expect(new Set(rematchRes.state.draftOptions[s]).size).toBe(3);
+    }
+  });
+});
+
 describe("Bidding, hero_intro gate, simultaneous comparison & tie runoffs", () => {
   it("requires all 3 seats to confirm hero_intro before entering bidding, and redeals up to 2 times when all 3 pass", () => {
     let state = createGameState({ seed: 100 });
-    let res = dispatch(state, { type: "start_round", seed: 100, startingBidder: 0 });
+    let res = dispatch(state, { type: "start_round", seed: 100, startingBidder: 0, skipDraft: true });
     expect(res.ok).toBe(true);
     state = res.state;
     expect(state.phase).toBe("hero_intro");
@@ -126,7 +214,7 @@ describe("Bidding, hero_intro gate, simultaneous comparison & tie runoffs", () =
 
   it("compares simultaneous bids after all 3 click and allows up to 2 tie runoff rounds before random tiebreak", () => {
     let state = createGameState({ seed: 202 });
-    state = dispatch(state, { type: "start_round", seed: 202 }).state;
+    state = dispatch(state, { type: "start_round", seed: 202, skipDraft: true }).state;
     for (const s of [0, 1, 2] as const) state = dispatch(state, { type: "confirm_intro", seat: s }).state;
 
     // Seat 2 clicks 6 first, then Seat 0 clicks 6 -> STILL waits for Seat 1!
@@ -167,7 +255,7 @@ describe("Bidding, hero_intro gate, simultaneous comparison & tie runoffs", () =
 
   it("multiplies consecutive bidding runoff multipliers when tie is broken in round 2", () => {
     let state = createGameState({ seed: 203 });
-    state = dispatch(state, { type: "start_round", seed: 203 }).state;
+    state = dispatch(state, { type: "start_round", seed: 203, skipDraft: true }).state;
     for (const s of [0, 1, 2] as const) state = dispatch(state, { type: "confirm_intro", seat: s }).state;
 
     // Round 1: seats 0 and 1 tie at 3×
@@ -572,7 +660,7 @@ describe("Multiplier, Doubling, Surrender & Per-Card settlement formula", () => 
         { characterId: "h_q_judith", isAI: true },
       ],
     });
-    let r = dispatch(base, { type: "start_round", seed: 123, startingBidder: 0 });
+    let r = dispatch(base, { type: "start_round", seed: 123, startingBidder: 0, skipDraft: true });
     for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 4 });
     expect(r.ok).toBe(true);
@@ -692,7 +780,7 @@ describe("Argine (♣Q) Anagram Letter Recast skill rules", () => {
           { characterId: "lahire", isAI: true },
         ],
       });
-      const r = dispatch(base, { type: "start_round", seed });
+      const r = dispatch(base, { type: "start_round", seed, skipDraft: true });
       expect(r.ok).toBe(true);
       const seat = r.state.seats[0];
       if (seat.skillState.kind !== "argine" || !seat.skillState.mission) {
@@ -739,7 +827,7 @@ describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {
         { characterId: "h_q_judith", isAI: true },
       ],
     });
-    let r = dispatch(base, { type: "start_round", seed: 77, startingBidder: 0 });
+    let r = dispatch(base, { type: "start_round", seed: 77, startingBidder: 0, skipDraft: true });
     for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 0 });

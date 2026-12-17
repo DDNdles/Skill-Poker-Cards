@@ -28,7 +28,12 @@ import {
   hasAnyBeatingMove,
   type ComboRuleContext,
 } from "./combos.js";
-import { createInitialSkillState, getCharacterDefinition, getCharlesDecreeInfo } from "./characters.js";
+import {
+  PLAYABLE_CHARACTER_IDS,
+  createInitialSkillState,
+  getCharacterDefinition,
+  getCharlesDecreeInfo,
+} from "./characters.js";
 import { GameCommandSchema } from "./schemas.js";
 import {
   assignArgineMission,
@@ -135,6 +140,8 @@ export function createGameState(options?: CreateGameOptions): GameState {
     currentSeat: options?.startingBidder ?? 0,
     turnDirection: 1,
     landlordSeat: null,
+    draftOptions: [[], [], []],
+    draftPicks: [null, null, null],
     introConfirmed: [false, false, false],
     highestBid: 0,
     highestBidder: null,
@@ -197,6 +204,12 @@ function cloneState(state: GameState): GameState {
     currentSeat: state.currentSeat,
     turnDirection: state.turnDirection,
     landlordSeat: state.landlordSeat,
+    draftOptions: [
+      state.draftOptions[0].slice(),
+      state.draftOptions[1].slice(),
+      state.draftOptions[2].slice(),
+    ],
+    draftPicks: [state.draftPicks[0], state.draftPicks[1], state.draftPicks[2]],
     introConfirmed: [state.introConfirmed[0], state.introConfirmed[1], state.introConfirmed[2]],
     highestBid: state.highestBid,
     highestBidder: state.highestBidder,
@@ -421,22 +434,118 @@ function clearTrickState(state: GameState): void {
   }
 }
 
+function drawThreeDistinctHeroes(rngState: number): {
+  readonly heroes: CharacterId[];
+  readonly nextRngState: number;
+} {
+  const pool: CharacterId[] = [...PLAYABLE_CHARACTER_IDS];
+  let rng = rngState >>> 0;
+  const picked: CharacterId[] = [];
+  for (let i = 0; i < 3 && pool.length > 0; i += 1) {
+    const [nextRng, roll] = nextRandom(rng);
+    rng = nextRng;
+    const idx = Math.floor(roll * pool.length);
+    const chosen = pool.splice(idx, 1)[0];
+    if (chosen) picked.push(chosen);
+  }
+  return { heroes: picked, nextRngState: rng };
+}
+
+function enterHeroDraftInternal(
+  state: GameState,
+  events: GameEvent[],
+  options: { readonly seed?: number; readonly startingBidder?: SeatIndex },
+): void {
+  if (options.seed !== undefined) {
+    state.rngState = options.seed >>> 0;
+  }
+  state.roundNumber += 1;
+  state.redealCount = 0;
+  if (options.startingBidder !== undefined) {
+    state.startingBidder = options.startingBidder;
+  }
+
+  for (const seat of state.seats) {
+    seat.hand = [];
+    seat.playedHandsCount = 0;
+    seat.turnResponseCount = 0;
+    seat.matchResponseMuted = false;
+    seat.lastLeadKind = null;
+  }
+  state.bottomCards = [];
+  state.revealedBottomCards = [];
+  state.tableCards = [];
+  state.tableCombo = null;
+  state.lastPlaySeat = null;
+  state.passCount = 0;
+  state.discardPile = [];
+  state.doubleReceive = null;
+  state.pendingResolve = null;
+  state.activeTableTrap = null;
+  state.activeDecrees = [];
+  state.tableRuleState = createEmptyTableRuleState();
+  state.tableBluff = null;
+  state.lastBeatenCards = [];
+  state.turnDirection = 1;
+  state.generatedCardsCount = 0;
+  state.landlordSeat = null;
+  state.introConfirmed = [false, false, false];
+  state.highestBid = 0;
+  state.highestBidder = null;
+  state.bids = [null, null, null];
+  state.bidEligibleSeats = [0, 1, 2];
+  state.bidTieRound = 0;
+  state.bidTieFloor = 0;
+  state.doubleChoices = [null, null, null];
+  state.bombCount = 0;
+  state.rocketCount = 0;
+  state.longComboSurgeCount = 0;
+  state.multiplier = 1;
+  state.settlement = null;
+
+  // Each of the 3 seats independently draws 3 distinct random heroes from all 14 (duplicates across seats allowed)
+  const d0 = drawThreeDistinctHeroes(state.rngState);
+  const d1 = drawThreeDistinctHeroes(d0.nextRngState);
+  const d2 = drawThreeDistinctHeroes(d1.nextRngState);
+  state.rngState = d2.nextRngState;
+
+  state.draftOptions = [d0.heroes, d1.heroes, d2.heroes];
+  state.draftPicks = [null, null, null];
+  state.phase = "hero_draft";
+  state.currentSeat = state.startingBidder;
+
+  events.push({
+    type: "HERO_DRAFT_STARTED",
+    roundNumber: state.roundNumber,
+    optionsBySeat: [d0.heroes.slice(), d1.heroes.slice(), d2.heroes.slice()],
+  });
+}
+
 function dealRoundInternal(
   state: GameState,
   events: GameEvent[],
-  options: { readonly isRedeal: boolean; readonly seed?: number; readonly startingBidder?: SeatIndex },
+  options: {
+    readonly isRedeal: boolean;
+    readonly seed?: number;
+    readonly startingBidder?: SeatIndex;
+    readonly keepRoundNumber?: boolean;
+  },
 ): void {
   state.phase = "dealing";
   if (options.seed !== undefined) {
     state.rngState = options.seed >>> 0;
   }
   if (!options.isRedeal) {
-    state.roundNumber += 1;
+    if (!options.keepRoundNumber) {
+      state.roundNumber += 1;
+    }
     state.redealCount = 0;
     if (options.startingBidder !== undefined) {
       state.startingBidder = options.startingBidder;
     }
   }
+  state.draftOptions = [[], [], []];
+  state.draftPicks = [null, null, null];
 
   const { deck, nextRngState } = shuffleCards(createStandardDeck(), state.rngState);
   state.rngState = nextRngState;
@@ -1096,11 +1205,18 @@ export function dispatch(
       if (state.phase !== "character_select" && state.phase !== "round_end") {
         return fail(currentState, "INVALID_PHASE", "当前阶段不可开始新局");
       }
-      dealRoundInternal(state, events, {
-        isRedeal: false,
-        seed: command.seed,
-        startingBidder: command.startingBidder,
-      });
+      if (command.skipDraft) {
+        dealRoundInternal(state, events, {
+          isRedeal: false,
+          seed: command.seed,
+          startingBidder: command.startingBidder,
+        });
+      } else {
+        enterHeroDraftInternal(state, events, {
+          seed: command.seed,
+          startingBidder: command.startingBidder,
+        });
+      }
       return { ok: true, state, events };
     }
 
@@ -1108,10 +1224,56 @@ export function dispatch(
       if (state.phase !== "round_end") {
         return fail(currentState, "INVALID_PHASE", "仅可在结算后开始下一局");
       }
-      dealRoundInternal(state, events, {
-        isRedeal: false,
-        seed: command.seed,
+      if (command.skipDraft) {
+        dealRoundInternal(state, events, {
+          isRedeal: false,
+          seed: command.seed,
+        });
+      } else {
+        enterHeroDraftInternal(state, events, {
+          seed: command.seed,
+        });
+      }
+      return { ok: true, state, events };
+    }
+
+    case "pick_draft_hero": {
+      if (state.phase !== "hero_draft") {
+        return fail(currentState, "INVALID_PHASE", "当前不在每局随机选将阶段");
+      }
+      if (state.draftPicks[command.seat] !== null) {
+        return fail(currentState, "ALREADY_DRAFTED", "本局已锁定出战角色");
+      }
+      const offered = state.draftOptions[command.seat];
+      if (!offered.includes(command.characterId)) {
+        return fail(currentState, "INVALID_DRAFT_CHOICE", "所选角色不在本局随机给出的 3 个候选中");
+      }
+
+      state.draftPicks[command.seat] = command.characterId;
+      const pickedCount = state.draftPicks.filter((p) => p !== null).length;
+      events.push({
+        type: "HERO_DRAFT_PICKED",
+        seat: command.seat,
+        characterId: command.characterId,
+        pickedCount,
+        timedOut: command.timedOut,
       });
+
+      if (
+        state.draftPicks[0] !== null &&
+        state.draftPicks[1] !== null &&
+        state.draftPicks[2] !== null
+      ) {
+        for (const s of [0, 1, 2] as const) {
+          const pickedHero = state.draftPicks[s]!;
+          state.seats[s].characterId = pickedHero;
+          state.seats[s].skillState = createInitialSkillState(pickedHero);
+        }
+        dealRoundInternal(state, events, {
+          isRedeal: false,
+          keepRoundNumber: true,
+        });
+      }
       return { ok: true, state, events };
     }
 
@@ -1305,6 +1467,7 @@ export function dispatch(
       if (
         state.landlordSeat === null ||
         state.phase === "character_select" ||
+        state.phase === "hero_draft" ||
         state.phase === "dealing" ||
         state.phase === "hero_intro" ||
         state.phase === "bidding" ||

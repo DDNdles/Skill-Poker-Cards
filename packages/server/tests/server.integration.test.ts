@@ -178,8 +178,18 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     const badCardErr = await host.waitForError();
     expect(badCardErr.code).toBe("INVALID_PAYLOAD");
 
-    // 5. Host fills seat 2 with AI and starts match -> enters hero_intro until all 3 confirm!
+    // 5. Host fills seat 2 with AI and starts match -> enters hero_draft (3 random heroes per seat) -> hero_intro -> bidding!
     hostRoom.send("fill_ai_and_start", {});
+    const hostDraft = await host.waitFor((p) => p.snapshot.phase === "hero_draft");
+    const guestDraft = await guest.waitFor((p) => p.snapshot.phase === "hero_draft");
+    expect(hostDraft.snapshot.myDraftOptions).toHaveLength(3);
+    expect(guestDraft.snapshot.myDraftOptions).toHaveLength(3);
+    expect(new Set(hostDraft.snapshot.myDraftOptions).size).toBe(3);
+    expect(new Set(guestDraft.snapshot.myDraftOptions).size).toBe(3);
+
+    hostRoom.send("pick_draft_hero", { characterId: hostDraft.snapshot.myDraftOptions[0] });
+    guestRoom.send("pick_draft_hero", { characterId: guestDraft.snapshot.myDraftOptions[0] });
+
     await host.waitFor((p) => p.snapshot.phase === "hero_intro");
     await guest.waitFor((p) => p.snapshot.phase === "hero_intro");
     hostRoom.send("confirm_intro", {});
@@ -235,6 +245,9 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
 
     const reconnectToken = room.reconnectionToken;
     room.send("fill_ai_and_start", {});
+    const draftPkt = await handle.waitFor((p) => p.snapshot.phase === "hero_draft");
+    expect(draftPkt.snapshot.myDraftOptions).toHaveLength(3);
+    room.send("pick_draft_hero", { characterId: draftPkt.snapshot.myDraftOptions[0] });
     await handle.waitFor((p) => p.snapshot.phase === "hero_intro");
     room.send("confirm_intro", {});
     await handle.waitFor((p) => p.snapshot.phase === "bidding");
@@ -266,7 +279,9 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
         continue;
       }
 
-      if (snap.phase === "hero_intro" && !snap.introConfirmed[0]) {
+      if (snap.phase === "hero_draft" && snap.myDraftPick === null && snap.myDraftOptions[0]) {
+        reconnectedRoom.send("pick_draft_hero", { characterId: snap.myDraftOptions[0] });
+      } else if (snap.phase === "hero_intro" && !snap.introConfirmed[0]) {
         reconnectedRoom.send("confirm_intro", {});
       } else if (
         snap.phase === "bidding" &&
@@ -316,17 +331,46 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     expect(handle.latest?.snapshot.phase).toBe("round_end");
     expect(handle.latest?.snapshot.settlement).not.toBeNull();
 
-    // Verify in-room character switch during round_end without leaving the match!
-    reconnectedRoom.send("select_character", { characterId: "joker_red" });
-    const switched = await handle.waitFor((p) => p.snapshot.seats[0].characterId === "joker_red");
-    expect(switched.snapshot.phase).toBe("round_end");
-    expect(switched.snapshot.seats[0].characterId).toBe("joker_red");
+    // Rematch starts Round 2 with a fresh 3-hero random draft!
     reconnectedRoom.send("rematch", {});
-    const round2 = await handle.waitFor((p) => p.snapshot.roundNumber === 2);
-    expect(round2.snapshot.seats[0].characterId).toBe("joker_red");
+    const round2 = await handle.waitFor((p) => p.snapshot.roundNumber === 2 && p.snapshot.phase === "hero_draft");
+    expect(round2.snapshot.myDraftOptions).toHaveLength(3);
+    expect(new Set(round2.snapshot.myDraftOptions).size).toBe(3);
   }, 25_000);
 
-  it("executes Charles decree_setup and Rachel lead collage draw/pick over live WebSocket", async () => {
+  it("auto-picks a draft hero when the 30s hero_draft timer expires", async () => {
+    runningServer = await createSkillPokerServer({
+      port: 0,
+      roomConfig: {
+        heroDraftTimeoutMs: 250,
+        aiThinkDelayMs: 20,
+        landlordRevealMs: 80,
+        turnTimeoutMs: 5_000,
+        bidTimeoutMs: 5_000,
+      },
+    });
+
+    const client = new ColyseusClient(runningServer.baseWsUrl);
+    const room = await client.create("skill_poker", {
+      mode: "create",
+      playerName: "超时自动选将玩家",
+      seed: 4242,
+    });
+    openRooms.push(room);
+    const handle = new TestClientHandle(room);
+    await handle.waitFor((p) => p.roomInfo.roomCode.length === 6);
+
+    room.send("fill_ai_and_start", {});
+    const draftPkt = await handle.waitFor((p) => p.snapshot.phase === "hero_draft");
+    const expectedFallback = draftPkt.snapshot.myDraftOptions[0];
+    expect(expectedFallback).toBeDefined();
+
+    // Do NOT click pick_draft_hero -> server timer auto-picks and enters hero_intro!
+    const introPkt = await handle.waitFor((p) => p.snapshot.phase === "hero_intro", 5_000);
+    expect(introPkt.snapshot.seats[0].characterId).toBe(expectedFallback);
+  }, 10_000);
+
+  it("completes multi-human hero_draft, bidding, doubling, and turn_play over live WebSocket", async () => {
     runningServer = await createSkillPokerServer({
       port: 0,
       roomConfig: {
@@ -340,102 +384,75 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     });
 
     const client = new ColyseusClient(runningServer.baseWsUrl);
-    const charlesRoom = await client.create("skill_poker", {
+    const hostRoom = await client.create("skill_poker", {
       mode: "create",
-      playerName: "房主查理",
-      characterId: "h_k_charles",
+      playerName: "房主玩家",
       seed: 12345,
     });
-    openRooms.push(charlesRoom);
-    const charles = new TestClientHandle(charlesRoom);
-    const init = await charles.waitFor((p) => p.roomInfo.roomCode.length === 6);
+    openRooms.push(hostRoom);
+    const host = new TestClientHandle(hostRoom);
+    const init = await host.waitFor((p) => p.roomInfo.roomCode.length === 6);
 
     const lookupRes = await fetch(`${runningServer.baseHttpUrl}/rooms/code/${init.roomInfo.roomCode}`);
     const lookupBody = (await lookupRes.json()) as { roomId: string };
-    const rachelRoom = await client.joinById(lookupBody.roomId, {
-      playerName: "访客拉结",
-      characterId: "d_q_rachel",
+    const guestRoom = await client.joinById(lookupBody.roomId, {
+      playerName: "访客玩家",
     });
-    openRooms.push(rachelRoom);
-    const rachel = new TestClientHandle(rachelRoom);
-    await rachel.waitFor((p) => p.roomInfo.mySeat === 1);
+    openRooms.push(guestRoom);
+    const guest = new TestClientHandle(guestRoom);
+    await guest.waitFor((p) => p.roomInfo.mySeat === 1);
 
-    charlesRoom.send("fill_ai_and_start", {});
-    await charles.waitFor((p) => p.snapshot.phase === "hero_intro");
-    await rachel.waitFor((p) => p.snapshot.phase === "hero_intro");
-    charlesRoom.send("confirm_intro", {});
-    rachelRoom.send("confirm_intro", {});
+    hostRoom.send("fill_ai_and_start", {});
+    const hostDraft = await host.waitFor((p) => p.snapshot.phase === "hero_draft");
+    const guestDraft = await guest.waitFor((p) => p.snapshot.phase === "hero_draft");
+    const hostHero = hostDraft.snapshot.myDraftOptions[0]!;
+    const guestHero = guestDraft.snapshot.myDraftOptions[0]!;
+    hostRoom.send("pick_draft_hero", { characterId: hostHero });
+    guestRoom.send("pick_draft_hero", { characterId: guestHero });
 
-    await charles.waitFor((p) => p.snapshot.phase === "bidding");
-    await rachel.waitFor((p) => p.snapshot.phase === "bidding");
-    // Simultaneous bidding: Seat 0 bids 0, Seat 1 (Rachel) bids 6 (seat 2 AI bids simultaneously -> Rachel wins or ties->runoff)
-    charlesRoom.send("place_bid", { bid: 0 });
-    rachelRoom.send("place_bid", { bid: 6 });
+    const hostIntro = await host.waitFor((p) => p.snapshot.phase === "hero_intro");
+    await guest.waitFor((p) => p.snapshot.phase === "hero_intro");
+    expect(hostIntro.snapshot.seats[0].characterId).toBe(hostHero);
+    expect(hostIntro.snapshot.seats[1].characterId).toBe(guestHero);
+    hostRoom.send("confirm_intro", {});
+    guestRoom.send("confirm_intro", {});
 
-    // If seat 2 AI also bid 6 and triggered a runoff, keep bidding 6 for Rachel until landlord decided
+    await host.waitFor((p) => p.snapshot.phase === "bidding");
+    await guest.waitFor((p) => p.snapshot.phase === "bidding");
+    hostRoom.send("place_bid", { bid: 0 });
+    guestRoom.send("place_bid", { bid: 6 });
+
     const bidDeadline = Date.now() + 6_000;
-    while (rachel.latest?.snapshot.phase === "bidding" && Date.now() < bidDeadline) {
-      if (rachel.latest.snapshot.bidEligibleSeats.includes(1) && rachel.latest.snapshot.bids[1] === null) {
-        rachelRoom.send("place_bid", { bid: 6 });
+    while (guest.latest?.snapshot.phase === "bidding" && Date.now() < bidDeadline) {
+      if (guest.latest.snapshot.bidEligibleSeats.includes(1) && guest.latest.snapshot.bids[1] === null) {
+        guestRoom.send("place_bid", { bid: 6 });
       }
       await new Promise((r) => setTimeout(r, 30));
     }
 
-    // Complete doubling phase (in case AI won random tiebreak after 2 runoffs, let all pending humans double!)
-    const dblDeadline = Date.now() + 6_000;
-    while (charles.latest?.snapshot.phase !== "decree_setup" && Date.now() < dblDeadline) {
-      const cSnap = charles.latest?.snapshot;
-      const rSnap = rachel.latest?.snapshot;
-      if (cSnap?.phase === "doubling" && cSnap.currentSeat === 0) {
-        charlesRoom.send("choose_double", { factor: 1 });
+    const playDeadline = Date.now() + 8_000;
+    while (host.latest?.snapshot.phase !== "turn_play" && Date.now() < playDeadline) {
+      const hSnap = host.latest?.snapshot;
+      const gSnap = guest.latest?.snapshot;
+      if (hSnap?.phase === "doubling" && hSnap.currentSeat === 0) hostRoom.send("choose_double", { factor: 1 });
+      if (gSnap?.phase === "doubling" && gSnap.currentSeat === 1) guestRoom.send("choose_double", { factor: 2 });
+      if (hSnap?.phase === "decree_setup" && hSnap.currentSeat === 0) {
+        hostRoom.send("choose_decree", { decreeId: decideCharlesDecree(hSnap) });
       }
-      if (rSnap?.phase === "doubling" && rSnap.currentSeat === 1) {
-        rachelRoom.send("choose_double", { factor: 2 });
+      if (gSnap?.phase === "decree_setup" && gSnap.currentSeat === 1) {
+        guestRoom.send("choose_decree", { decreeId: decideCharlesDecree(gSnap) });
+      }
+      if (hSnap?.phase === "trap_setup" && hSnap.currentSeat === 0) {
+        hostRoom.send("confirm_traps", { cardIds: decidePallasTraps(hSnap) });
+      }
+      if (gSnap?.phase === "trap_setup" && gSnap.currentSeat === 1) {
+        guestRoom.send("confirm_traps", { cardIds: decidePallasTraps(gSnap) });
       }
       await new Promise((r) => setTimeout(r, 30));
     }
 
-    const decreeSnap = await charles.waitFor((p) => p.snapshot.phase === "decree_setup");
-    expect(decreeSnap.snapshot.currentSeat).toBe(0);
-    const mySkill = decreeSnap.snapshot.seats[0].skillState;
-    expect(mySkill.kind).toBe("charles");
-    if (mySkill.kind !== "charles") throw new Error("expected charles");
-    expect(mySkill.offeredDecrees).toHaveLength(3);
-
-    // Anti-cheat: Rachel cannot see Charles's offeredDecrees before he picks
-    const rachelDecreeView = await rachel.waitFor((p) => p.snapshot.phase === "decree_setup");
-    expect(
-      rachelDecreeView.snapshot.seats[0].skillState.kind === "charles" &&
-        rachelDecreeView.snapshot.seats[0].skillState.offeredDecrees,
-    ).toEqual([]);
-
-    const chosenDecree = mySkill.offeredDecrees[0]!;
-    charlesRoom.send("choose_decree", { decreeId: chosenDecree });
-
-    // Wait for landlord's turn_play (if Rachel is landlord, test rachel_draw/pick; if AI won random 6x tiebreak, verify activeDecrees!)
-    const playSnap = await rachel.waitFor((p) => p.snapshot.phase === "turn_play");
-    expect(playSnap.snapshot.activeDecrees).toContain(chosenDecree);
-
-    if (playSnap.snapshot.landlordSeat === 1) {
-      // Rachel executes rachel_draw over WebSocket
-      rachelRoom.send("rachel_draw", {});
-      const drawn = await rachel.waitFor((p) => {
-        const sk = p.snapshot.seats[1].skillState;
-        return sk.kind === "rachel" && sk.draftPool.length === 3;
-      });
-      const rSkill = drawn.snapshot.seats[1].skillState;
-      if (rSkill.kind !== "rachel") throw new Error("expected rachel");
-
-      // Pick 1 card & play it immediately
-      const pickedId = rSkill.draftPool[0]!.id;
-      rachelRoom.send("rachel_pick", { cardIds: [pickedId] });
-      await rachel.waitFor((p) => {
-        const sk = p.snapshot.seats[1].skillState;
-        return sk.kind === "rachel" && sk.mandatoryCardIds.includes(pickedId);
-      });
-      rachelRoom.send("play_cards", { cardIds: [pickedId] });
-      const afterPlay = await rachel.waitFor((p) => p.snapshot.tableCards.some((c) => c.id === pickedId));
-      expect(afterPlay.snapshot.tableCards[0]?.id).toBe(pickedId);
-    }
+    const playSnap = await guest.waitFor((p) => p.snapshot.phase === "turn_play");
+    expect(playSnap.snapshot.phase).toBe("turn_play");
+    expect(playSnap.snapshot.landlordSeat).not.toBeNull();
   }, 20_000);
 });

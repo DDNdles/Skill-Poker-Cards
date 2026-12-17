@@ -41,7 +41,7 @@ function setupPlay(opts: {
       { characterId: opts.characters[2], isAI: true },
     ],
   });
-  let r = dispatch(base, { type: "start_round", seed, startingBidder: opts.landlordSeat });
+  let r = dispatch(base, { type: "start_round", seed, startingBidder: opts.landlordSeat, skipDraft: true });
   expect(r.ok).toBe(true);
   for (const s of [0, 1, 2] as const) {
     r = dispatch(r.state, { type: "confirm_intro", seat: s });
@@ -759,7 +759,7 @@ describe("10 new Paris-pattern character skills", () => {
         { characterId: "s_k_david", isAI: true },
       ],
     });
-    let r = dispatch(base, { type: "start_round", seed: 99, startingBidder: 0 });
+    let r = dispatch(base, { type: "start_round", seed: 99, startingBidder: 0, skipDraft: true });
     for (const s of [0, 1, 2] as const) r = dispatch(r.state, { type: "confirm_intro", seat: s });
     r = dispatch(r.state, { type: "place_bid", seat: 0, bid: 6 });
     r = dispatch(r.state, { type: "place_bid", seat: 1, bid: 0 });

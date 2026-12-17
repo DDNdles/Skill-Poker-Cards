@@ -7,6 +7,7 @@ import {
   decideCaesarReaction,
   decideCharlesDecree,
   decideDouble,
+  decideDraftHero,
   decideJudithThorn,
   decidePallasTraps,
   decideTurnAction,
@@ -29,7 +30,7 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
     });
     state = dispatch(state, { type: "set_reaction_mode", seat: 1, mode: "OFF" }).state;
     state = dispatch(state, { type: "set_reaction_mode", seat: 2, mode: "ON" }).state;
-    state = dispatch(state, { type: "start_round", seed: 2026 }).state;
+    state = dispatch(state, { type: "start_round", seed: 2026, skipDraft: true }).state;
     expect(state.phase).toBe("hero_intro");
     for (const s of [0, 1, 2] as const) {
       state = dispatch(state, { type: "confirm_intro", seat: s }).state;
@@ -77,7 +78,7 @@ describe("Perspective sanitization (anti-cheat projection)", () => {
         { characterId: "caesar", isAI: true },
       ],
     });
-    state = dispatch(state, { type: "start_round", seed: 3030, startingBidder: 0 }).state;
+    state = dispatch(state, { type: "start_round", seed: 3030, startingBidder: 0, skipDraft: true }).state;
     for (const s of [0, 1, 2] as const) {
       state = dispatch(state, { type: "confirm_intro", seat: s }).state;
     }
@@ -171,7 +172,14 @@ describe("100-match randomized 14-hero AI-vs-AI stress test", () => {
         totalSteps += 1;
         expect(steps).toBeLessThan(800);
 
-        if (state.phase === "hero_intro") {
+        if (state.phase === "hero_draft") {
+          const seat = ([0, 1, 2] as const).find((s) => state.draftPicks[s] === null)!;
+          const view = projectStateForSeat(state, seat);
+          const characterId = decideDraftHero(view);
+          res = dispatch(state, { type: "pick_draft_hero", seat, characterId });
+          expect(res.ok, res.error?.message).toBe(true);
+          state = res.state;
+        } else if (state.phase === "hero_intro") {
           const seat = ([0, 1, 2] as const).find((s) => !state.introConfirmed[s])!;
           res = dispatch(state, { type: "confirm_intro", seat });
           expect(res.ok, res.error?.message).toBe(true);

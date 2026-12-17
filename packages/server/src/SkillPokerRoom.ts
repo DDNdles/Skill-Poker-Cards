@@ -8,6 +8,7 @@ import {
   decideCaesarReaction,
   decideCharlesDecree,
   decideDouble,
+  decideDraftHero,
   decideJudithThorn,
   decideOgierInstantRevolution,
   decidePallasTraps,
@@ -29,6 +30,7 @@ import {
 import { defaultRoomRegistry, type RoomCodeRegistry } from "./roomRegistry.js";
 
 export interface SkillPokerRoomConfig {
+  readonly heroDraftTimeoutMs: number;
   readonly turnTimeoutMs: number;
   readonly bidTimeoutMs: number;
   readonly landlordRevealMs: number;
@@ -45,6 +47,7 @@ export interface SkillPokerRoomConfig {
 }
 
 export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
+  heroDraftTimeoutMs: 30_000,
   turnTimeoutMs: 30_000,
   bidTimeoutMs: 30_000,
   landlordRevealMs: 3_000,
@@ -77,7 +80,7 @@ interface SeatRuntime {
 }
 
 export interface ActiveTimerInfo {
-  readonly kind: "bid" | "turn" | "landlord_reveal" | "doubling" | "decree_setup" | "trap_setup" | "pending_resolve";
+  readonly kind: "hero_draft" | "bid" | "turn" | "landlord_reveal" | "doubling" | "decree_setup" | "trap_setup" | "pending_resolve";
   readonly seat: SeatIndex;
   readonly startedAt: number;
   readonly durationMs: number;
@@ -94,6 +97,7 @@ export class SkillPokerRoom extends Room {
   private seatMeta!: [SeatRuntime, SeatRuntime, SeatRuntime];
   private activeTimer: ReturnType<typeof setTimeout> | null = null;
   private activeTimerInfo: ActiveTimerInfo | null = null;
+  private heroDraftStartedAt: number | null = null;
   private pendingWindowMeta: {
     readonly seat: SeatIndex;
     readonly openedAt: number;
@@ -204,6 +208,14 @@ export class SkillPokerRoom extends Room {
       }
       this.fillVacantSeatsWithAI();
       this.startMatchRound();
+    });
+
+    bind("pick_draft_hero", (client, seat, payload) => {
+      this.applyGameCommand(client, {
+        type: "pick_draft_hero",
+        seat,
+        characterId: payload.characterId,
+      });
     });
 
     bind("confirm_intro", (client, seat) => {
@@ -479,6 +491,7 @@ export class SkillPokerRoom extends Room {
 
   private startMatchRound(isRematch = false): void {
     this.clearActiveTimer();
+    this.heroDraftStartedAt = null;
     this.resetRoundBudgets();
     const res = dispatch(
       this.gameState,
@@ -486,12 +499,22 @@ export class SkillPokerRoom extends Room {
     );
     if (!res.ok) return;
     this.gameState = res.state;
+    this.syncAISeatNames();
     void this.setMetadata({
       roomCode: this.roomCode,
       phase: this.gameState.phase,
     });
     void this.lock();
     this.scheduleNextAction(res.events);
+  }
+
+  private syncAISeatNames(): void {
+    for (const s of [0, 1, 2] as const) {
+      if (this.gameState.seats[s].isAI) {
+        const def = getCharacterDefinition(this.gameState.seats[s].characterId);
+        this.gameState.seats[s].name = `AI · ${def.nameZh}`;
+      }
+    }
   }
 
   private resetRoundBudgets(): void {
@@ -537,6 +560,7 @@ export class SkillPokerRoom extends Room {
         this.resetTurnBudgets();
       }
       if (ev.type === "DEALT" && ev.redealCount === 0) {
+        this.syncAISeatNames();
         this.resetRoundBudgets();
       }
     }
@@ -569,8 +593,94 @@ export class SkillPokerRoom extends Room {
     this.clearActiveTimer();
 
     const phase = this.gameState.phase;
+    if (phase !== "hero_draft") {
+      this.heroDraftStartedAt = null;
+    }
     if (phase === "character_select" || phase === "round_end") {
       if (pendingEvents.length > 0) this.broadcastState(pendingEvents);
+      return;
+    }
+
+    if (phase === "hero_draft") {
+      if (this.heroDraftStartedAt === null) {
+        this.heroDraftStartedAt = Date.now();
+      }
+      const startedAt = this.heroDraftStartedAt;
+      const totalDurationMs = this.roomConfig.heroDraftTimeoutMs;
+      const deadline = startedAt + totalDurationMs;
+
+      const pendingHumanSeat = ([0, 1, 2] as const).find(
+        (s) => this.gameState.draftPicks[s] === null && !this.isSeatAutomated(s),
+      );
+      const pendingAiSeat = ([0, 1, 2] as const).find(
+        (s) => this.gameState.draftPicks[s] === null && this.isSeatAutomated(s),
+      );
+
+      if (pendingHumanSeat !== undefined) {
+        this.activeTimerInfo = {
+          kind: "hero_draft",
+          seat: pendingHumanSeat,
+          startedAt,
+          durationMs: totalDurationMs,
+          bufferMs: 0,
+        };
+      }
+
+      if (pendingAiSeat !== undefined) {
+        const isAutoPlay = this.seatMeta[pendingAiSeat].autoPlay;
+        const aiDelayMs = Math.min(520, Math.max(15, this.roomConfig.aiThinkDelayMs));
+        if (pendingHumanSeat === undefined) {
+          this.activeTimerInfo = {
+            kind: "hero_draft",
+            seat: pendingAiSeat,
+            startedAt: Date.now(),
+            durationMs: aiDelayMs,
+            bufferMs: 0,
+          };
+        }
+        this.broadcastState(pendingEvents);
+        this.activeTimer = setTimeout(() => {
+          if (
+            this.isDisposed ||
+            this.gameState.phase !== "hero_draft" ||
+            this.gameState.draftPicks[pendingAiSeat] !== null
+          ) {
+            return;
+          }
+          const choice = decideDraftHero(projectStateForSeat(this.gameState, pendingAiSeat), {
+            conservative: isAutoPlay,
+          });
+          this.applyGameCommand(null, {
+            type: "pick_draft_hero",
+            seat: pendingAiSeat,
+            characterId: choice,
+          });
+        }, aiDelayMs);
+        return;
+      }
+
+      if (pendingHumanSeat !== undefined) {
+        const remainingMs = Math.max(50, deadline - Date.now());
+        this.broadcastState(pendingEvents);
+        this.activeTimer = setTimeout(() => {
+          if (this.isDisposed || this.gameState.phase !== "hero_draft") return;
+          for (const s of [0, 1, 2] as const) {
+            if (this.gameState.phase !== "hero_draft") break;
+            if (this.gameState.draftPicks[s] === null) {
+              const fallback = this.gameState.draftOptions[s]?.[0] ?? "lahire";
+              this.applyGameCommand(null, {
+                type: "pick_draft_hero",
+                seat: s,
+                characterId: fallback,
+                timedOut: true,
+              });
+            }
+          }
+        }, remainingMs);
+        return;
+      }
+
+      this.broadcastState(pendingEvents);
       return;
     }
 

@@ -121,6 +121,13 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("start_round"),
     seed: z.number().int().optional(),
     startingBidder: SeatIndexSchema.optional(),
+    skipDraft: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("pick_draft_hero"),
+    seat: SeatIndexSchema,
+    characterId: CharacterIdSchema,
+    timedOut: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("confirm_intro"),
@@ -214,6 +221,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("rematch"),
     seed: z.number().int().optional(),
+    skipDraft: z.boolean().optional(),
   }),
 ]);
 
@@ -229,6 +237,9 @@ export const ClientMessageSchemas = {
     ready: z.boolean(),
   }),
   fill_ai_and_start: z.object({}).optional().default({}),
+  pick_draft_hero: z.object({
+    characterId: PlayableCharacterIdSchema,
+  }),
   confirm_intro: z.object({}).optional().default({}),
   place_bid: z.object({
     bid: BidValueSchema,
@@ -282,6 +293,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("select_character"), characterId: PlayableCharacterIdSchema }),
   z.object({ type: z.literal("set_ready"), ready: z.boolean() }),
   z.object({ type: z.literal("fill_ai_and_start") }),
+  z.object({ type: z.literal("pick_draft_hero"), characterId: PlayableCharacterIdSchema }),
   z.object({ type: z.literal("confirm_intro") }),
   z.object({ type: z.literal("place_bid"), bid: BidValueSchema }),
   z.object({ type: z.literal("confirm_landlord") }),
@@ -291,7 +303,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ogier_revolution") }),
   z.object({ type: z.literal("confirm_traps"), cardIds: z.array(CardIdSchema).max(2) }),
   z.object({ type: z.literal("rachel_draw") }),
-  z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).min(1).max(3) }),
+  z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).max(3) }),
   z.object({
     type: z.literal("play_cards"),
     cardIds: z.array(CardIdSchema).min(1).max(28),
