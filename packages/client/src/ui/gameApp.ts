@@ -3362,7 +3362,7 @@ export class SkillPokerApp {
     }
 
     this.heroDraftGrid.classList.remove("is-spectate-draft");
-    this.heroDraftTitleEl.textContent = "随机三选一（可重复）";
+    this.heroDraftTitleEl.textContent = "随机三选一";
     this.heroDraftActions.hidden = false;
 
     const myOptions = snapshot.myDraftOptions.filter((id): id is PlayableCharacterId => isPlayableCharacterId(id));
