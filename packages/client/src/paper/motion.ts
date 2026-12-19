@@ -108,7 +108,13 @@ class MotionEngine {
       item._lastVisible = visible;
       style.visibility = visible ? "visible" : "hidden";
     }
-    if (!visible) return;
+    if (!visible) {
+      if (item._lastAlpha !== 0) {
+        item._lastAlpha = 0;
+        style.opacity = "0";
+      }
+      return;
+    }
 
     const nextTransform = `translate(${(x - 60).toFixed(2)}px,${(y - 86).toFixed(2)}px) rotate(${angle.toFixed(2)}deg) scale(${(Math.max(0.01, size) / 120).toFixed(4)})`;
     if (item._lastTransform !== nextTransform) {
@@ -124,18 +130,18 @@ class MotionEngine {
         item._lastFlipMode = mode;
         item.element.classList.toggle("is-flipping", mode === 1);
         if (mode === 0) {
-          item.face.style.visibility = "visible";
+          item.face.style.visibility = "";
           item.face.style.transform = "";
           item.back.style.visibility = "hidden";
           item.back.style.transform = "";
         } else if (mode === 2) {
           item.face.style.visibility = "hidden";
           item.face.style.transform = "";
-          item.back.style.visibility = "visible";
+          item.back.style.visibility = "";
           item.back.style.transform = "";
         } else {
-          item.face.style.visibility = "visible";
-          item.back.style.visibility = "visible";
+          item.face.style.visibility = "";
+          item.back.style.visibility = "";
         }
       }
       if (mode === 1) {
@@ -287,6 +293,10 @@ class MotionEngine {
       for (let tick = 0; tick < rounds; tick += 1) {
         velocity += ((target - value) * 580 - velocity * 36) * delta;
         value += velocity * delta;
+      }
+      if (axis === "alpha" && target === 0 && value <= 0.005) {
+        value = 0;
+        velocity = 0;
       }
       item.pose[axis] = value;
       item.velocity[axis] = velocity;

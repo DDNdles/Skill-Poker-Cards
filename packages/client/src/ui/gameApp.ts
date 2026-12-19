@@ -1707,7 +1707,7 @@ export class SkillPokerApp {
         motions.set(card, (item, goal) => {
           const start = { ...this.desk.stack, y: this.desk.stack.y - (54 - idx) * 0.12, alpha: 1 };
           Motion.snap(item, start);
-          item.element.style.zIndex = String(420 + idx);
+          this.setCardZIndex(item, String(420 + idx));
           Motion.fly(
             item,
             { ...goal, alpha: 1 },
@@ -1718,6 +1718,10 @@ export class SkillPokerApp {
           );
         });
       });
+      if (dealOrder.length > 0) {
+        const settleMs = 60 + (dealOrder.length - 1) * 14 + 310;
+        Motion.after(settleMs, () => this.syncZoneZIndices());
+      }
     } else if (this.pendingPlayFly || (newPlayed.length > 0 && snapshot.lastPlaySeat !== null)) {
       const prevPlayedSet = new Set(prevZones.played.map((c) => c.id));
       const flyInfo = this.pendingPlayFly;
@@ -1780,7 +1784,7 @@ export class SkillPokerApp {
                 ? null
                 : { x: startX + (goal.x - startX) * 0.34 };
 
-            item.element.style.zIndex = String(520 + (idx >= 0 ? idx : orderIdx));
+            this.setCardZIndex(item, String(520 + (idx >= 0 ? idx : orderIdx)));
             if (isDomino) {
               Motion.fly(item, goal, 300, staggerIdx * 28, 48, 28, "domino", viaPoint);
             } else if (isHeavy) {
@@ -1790,6 +1794,9 @@ export class SkillPokerApp {
             }
           });
         });
+        const maxFlightMs =
+          (isDomino ? 300 + (total - 1) * 28 : isHeavy ? 340 + (total - 1) * 18 : 330 + (total - 1) * 24) + 40;
+        Motion.after(maxFlightMs, () => this.syncZoneZIndices(["played"]));
       }
     }
 
@@ -1801,10 +1808,11 @@ export class SkillPokerApp {
         if (!anim || !newHand.includes(anim)) continue;
         motions.set(anim, (item, goal) => {
           Motion.snap(item, { ...this.desk.middle, flip: 180, alpha: 1 });
-          item.element.style.zIndex = "560";
+          this.setCardZIndex(item, "560");
           Motion.fly(item, { ...goal, alpha: 1 }, 320, 40, 68, 24);
         });
       }
+      Motion.after(380, () => this.syncZoneZIndices(["hand"]));
     }
 
     this.layout(motions);
@@ -2026,6 +2034,27 @@ export class SkillPokerApp {
     }
 
     return { ...card.pose, alpha: 0, lift: 0 };
+  }
+
+  private setCardZIndex(card: AnimatedCard, zStr: string): void {
+    const prevUi = this.cardUiCache.get(card);
+    if (!prevUi || prevUi.z !== zStr) {
+      card.element.style.zIndex = zStr;
+      if (prevUi) prevUi.z = zStr;
+    }
+  }
+
+  private syncZoneZIndices(
+    zones: readonly CardZone[] = ["discard", "left", "right", "stock", "played", "hand"],
+  ): void {
+    for (const zone of zones) {
+      const pile = this.zones[zone];
+      for (let index = 0; index < pile.length; index += 1) {
+        const card = pile[index];
+        if (!card) continue;
+        this.setCardZIndex(card, String(ZONE_DEPTHS[zone] + index));
+      }
+    }
   }
 
   private layout(
