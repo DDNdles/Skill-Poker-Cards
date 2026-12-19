@@ -17,6 +17,7 @@ import {
   isPlayableCharacterId,
   projectStateForSeat,
   sanitizeEventsForSeat,
+  standardRoundLimit,
   type ClientAction,
   type GameEvent,
   type GameState,
@@ -72,8 +73,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     const seed = options?.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
     this.state = createGameState({
       seed,
+      config: { roundLimit: standardRoundLimit(options?.roundLimit) },
       seats: [
-        { name: options?.playerName ?? "我方", characterId: hero, isAI: false, connected: true, ready: true },
+        { name: options?.playerName ?? "我方", characterId: hero, score: options?.startingChips, isAI: false, connected: true, ready: true },
         { name: `${rightDef.cardCode} ${rightDef.nameZh}`, characterId: rightHero, isAI: true, connected: true, ready: true },
         { name: `${leftDef.cardCode} ${leftDef.nameZh}`, characterId: leftHero, isAI: true, connected: true, ready: true },
       ],
@@ -264,7 +266,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     this.clearAiTimer();
     const currentId = this.state.seats[0].characterId;
     const hero: PlayableCharacterId = isPlayableCharacterId(currentId) ? currentId : "lahire";
-    void this.connect({ characterId: hero });
+    void this.connect({ characterId: hero, roundLimit: this.state.config.roundLimit, startingChips: this.state.seats[0].score });
   }
 
   sandboxTriggerDemoBomb(): void {

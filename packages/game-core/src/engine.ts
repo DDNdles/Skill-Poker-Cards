@@ -120,6 +120,7 @@ function createSeatState(seat: SeatIndex, init: CreateSeatInit | undefined, star
 
 export function createGameState(options?: CreateGameOptions): GameState {
   const config: MatchConfig = {
+    roundLimit: options?.config?.roundLimit,
     baseScore: options?.config?.baseScore ?? DEFAULT_MATCH_CONFIG.baseScore,
     maxMultiplier:
       options?.config?.maxMultiplier !== undefined
@@ -1194,6 +1195,13 @@ export function dispatch(
   }
 
   const command = parsed.data;
+  if (
+    (command.type === "start_round" || command.type === "rematch") &&
+    currentState.config.roundLimit !== undefined &&
+    currentState.roundNumber >= currentState.config.roundLimit
+  ) {
+    return fail(currentState, "MATCH_FINISHED", "本场已结束");
+  }
   const nowMs = options?.nowMs ?? Date.now();
   const state = cloneState(currentState);
   const events: GameEvent[] = [];

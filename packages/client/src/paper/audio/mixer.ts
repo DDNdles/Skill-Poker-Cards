@@ -5,12 +5,13 @@ const SLIDER_IDS = ["audio-master-volume", "audio-sfx-volume"] as const;
 
 export function bindAudioMixer(engine: PaperSoundEngine): void {
   const trigger = document.querySelector<HTMLButtonElement>("#audio-mixer-toggle");
-  const panel = document.querySelector<HTMLElement>("#audio-mixer");
+  const panel = document.querySelector<HTMLDialogElement>("#audio-mixer");
   const stage = document.querySelector<HTMLElement>("#app");
   if (!trigger || !panel || !stage) return;
 
   const close = (): void => {
     if (panel.hidden) return;
+    panel.close();
     panel.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     engine.play("ui_tap");
@@ -22,16 +23,25 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
     syncSlider("audio-sfx-volume", preferences.tracks.sfx.volume);
   };
 
-  trigger.addEventListener("click", () => {
+  const open = (home: boolean) => {
     engine.unlock();
-    panel.hidden = !panel.hidden;
-    trigger.setAttribute("aria-expanded", String(!panel.hidden));
+    panel.hidden = false;
+    panel.querySelector("h2")!.textContent = home ? "设置" : "剧场音量";
+    trigger.setAttribute("aria-expanded", String(!home));
     engine.play("ui_tap");
-    if (!panel.hidden) {
-      syncControls();
+    syncControls();
+    syncBell(engine);
+    if (home) {
+      panel.showModal();
+    } else {
+      panel.show();
       positionMixer(stage, trigger, panel);
     }
-  });
+  };
+
+  trigger.addEventListener("click", () => panel.hidden ? open(false) : close());
+  document.querySelector("#home-settings")?.addEventListener("click", () => open(true));
+  panel.addEventListener("cancel", close);
 
   panel.addEventListener("click", (event) => {
     const target = event.target;
@@ -86,7 +96,7 @@ export function bindAudioMixer(engine: PaperSoundEngine): void {
   });
 
   const reposition = (): void => {
-    if (!panel.hidden) positionMixer(stage, trigger, panel);
+    if (!panel.hidden && !panel.matches(":modal")) positionMixer(stage, trigger, panel);
   };
   window.addEventListener("resize", reposition);
   window.addEventListener("orientationchange", reposition);
@@ -104,10 +114,15 @@ function syncSlider(id: string, volume: number): void {
   if (output) output.value = `${Math.round(volume * 100)}%`;
 }
 
-function syncBell(engine: PaperSoundEngine): void {
+export function syncBell(engine: PaperSoundEngine): void {
   const bell = document.querySelector<HTMLButtonElement>("#audio-button");
   if (!bell) return;
   const enabled = engine.isEnabled;
+  const settings = document.querySelector<HTMLButtonElement>("#settings-audio");
+  if (settings) {
+    settings.textContent = enabled ? "开启" : "静音";
+    settings.setAttribute("aria-pressed", String(enabled));
+  }
   bell.setAttribute("aria-pressed", String(enabled));
   bell.title = enabled ? "关闭声音" : "开启声音";
   const caption = bell.querySelector(".caption");

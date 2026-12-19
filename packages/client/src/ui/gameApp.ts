@@ -47,6 +47,9 @@ import {
 } from "../paper/cards.js";
 import { Motion, createPose, type AnimatedCard, type CardPose, type CardZone } from "../paper/motion.js";
 import { bindAudioMixer, PaperSound } from "../paper/sound.js";
+import { syncBell } from "../paper/audio/mixer.js";
+import { StandardMatch, tally } from "../session/account.js";
+import { HomeMenu, signedChips } from "./home.js";
 import {
   PaperVfxEngine,
   type ShakeTier,
@@ -122,6 +125,10 @@ const ZONE_DEPTHS: Record<CardZone, number> = {
 
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
+}
+
+function roundLabel(view: PlayerViewState): string {
+  return view.roundLimit ? `第 ${view.roundNumber} / ${view.roundLimit} 轮` : `第 ${view.roundNumber} 局`;
 }
 
 function queryRequired<T extends Element>(selector: string): T {
@@ -291,7 +298,9 @@ export class SkillPokerApp {
   private drag: DragState | null = null;
   private desk!: DeskMetrics;
 
-  private playMode: "local" | "online" = "local";
+  private readonly home: HomeMenu | null;
+  private match: StandardMatch | null = null;
+  private readonly onlineDialog = queryRequired<HTMLDialogElement>("#online-dialog");
   private selectedHero: PlayableCharacterId = "lahire";
   private screen: ScreenState = "select";
   private visualMode = "select";
@@ -332,6 +341,7 @@ export class SkillPokerApp {
 
   constructor(options?: SkillPokerAppOptions) {
     this.spectateMode = Boolean(options?.spectate);
+    this.home = this.spectateMode || options?.externalSession ? null : new HomeMenu(this.app, isOnlineServerAvailable());
     this.app.classList.toggle("spectate-mode", this.spectateMode);
     this.setupSandboxControls();
     this.render14HeroRoster();
@@ -403,9 +413,6 @@ export class SkillPokerApp {
         this.selectedHero = def.id;
         PaperSound.play("ui_tap");
         this.updateSelectScreenUI();
-        if (this.session && this.snapshot?.phase === "character_select") {
-          void this.dispatchAction({ type: "select_character", characterId: def.id });
-        }
       });
       rosterEl.append(btn);
     }
@@ -499,6 +506,9 @@ export class SkillPokerApp {
   private readonly rulesDialog = queryRequired<HTMLDialogElement>("#rules-dialog");
 
   private bindEvents(): void {
+    this.onlineDialog.addEventListener("close", () => {
+      if (this.screen === "select" && this.session?.mode === "online") void this.returnToSelect();
+    });
     this.leaveDialog.addEventListener("close", () => {
       if (this.leaveDialog.returnValue === "leave") void this.returnToSelect();
     });
@@ -544,9 +554,11 @@ export class SkillPokerApp {
     });
     document.addEventListener("keydown", (e) => {
       PaperSound.unlock();
-      if (this.leaveDialog.open || this.rulesDialog.open) return;
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
-        if (this.heroIntroActive) {
+        if (this.screen === "select") {
+          this.home?.closeGallery();
+        } else if (this.heroIntroActive) {
           this.confirmHeroIntro();
         } else if (this.wildDraft) {
           this.cancelJokerRedWildDraft();
@@ -588,18 +600,6 @@ export class SkillPokerApp {
       },
       { spectate: this.spectateMode },
     );
-
-    // Dual-mode tabs (local vs online)
-    for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-play-mode]")) {
-      tab.addEventListener("click", () => {
-        const nextMode = tab.dataset.playMode === "online" ? "online" : "local";
-        if (nextMode === this.playMode) return;
-        this.playMode = nextMode;
-        PaperSound.play("ui_tab");
-        this.onlineStatus.textContent = "";
-        this.updateSelectScreenUI();
-      });
-    }
 
     // Bid buttons (0..6x)
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-bid]")) {
@@ -653,29 +653,28 @@ export class SkillPokerApp {
       this.showToast(`已复制房号 ${code}`);
     });
 
-    this.vfxSpeedToggle.addEventListener("click", () => {
+    const switchSpeed = () => {
       const nextSpeed = this.vfx.getSkillSpeed() === 1 ? 2 : 1;
       this.vfx.setSkillSpeed(nextSpeed);
       this.syncVfxSpeedButton();
       PaperSound.play("ui_tab");
-      this.showToast(
-        `技能动画 ${nextSpeed}×`,
-        1800,
-      );
-    });
+      if (this.screen !== "select") this.showToast(`技能动画 ${nextSpeed}×`, 1800);
+    };
+    this.vfxSpeedToggle.addEventListener("click", switchSpeed);
+    queryRequired("#settings-speed").addEventListener("click", switchSpeed);
 
     // Named actions
     const actionHandlers: Record<string, () => void> = {
       audio: () => this.toggleAudio(),
       "confirm-hero-draft": () => this.confirmHeroDraft(),
       "dismiss-hero-intro": () => this.confirmHeroIntro(),
-      "start-match": () => void this.startLocalMatch(),
+      "start-match": () => void this.startMatch(),
       "create-room": () => void this.connectOnline("create"),
       "join-room": () => void this.connectOnline("join"),
       "quick-match": () => void this.connectOnline("quick"),
       "toggle-ready": () => this.toggleLobbyReady(),
       "fill-ai-start": () => void this.dispatchAction({ type: "fill_ai_and_start" }),
-      "leave-room": () => void this.returnToSelect(),
+      "leave-room": () => this.onlineDialog.close(),
       "back-to-select": () => this.requestLeave(),
       surrender: () => this.onSurrenderClick(),
       "close-inspector": () => this.closeHeroInspector(),
@@ -712,7 +711,7 @@ export class SkillPokerApp {
         });
       },
       "judith-skip": () => void this.dispatchAction({ type: "judith_thorn", choice: "skip" }),
-      rematch: () => void this.dispatchAction({ type: "rematch" }),
+      rematch: () => this.match?.complete ? void this.startMatch() : void this.dispatchAction({ type: "rematch" }),
       "change-character": () => this.requestLeave(),
       shuffle: () => this.runSandboxAction("restart"),
       deal: () => this.runSandboxAction("restart"),
@@ -742,18 +741,18 @@ export class SkillPokerApp {
   private runSandboxAction(kind: "restart" | "bomb"): void {
     if (!this.sandboxEnabled) return;
     if (this.session instanceof LocalSessionAdapter) {
-      if (kind === "restart") this.session.sandboxRestartRound();
-      else this.session.sandboxTriggerDemoBomb();
+      if (kind === "restart") {
+        this.match = null;
+        this.session.sandboxRestartRound();
+      } else {
+        this.session.sandboxTriggerDemoBomb();
+      }
     }
   }
 
   private toggleAudio(): void {
-    const enabled = PaperSound.toggle();
-    const bell = queryRequired<HTMLButtonElement>("#audio-button");
-    bell.setAttribute("aria-pressed", String(enabled));
-    bell.title = enabled ? "关闭声音" : "开启声音";
-    const cap = bell.querySelector(".caption");
-    if (cap) cap.textContent = enabled ? "声音开" : "已静音";
+    PaperSound.toggle();
+    syncBell(PaperSound);
   }
 
   private updateSelectScreenUI(): void {
@@ -779,50 +778,30 @@ export class SkillPokerApp {
     for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-character]")) {
       btn.setAttribute("aria-pressed", String(btn.dataset.character === this.selectedHero));
     }
-    for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-play-mode]")) {
-      tab.setAttribute("aria-selected", String(tab.dataset.playMode === this.playMode));
-    }
-    const inOnlineLobby =
-      this.playMode === "online" &&
-      this.roomInfo?.mode === "online" &&
-      this.roomInfo.waitingForPlayers;
-    this.startBtn.hidden = this.playMode !== "local";
-    this.onlineBar.hidden = this.playMode !== "online" || inOnlineLobby;
-    this.lobbyPanel.hidden = !inOnlineLobby;
-    this.syncOnlineAvailability();
     this.app.dataset.hero = this.selectedHero;
   }
 
-  private isOnlineServerAvailable(): boolean {
-    return isOnlineServerAvailable();
-  }
-
-  private syncOnlineAvailability(): void {
-    const available = this.isOnlineServerAvailable();
-    const createBtn = document.querySelector<HTMLButtonElement>("#btn-create-room");
-    const joinBtn = document.querySelector<HTMLButtonElement>("#btn-join-room");
-    const quickBtn = document.querySelector<HTMLButtonElement>("#btn-quick-match");
-    if (createBtn) createBtn.disabled = !available;
-    if (joinBtn) joinBtn.disabled = !available;
-    if (quickBtn) quickBtn.disabled = !available;
-    this.roomCodeInput.disabled = !available;
-    if (!available && this.playMode === "online" && !this.onlineStatus.textContent) {
-      this.onlineStatus.textContent = "静态内测版暂仅开放「单机人机（14 位全角色）」，联机服务器即将上线";
+  private async startMatch(): Promise<void> {
+    if (!this.home) return;
+    if (this.home.playMode === "online") {
+      this.onlineBar.hidden = false;
+      this.lobbyPanel.hidden = true;
+      this.onlineStatus.textContent = "";
+      queryRequired("#online-rounds").textContent = `标准模式 · ${this.home.roundLimit} 轮，加入好友房时以房主设置为准`;
+      this.onlineDialog.showModal();
+      return;
     }
-  }
-
-  private async startLocalMatch(): Promise<void> {
     await this.teardownSession();
     const adapter = new LocalSessionAdapter();
     this.attachSession(adapter);
-    await adapter.connect({ characterId: this.selectedHero, playerName: "我方" });
+    await adapter.connect({
+      characterId: this.selectedHero, playerName: "我方",
+      startingChips: this.home.balance, roundLimit: this.home.roundLimit,
+    });
   }
 
   private async connectOnline(action: "create" | "join" | "quick"): Promise<void> {
-    if (!this.isOnlineServerAvailable()) {
-      this.onlineStatus.textContent = "静态内测版暂仅开放「单机人机（14 位全角色）」，联机服务器即将上线";
-      return;
-    }
+    if (!this.home || this.session || !isOnlineServerAvailable()) return;
     const code = this.roomCodeInput.value.trim();
     if (action === "join" && !/^[0-9]{6}$/.test(code)) {
       this.onlineStatus.textContent = "请输入 6 位数字房号";
@@ -830,23 +809,28 @@ export class SkillPokerApp {
     }
 
     this.onlineStatus.textContent = "正在连接联机服务器…";
-    await this.teardownSession();
     const adapter = new ColyseusSessionAdapter();
     this.attachSession(adapter);
 
     try {
       await adapter.connect({
         action,
+        roundLimit: this.home.roundLimit,
+        startingChips: this.home.balance,
         roomCode: action === "join" ? code : undefined,
         characterId: this.selectedHero,
         playerName: action === "create" ? "房主" : "牌友",
       });
+      if (this.session !== adapter) {
+        await adapter.disconnect();
+        return;
+      }
       this.onlineStatus.textContent = "";
     } catch (err) {
-      const message = err instanceof Error ? err.message : "连接服务器失败，请确认服务端已启动";
+      if (this.session !== adapter) return;
+      const message = err instanceof Error && /[\u4e00-\u9fff]/.test(err.message) ? err.message : "连接失败，请检查联机服务";
       this.onlineStatus.textContent = message;
       await this.teardownSession();
-      this.updateSelectScreenUI();
     }
   }
 
@@ -883,15 +867,13 @@ export class SkillPokerApp {
   }
 
   private requestLeave(): void {
-    if (this.roomInfo?.mode !== "local" || this.spectateMode) {
+    if (this.match?.complete || this.spectateMode || !this.roomInfo) {
       void this.returnToSelect();
       return;
     }
     this.resetSurrenderConfirm();
     const finished = this.screen === "result";
-    queryRequired("#leave-copy").textContent = finished
-      ? "重新入桌将从第 1 局、1,000 分开始。"
-      : "本局将结束，重新入桌从 1,000 分开始。";
+    queryRequired("#leave-copy").textContent = "已结算的筹码会保留。本场未打满，离开后不计入对局记录。";
     queryRequired("#leave-cancel").textContent = finished ? "留在牌桌" : "继续游戏";
     this.leaveDialog.returnValue = "";
     this.leaveDialog.showModal();
@@ -908,11 +890,7 @@ export class SkillPokerApp {
     this.screen = "select";
     this.visualMode = "select";
     this.lastKnownAwakened = false;
-    this.displayedScores = { player: 1000, left: 1000, right: 1000 };
-    for (const key of ["player", "left", "right"] as const) {
-      const el = document.querySelector(`#score-${key}`);
-      if (el) el.textContent = "1,000";
-    }
+    void this.home?.refresh();
     this.zones = {
       left: [],
       right: [],
@@ -939,6 +917,7 @@ export class SkillPokerApp {
     this.app.dataset.mode = "select";
     this.updateSelectScreenUI();
     this.layout();
+    this.startBtn.focus({ preventScroll: true });
   }
 
   private hideAllInlineBars(): void {
@@ -1012,6 +991,7 @@ export class SkillPokerApp {
   }
 
   private async teardownSession(): Promise<void> {
+    this.match = null;
     this.clearAlexandreHold();
     this.dismissHeroIntro();
     this.heroDraftPanel.hidden = true;
@@ -1472,6 +1452,18 @@ export class SkillPokerApp {
     const prevScreen = this.screen;
     this.snapshot = snapshot;
     this.roomInfo = roomInfo;
+    if (this.home && snapshot.phase !== "character_select") {
+      if (this.onlineDialog.open) this.onlineDialog.close();
+      if (!this.match) {
+        this.match = new StandardMatch(roomInfo.mode, snapshot.roundLimit ?? this.home.roundLimit);
+        const seats = getRelativeSeats(snapshot.viewerSeat);
+        this.displayedScores = {
+          player: this.home.balance, left: snapshot.seats[seats.left].score, right: snapshot.seats[seats.right].score,
+        };
+      }
+      const settled = this.match.settle(snapshot);
+      if (settled) this.home.saveRound(settled.delta, settled.record);
+    }
     PaperSound.updateGameState({
       phase: snapshot.phase,
       multiplier: snapshot.multiplier,
@@ -2140,9 +2132,10 @@ export class SkillPokerApp {
     const leftSeat = snapshot.seats[rel.left];
     const rightSeat = snapshot.seats[rel.right];
 
-    this.updateSelectScreenUI();
-
     this.roomHud.hidden = this.screen === "select";
+    const round = queryRequired<HTMLElement>("#table-round");
+    round.hidden = !this.match || this.screen === "draft" || this.screen === "result";
+    round.textContent = roundLabel(snapshot);
     const canSurrender =
       !this.spectateMode &&
       snapshot.landlordSeat !== null &&
@@ -2152,7 +2145,7 @@ export class SkillPokerApp {
       snapshot.phase !== "round_end";
     const exit = queryRequired<HTMLButtonElement>("#back-to-select");
     exit.hidden = this.screen === "result" && !this.spectateMode;
-    exit.textContent = roomInfo.mode === "local" ? "离开牌桌" : "返回大厅";
+    exit.textContent = "离开牌桌";
     this.surrenderBtn.hidden = !canSurrender;
     if (!canSurrender) this.resetSurrenderConfirm();
     if (this.spectateMode) {
@@ -2170,6 +2163,9 @@ export class SkillPokerApp {
     }
 
     if (roomInfo.mode === "online" && roomInfo.waitingForPlayers) {
+      this.onlineBar.hidden = true;
+      this.lobbyPanel.hidden = false;
+      queryRequired("#online-rounds").textContent = `标准模式 · ${snapshot.roundLimit ?? this.home?.roundLimit} 轮`;
       queryRequired<HTMLElement>("#lobby-room-code").textContent = `房号 ${roomInfo.roomCode ?? "------"}`;
       for (const s of [0, 1, 2] as const) {
         const slot = queryRequired<HTMLElement>(`[data-lobby-seat="${s}"]`);
@@ -2229,7 +2225,7 @@ export class SkillPokerApp {
           snapshot.currentSeat === absSeat) ||
         (snapshot.phase === "pending_resolve" && snapshot.pendingResolve?.responderSeat === absSeat);
       el.classList.toggle("is-turn", isTurn);
-      this.updateSeatScore(key, snapshot.seats[absSeat].score);
+      this.updateSeatScore(key, key === "player" && this.home ? this.home.balance : snapshot.seats[absSeat].score);
     }
 
     const multEl = queryRequired<HTMLElement>("#multiplier-value");
@@ -2268,7 +2264,7 @@ export class SkillPokerApp {
     this.syncTableRulesStrip(snapshot, selfSeat);
 
     if (this.screen === "auction") {
-      queryRequired<HTMLElement>("#round-number").textContent = `第 ${Math.max(1, snapshot.roundNumber)} 局`;
+      queryRequired<HTMLElement>("#round-number").textContent = roundLabel(snapshot);
       const isMyBid =
         snapshot.phase === "bidding" &&
         snapshot.bidEligibleSeats.includes(snapshot.viewerSeat) &&
@@ -2365,9 +2361,7 @@ export class SkillPokerApp {
       queryRequired<HTMLElement>("#result-title").textContent = s.winnerSide === "landlord" ? "地主获胜" : "农民获胜";
       queryRequired<HTMLElement>("#result-role").textContent = this.spectateMode
         ? `${selfSeat.name}（${myRole === "landlord" ? "地主" : "农民"}）`
-        : myRole === "landlord"
-          ? "地主"
-          : "农民";
+        : `${roundLabel(snapshot)} · 你是${myRole === "landlord" ? "地主" : "农民"}`;
 
       const parts = [`抢倍 ${s.bid}×`];
       if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
@@ -2399,21 +2393,21 @@ export class SkillPokerApp {
         const count = Math.max(1, s.remainingCards[landlordWon ? seat : landlord]);
         const mult = s.seatMultipliers[seat];
         const base = s.baseScore;
-        return `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${points} 分（${count} 张 × ${base} 分 × ${mult}）`;
+        return `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${points} 筹码（${count} 张 × ${base} × ${mult}）`;
       });
       const same = s.deltas[farmers[0]!] === s.deltas[farmers[1]!];
       const outcome = same
-        ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 分`
-        : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 分`).join("，");
+        ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 筹码`
+        : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 筹码`).join("，");
       const reason = s.surrenderedBy != null ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · ` : "";
       queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
-      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, `地主合计 ${s.deltas[landlord]} 分`].join("\n");
+      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, `地主合计 ${signedChips(s.deltas[landlord])} 筹码`].join("\n");
 
-      queryRequired<HTMLElement>("#result-delta").textContent = `${myDelta >= 0 ? "+" : ""}${myDelta}`;
-      queryRequired<HTMLElement>("#result-total").textContent = selfSeat.score.toLocaleString("en-US");
+      queryRequired<HTMLElement>("#result-delta").textContent = signedChips(myDelta);
+      queryRequired<HTMLElement>("#result-total").textContent = (this.home?.balance ?? selfSeat.score).toLocaleString("en-US");
       queryRequired<HTMLElement>("#result-factor").textContent = `×${myEffectiveMult}`;
 
-      this.renderResultHeroPicker(snapshot, roomInfo);
+      this.renderMatchResult(snapshot, roomInfo);
     }
 
     this.syncInteractionControls(snapshot);
@@ -3421,6 +3415,7 @@ export class SkillPokerApp {
 
   private syncVfxSpeedButton(): void {
     const speed = this.vfx.getSkillSpeed();
+    queryRequired("#settings-speed").textContent = `${speed}×`;
     this.vfxSpeedToggle.dataset.speed = String(speed);
     const label = this.vfxSpeedToggle.querySelector("span");
     if (label) label.textContent = `动画 ${speed}×`;
@@ -3428,7 +3423,7 @@ export class SkillPokerApp {
 
   private renderHeroDraft(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
     const pickedCount = snapshot.draftPicked.filter(Boolean).length;
-    this.heroDraftRoundEl.textContent = `第 ${snapshot.roundNumber} 局 · 限时选将`;
+    this.heroDraftRoundEl.textContent = `${roundLabel(snapshot)} · 限时选将`;
     this.heroDraftProgressEl.textContent = `已锁定 ${pickedCount}/3`;
     this.heroDraftPanel.hidden = false;
 
@@ -3638,7 +3633,7 @@ export class SkillPokerApp {
     const confirmedCount = snapshot.introConfirmed.filter(Boolean).length;
     const myConfirmed = snapshot.introConfirmed[snapshot.viewerSeat];
 
-    this.heroIntroRoundEl.textContent = `第 ${snapshot.roundNumber} 局`;
+    this.heroIntroRoundEl.textContent = roundLabel(snapshot);
     this.heroIntroGrid.replaceChildren(
       ...entries.map(({ seat, tag, isSelf }) => {
         const seatView = snapshot.seats[seat];
@@ -3719,27 +3714,26 @@ export class SkillPokerApp {
     delete this.app.dataset.intro;
   }
 
-  private renderResultHeroPicker(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
-    // Per-round hero selection now happens in the 30s 3-hero random draft at the start of every round.
-    const picker = document.querySelector<HTMLElement>("#result-hero-picker");
-    if (picker) picker.hidden = true;
-    if (this.spectateMode) return;
-
-    const mySeat = snapshot.seats[snapshot.viewerSeat];
-    if (roomInfo.mode === "online" && roomInfo.humanCount > 1) {
-      const humanSeats = snapshot.seats.filter((s) => !s.isAI);
+  private renderMatchResult(snapshot: PlayerViewState, roomInfo: SessionRoomInfo): void {
+    if (!this.match) return;
+    const { wins, delta } = tally(this.match.rounds);
+    const humanSeats = snapshot.seats.filter(s => !s.isAI && s.connected);
+    const summary = queryRequired<HTMLElement>("#match-summary");
+    summary.hidden = false;
+    summary.textContent = `${this.match.complete ? "全场结束" : "本场累计"} · ${wins} 胜 ${this.match.rounds.length - wins} 负 · ${signedChips(delta)} 筹码`;
+    this.rematchBtn.hidden = this.match.complete && roomInfo.mode === "online";
+    this.rematchBtn.disabled = false;
+    if (this.match.complete) {
+      this.rematchBtnLabel.textContent = "再来一把";
+    } else if (roomInfo.mode === "online" && humanSeats.length > 1) {
       const readyHumans = humanSeats.filter((s) => s.ready).length;
-      if (mySeat.ready) {
-        this.rematchBtn.disabled = true;
-        this.rematchBtnLabel.textContent = `已准备 (${readyHumans}/${humanSeats.length})`;
-      } else {
-        this.rematchBtn.disabled = false;
-        this.rematchBtnLabel.textContent = `准备下一局 (${readyHumans}/${humanSeats.length})`;
-      }
+      this.rematchBtn.disabled = snapshot.seats[snapshot.viewerSeat].ready;
+      this.rematchBtnLabel.textContent = `${this.rematchBtn.disabled ? "已准备" : "准备下一轮"} (${readyHumans}/${humanSeats.length})`;
     } else {
-      this.rematchBtn.disabled = false;
-      this.rematchBtnLabel.textContent = "再来一局";
+      this.rematchBtnLabel.textContent = "下一轮";
     }
+    this.rematchBtn.title = this.rematchBtnLabel.textContent;
+    this.rematchBtn.setAttribute("aria-label", this.rematchBtnLabel.textContent);
   }
 
   private cancelCharlesSwitch(): void {
@@ -5246,7 +5240,8 @@ export class SkillPokerApp {
       getState: () => ({
         screen: this.screen,
         mode: this.visualMode,
-        playMode: this.playMode,
+        playMode: this.home?.playMode ?? "local",
+        roundLimit: this.match?.limit ?? this.home?.roundLimit,
         hero: this.selectedHero,
         selected: [...this.selectedIds],
         cutTargets: [...this.cutTargetIds],

@@ -141,6 +141,8 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     const hostRoom = await client.create("skill_poker", {
       mode: "create",
       playerName: "房主拉海尔",
+      roundLimit: 10,
+      startingChips: 2000,
       characterId: "lahire",
       seed: 777,
     });
@@ -158,12 +160,17 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
 
     const guestRoom = await client.joinById(lookupBody.roomId, {
       playerName: "访客凯撒",
+      roundLimit: 20,
+      startingChips: -300,
       characterId: "caesar",
     });
     openRooms.push(guestRoom);
     const guest = new TestClientHandle(guestRoom);
     const guestInit = await guest.waitFor((p) => p.roomInfo.mySeat === 1);
     expect(guestInit.roomInfo.humanCount).toBe(2);
+    expect(guestInit.snapshot.roundLimit).toBe(10);
+    expect(guestInit.snapshot.seats[0].score).toBe(2000);
+    expect(guestInit.snapshot.seats[1].score).toBe(-300);
 
     // 4. Invalid command interception (non-host fill_ai_and_start + invalid Zod payload)
     guestRoom.send("fill_ai_and_start", {});
@@ -181,6 +188,7 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
     // 5. Host fills seat 2 with AI and starts match -> enters hero_draft (3 random heroes per seat) -> hero_intro -> bidding!
     hostRoom.send("fill_ai_and_start", {});
     const hostDraft = await host.waitFor((p) => p.snapshot.phase === "hero_draft");
+    expect(hostDraft.snapshot.seats[1].score).toBe(-300);
     const guestDraft = await guest.waitFor((p) => p.snapshot.phase === "hero_draft");
     expect(hostDraft.snapshot.myDraftOptions).toHaveLength(3);
     expect(guestDraft.snapshot.myDraftOptions).toHaveLength(3);
@@ -216,6 +224,55 @@ describe("SkillPokerServer authoritative multiplayer integration", () => {
       rooms: number;
     };
     expect(healthAfter.rooms).toBe(1);
+  }, 20_000);
+
+  it("continues past a departing player, then closes the match after five settlements", async () => {
+    runningServer = await createSkillPokerServer({
+      port: 0,
+      roomConfig: { aiThinkDelayMs: 15, landlordRevealMs: 2000 },
+    });
+    const client = new ColyseusClient(runningServer.baseWsUrl);
+    const host = new TestClientHandle(await client.create("skill_poker", { roundLimit: 5, seed: 345 }));
+    openRooms.push(host.room);
+    const guest = new TestClientHandle(await client.joinById(host.room.roomId, { roundLimit: 10 }));
+    openRooms.push(guest.room);
+    await host.waitFor(p => p.roomInfo.humanCount === 2);
+    host.room.send("fill_ai_and_start", {});
+    for (let i = 1; i <= 5; i++) {
+      const players = i === 1 ? [host, guest] : [host];
+      for (const player of players) {
+        const draft = await player.waitFor(p => p.snapshot.phase === "hero_draft" && p.snapshot.roundNumber === i);
+        expect(draft.snapshot.roundLimit).toBe(5);
+        player.room.send("pick_draft_hero", { characterId: draft.snapshot.myDraftOptions[0] });
+      }
+      for (const player of players) {
+        await player.waitFor(p => p.snapshot.phase === "hero_intro");
+        player.room.send("confirm_intro", {});
+      }
+      for (const player of players) {
+        await player.waitFor(p => p.snapshot.phase === "bidding");
+        player.room.send("place_bid", { bid: player === host ? 6 : 0 });
+      }
+      // Respond to any tied bids without depending on which hero the AI picked.
+      while (true) {
+        const { snapshot } = await host.waitFor(p => p.snapshot.phase === "landlord_reveal" ||
+          (p.snapshot.bidTieRound > 0 && p.snapshot.bidEligibleSeats.includes(0) && p.snapshot.bids[0] === null));
+        if (snapshot.phase === "landlord_reveal") break;
+        host.room.send("place_bid", { bid: 0 });
+        await host.waitFor(p => p.snapshot.phase !== "bidding" || p.snapshot.bids[0] !== null ||
+          p.snapshot.bidTieRound !== snapshot.bidTieRound);
+      }
+      host.room.send("surrender", {});
+      await host.waitFor(p => p.snapshot.phase === "round_end");
+      host.room.send("rematch", {});
+      if (i === 1) {
+        await guest.waitFor(p => p.snapshot.phase === "round_end" && p.snapshot.seats[0].ready);
+        await guest.room.leave(true);
+      }
+    }
+    expect((await host.waitForError()).code).toBe("MATCH_FINISHED");
+    expect(host.latest?.snapshot.phase).toBe("round_end");
+    expect(host.latest?.snapshot.roundNumber).toBe(5);
   }, 20_000);
 
   it("completes a full online match with AI fill and recovers cleanly from unconsented disconnect", async () => {

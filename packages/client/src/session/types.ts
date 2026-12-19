@@ -5,6 +5,7 @@ import type {
   GameEvent,
   PlayableCharacterId,
   PlayerViewState,
+  RoundLimit,
   SeatIndex,
 } from "@skill-poker/game-core";
 
@@ -44,6 +45,8 @@ export interface SessionRoomInfo {
 }
 
 export interface SessionConnectOptions {
+  readonly roundLimit?: RoundLimit;
+  readonly startingChips?: number;
   readonly action?: "create" | "join" | "quick" | "reconnect";
   readonly roomCode?: string;
   readonly characterId?: PlayableCharacterId;

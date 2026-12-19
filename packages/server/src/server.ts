@@ -102,7 +102,7 @@ export async function createSkillPokerServer(
     transport: new WebSocketTransport({ server: httpServer }),
   });
 
-  gameServer.define("skill_poker", SkillPokerRoom, { config: roomConfig });
+  gameServer.define("skill_poker", SkillPokerRoom, { config: roomConfig }).filterBy(["mode", "roundLimit"]);
 
   const requestedPort = options?.port ?? Number(process.env.PORT ?? 2567);
   const requestedHost = options?.host ?? process.env.HOST ?? "127.0.0.1";

@@ -120,6 +120,8 @@ export class ColyseusSessionAdapter implements GameSessionAdapter {
     const joinPayload = {
       characterId: options?.characterId ?? "lahire",
       playerName: options?.playerName,
+      roundLimit: options?.roundLimit ?? 5,
+      startingChips: options?.startingChips,
     };
 
     if (action === "reconnect") {

@@ -157,6 +157,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     viewerSeat,
     phase: state.phase,
     roundNumber: state.roundNumber,
+    roundLimit: state.config.roundLimit,
     redealCount: state.redealCount,
     currentSeat: state.currentSeat,
     turnDirection: state.turnDirection,

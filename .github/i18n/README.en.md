@@ -56,7 +56,7 @@
 # 1. Install workspace dependencies
 pnpm install
 
-# 2. Launch the web client (boots in Local AI mode — playable with zero server setup)
+# 2. Open the home screen (Local AI is selected by default and needs no server)
 pnpm dev:client
 
 # 3. Optional: start the Colyseus authoritative server for online rooms (default port 2567)
@@ -75,11 +75,19 @@ pnpm test        # Run core rule/skill unit tests, 50-game AI stress test, and s
 
 ## Gameplay & Cast
 
+### Standard mode
+
+Choose **5, 10, or 20 rounds** on the home screen and start a match. Pick one of three randomly drawn heroes each round. Open the standard mode selector to switch between local AI and multiplayer. Friends join for the host’s chosen length. Quick match groups players by round count.
+
+Device accounts start with **1,000 chips**. Check in once per local calendar day for another **1,000**. Each round updates your balance, and you can keep playing at zero or below. Completed matches appear in the history with each round’s hero, side, result, and chip change. Leaving early keeps settled chips and skips the match entry.
+
+The account and history live in IndexedDB for this browser profile and site origin. Other browsers and origins have separate saves. Clearing site data removes the save. Other players at your table can see your chip balance. Your account ID and history stay on this device.
+
 ### Mode Roadmap
 
 | Mode | Status | Scope |
 | :--- | :---: | :--- |
-| **Mode 1 · Skill Dou Dizhu** | **Active Demo** | Classic 3-player 54-card Dou Dizhu + active/passive character skills + `pending_resolve` interrupt window, playable via Local AI or Colyseus online rooms |
+| **Standard · Skill Dou Dizhu** | **Available** | Classic 3-player 54-card Dou Dizhu + active/passive character skills + `pending_resolve` interrupt window, playable via Local AI or Colyseus online rooms |
 | **Mode 2 · Hyper Variant** | Planned | Over-the-top combo variants (e.g., 5-of-a-kind bombs, 4-Joker rockets); intentionally deferred until Mode 1 core loop is finalized |
 | **Mode 3 · Genre Mashups** | Future | Hybrid rulesets blending Skill Dou Dizhu with roguelike drafting, chess/Go, Mahjong, or tabletop mechanics |
 

@@ -173,6 +173,33 @@
           <path fill="var(--card)" filter="url(#layer)" d="M50 24 72 48 50 72 28 48Z"/>
           <use href="#glint" x="50" y="48" fill="var(--red)"/>
         </symbol>
+        <symbol id="ledger" viewBox="0 0 100 100">
+          <path fill="var(--mint)" d="M16 17 77 10 89 85 22 94Z"/>
+          <path fill="var(--blue)" d="M12 10H81V88H12Z"/>
+          <path fill="var(--card)" filter="url(#layer)" d="M18 16H75V81H18Z"/>
+          <path fill="var(--red)" filter="url(#layer)" d="M27 48H37V71H27ZM42 39H52V71H42ZM57 30H67V71H57Z"/>
+          <path fill="var(--mint)" filter="url(#layer)" d="M31 8H40V4H53V8H62V20H31Z"/>
+        </symbol>
+        <symbol id="cog" viewBox="0 0 100 100">
+          <path fill="var(--blue)" d="M41 5H59L62 16 70 19 80 14 92 28 85 37 88 45 97 48 94 66 82 66 77 74 80 85 64 93 57 84H44L36 93 20 85 23 74 18 66 6 66 3 48 13 45 16 36 9 27 21 14 31 19 38 16Z"/>
+          <circle cx="50" cy="50" r="26" fill="var(--mint)" filter="url(#layer)"/>
+          <circle cx="50" cy="50" r="16" fill="var(--card)"/>
+          <use href="#D" x="39" y="39" width="22" height="22" fill="var(--red)"/>
+        </symbol>
+        <symbol id="door" viewBox="0 0 100 100">
+          <path fill="var(--blue)" d="M12 11H68V87H12Z"/>
+          <path fill="var(--mint)" filter="url(#layer)" d="M12 11 49 5V94L12 87Z"/>
+          <circle fill="var(--blue)" cx="39" cy="52" r="4"/>
+          <path fill="var(--card)" d="M53 41H73V28L99 51 73 75V61H53Z"/>
+          <path fill="var(--red)" filter="url(#layer)" d="M54 45H77V36L94 51 77 66V57H54Z"/>
+        </symbol>
+        <symbol id="calendar" viewBox="0 0 90 90">
+          <path fill="var(--blue)" d="M5 17H83V82H5Z"/>
+          <path fill="var(--card)" d="M9 22H79V77H9Z"/>
+          <path fill="var(--red)" d="M5 15H83V34H5Z"/>
+          <path stroke="var(--blue)" stroke-width="8" d="M23 6V24M65 6V24"/>
+          <path stroke="var(--red)" stroke-width="8" fill="none" d="M24 54 39 65 63 42"/>
+        </symbol>
         <symbol id="paper-clock" viewBox="0 0 112 118">
           <!-- Bottom angled cut-paper feet -->
           <path fill="var(--blue)" d="M26 95 16 112 31 114 39 98Z"/>
@@ -202,7 +229,7 @@
         </symbol>
       </defs>
     </svg>
-    <main class="stage" id="app" data-screen="select" data-mode="select" data-hero="lahire" aria-label="Skill Poker Cards">
+    <main class="stage" id="app" data-screen="select" data-mode="select" data-menu="home" data-hero="lahire" aria-label="Skill Poker Cards">
       <dialog id="leave-dialog" class="paper-dialog" aria-labelledby="leave-title" aria-describedby="leave-copy">
         <h2 id="leave-title">离开牌桌？</h2>
         <p id="leave-copy"></p>
@@ -220,8 +247,9 @@
         <h1 class="wordmark" aria-label="Skill Poker"><svg class="paper" aria-hidden="true"><use href="#fan"/></svg><span>SKILL<b>POKER</b></span></h1>
         <div class="room-hud" id="room-hud" hidden>
           <span class="paper-pill room-code-pill" id="room-code-pill" hidden></span>
-          <button class="paper-pill surrender-pill" id="btn-surrender" data-action="surrender" type="button" title="本局投降认输" hidden>投降</button>
-          <button class="paper-pill exit-pill" id="back-to-select" data-action="back-to-select" type="button" title="返回选角大厅">返回大厅</button>
+          <button class="paper-pill surrender-pill" id="btn-surrender" data-action="surrender" type="button" title="本轮投降认输" hidden>投降</button>
+          <button class="paper-pill exit-pill" id="back-to-select" data-action="back-to-select" type="button" title="返回首页">返回首页</button>
+          <span id="table-round" hidden></span>
         </div>
       </header>
 
@@ -271,18 +299,18 @@
           <circle cx="8" cy="18" r="2"/>
         </svg>
       </button>
-      <section
+      <dialog
         class="audio-mixer"
         id="audio-mixer"
         aria-labelledby="audio-mixer-title"
-        aria-label="音量调节"
         hidden
       >
         <div class="audio-mixer-card">
           <div class="audio-mixer-heading">
-            <h2 id="audio-mixer-title">剧场音量</h2>
-            <button class="audio-mixer-close" type="button" data-audio-close aria-label="关闭音量调节">×</button>
+            <h2 id="audio-mixer-title">设置</h2>
+            <button class="audio-mixer-close" type="button" data-audio-close aria-label="关闭设置">×</button>
           </div>
+          <div class="home-setting"><span>游戏声音</span><button id="settings-audio" type="button" data-action="audio" class="paper-btn">开启</button></div>
           <label class="audio-slider-row" for="audio-master-volume">
             <span>总音量</span>
             <input id="audio-master-volume" type="range" min="0" max="1" step="0.01" />
@@ -293,22 +321,125 @@
             <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" />
             <output data-audio-value="audio-sfx-volume">76%</output>
           </label>
+          <div class="home-setting"><span>技能动画</span><button id="settings-speed" type="button" class="paper-btn">1×</button></div>
         </div>
+      </dialog>
+
+      <section class="home-screen" aria-labelledby="home-title" hidden>
+        <div class="home-account">
+          <div class="account-slip">
+            <div class="device-name">本机牌手<small id="device-id"></small></div>
+            <div class="home-balance" aria-label="我的筹码" aria-live="polite">
+              <svg class="paper" aria-hidden="true"><use href="#chips"/></svg>
+              <strong id="home-chips">…</strong>
+            </div>
+          </div>
+          <button type="button" class="prop check-in" id="home-check-in" disabled>
+            <svg class="paper" aria-hidden="true"><use href="#calendar"/></svg>
+            <span id="check-in-label">每日签到<small>+1,000</small></span>
+          </button>
+          <span id="account-warning" role="status" hidden>本机存储不可用，仅本次有效</span>
+        </div>
+        <div class="home-layout">
+          <div class="home-art" aria-hidden="true">
+            <svg class="court-backdrop" viewBox="0 0 640 540">
+              <path fill="var(--mint)" d="M47 388 91 144 185 181 255 32 338 99 450 45 472 155 594 113 546 417 283 476Z"/>
+              <path fill="none" stroke="var(--card)" stroke-width="2" stroke-dasharray="8 6" d="M60 381 99 160 190 197 259 49 337 112 442 61 464 170 580 130 536 405"/>
+              <g transform="rotate(-18 253 409)" filter="url(#layer)">
+                <rect x="98" y="103" width="227" height="318" rx="12" fill="var(--card)"/>
+                <rect x="107" y="112" width="209" height="300" rx="7" fill="none" stroke="var(--red)" stroke-width="3"/>
+                <text x="120" y="158" font-size="46" fill="var(--red)">K</text>
+                <use href="#D" x="117" y="165" width="38" height="38" fill="var(--red)"/>
+              </g>
+              <g transform="rotate(18 387 409)" filter="url(#layer)">
+                <rect x="315" y="103" width="227" height="318" rx="12" fill="var(--card)"/>
+                <rect x="324" y="112" width="209" height="300" rx="7" fill="none" stroke="var(--blue)" stroke-width="3"/>
+                <text x="485" y="158" font-size="46" fill="var(--blue)">Q</text>
+                <use href="#S" x="484" y="165" width="38" height="38" fill="var(--blue)"/>
+              </g>
+              <use href="#H" x="118" y="43" width="52" height="52" fill="var(--red)" transform="rotate(-16 144 70)" filter="url(#layer)"/>
+              <use href="#C" x="504" y="40" width="49" height="49" fill="var(--blue)" transform="rotate(19 528 65)" filter="url(#layer)"/>
+              <use href="#D" x="575" y="319" width="43" height="52" fill="var(--red)" transform="rotate(13 597 345)" filter="url(#layer)"/>
+              <use href="#S" x="15" y="303" width="48" height="48" fill="var(--blue)" transform="rotate(-21 39 327)" filter="url(#layer)"/>
+              <path fill="var(--red)" d="M44 230 7 216 15 205ZM39 245 4 249 4 237ZM589 235 624 207 633 220ZM594 250 633 244 630 257Z"/>
+              <use href="#glint" x="194" y="32" fill="var(--blue)"/>
+              <use href="#glint" x="574" y="90" fill="var(--red)"/>
+              <use href="#stand" x="34" y="379" width="572" height="137" color="var(--blue)" class="paper"/>
+            </svg>
+            <img class="court-king" src="/assets/characters/caesar.svg" alt="" />
+            <img class="court-queen" src="/assets/characters/s-q-pallas.svg" alt="" />
+            <img class="court-jack" src="/assets/characters/la-hire.svg" alt="" />
+          </div>
+          <div class="home-play">
+            <h2 id="home-title"><span>技能</span>斗地主</h2>
+            <div class="home-options">
+              <button id="choose-mode" type="button" aria-haspopup="dialog" title="模式选择">
+                <svg aria-hidden="true"><use href="#fan"/></svg>
+                <strong>标准模式</strong><span id="current-play-mode">单机人机</span>
+                <svg aria-hidden="true" viewBox="0 0 22 14"><path fill="currentColor" d="M0 2 3 0 11 7 19 0 22 2 11 14Z"/></svg>
+              </button>
+              <div class="round-options" role="group" aria-label="每把轮数">
+                <button type="button" data-rounds="5" aria-pressed="true">5 轮</button>
+                <button type="button" data-rounds="10" aria-pressed="false">10 轮</button>
+                <button type="button" data-rounds="20" aria-pressed="false">20 轮</button>
+              </div>
+            </div>
+            <button class="prop ribbon" id="start-match" data-action="start-match" type="button">
+              <svg class="paper" aria-hidden="true"><use href="#ribbon"/></svg><span>开始游戏</span>
+            </button>
+            <nav class="home-nav" aria-label="主菜单">
+              <button class="prop" type="button" id="home-gallery"><svg class="paper" aria-hidden="true"><use href="#book"/></svg><span class="caption">角色图鉴</span></button>
+              <button class="prop" type="button" id="home-history"><svg class="paper" aria-hidden="true"><use href="#ledger"/></svg><span class="caption">对局记录</span></button>
+              <button class="prop" type="button" id="home-settings"><svg class="paper" aria-hidden="true"><use href="#cog"/></svg><span class="caption">设置</span></button>
+              <button class="prop" type="button" id="home-exit"><svg class="paper" aria-hidden="true"><use href="#door"/></svg><span class="caption">退出游戏</span></button>
+            </nav>
+          </div>
+        </div>
+      </section>
+
+      <dialog id="mode-dialog" class="menu-dialog" aria-labelledby="mode-title">
+        <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
+        <h2 id="mode-title">模式选择</h2>
+        <div class="standard-note">
+          <svg class="paper" aria-hidden="true"><use href="#fan"/></svg>
+          <div><strong>标准模式</strong><p>三人斗地主，每轮从三位角色中任选一位。</p></div>
+        </div>
+        <div class="play-choices">
+          <button type="button" data-play-mode="local" aria-pressed="true">单机人机</button>
+          <button type="button" data-play-mode="online" aria-pressed="false">多人联机</button>
+        </div>
+        <p id="mode-restriction" hidden>当前站点尚未开放联机。</p>
+      </dialog>
+
+      <dialog id="history-dialog" class="menu-dialog" aria-labelledby="history-title">
+        <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
+        <h2 id="history-title">对局记录</h2>
+        <div id="match-history"></div>
+      </dialog>
+
+      <dialog id="exit-dialog" class="paper-dialog" aria-labelledby="exit-title">
+        <h2 id="exit-title">退出游戏？</h2>
+        <p>已结算的筹码和对局记录保留在本机。</p>
+        <form method="dialog">
+          <button autofocus>取消</button><button value="leave">退出游戏</button>
+        </form>
+      </dialog>
+      <section class="exit-screen" hidden>
+        <svg class="paper" aria-hidden="true"><use href="#fan"/></svg>
+        <h2>已退出游戏</h2>
+        <p>可以关闭此页面了。</p>
+        <button class="paper-btn" type="button" id="return-home">返回首页</button>
       </section>
 
       <section class="character-screen" aria-labelledby="character-title">
         <div class="selection-heading">
-          <h2 id="character-title">巴黎宫廷</h2>
-          <div class="mode-tabs" role="tablist" aria-label="对局模式">
-            <button type="button" class="mode-tab" role="tab" data-play-mode="local" aria-selected="true">单机人机</button>
-            <button type="button" class="mode-tab" role="tab" data-play-mode="online" aria-selected="false">多人联机</button>
-          </div>
+          <h2 id="character-title">角色图鉴</h2>
         </div>
 
         <div class="paris-select-stage">
           <div class="hero-showcase" id="hero-showcase" data-accent="blue">
             <div class="showcase-standee">
-              <svg class="platform paper" aria-hidden="true"><use href="#stand"/></svg>
+              <svg class="platform paper" viewBox="0 0 330 78" aria-hidden="true"><use href="#stand"/></svg>
               <span class="theatre"><img class="paper" id="showcase-art" src="/assets/characters/la-hire.svg" alt="拉海尔" /></span>
               <span class="ribbon chosen"><svg class="paper"><use href="#ribbon"/></svg><span>角色图鉴</span></span>
             </div>
@@ -337,10 +468,15 @@
           <i></i><i></i><i></i><i></i><i></i><i></i>
         </div>
 
-        <button class="prop ribbon start" id="start-match" data-action="start-match" type="button" title="坐上牌桌" aria-label="坐上牌桌">
-          <svg class="paper"><use href="#ribbon"/></svg><span>坐上牌桌</span>
+        <button class="prop ribbon start" id="gallery-back" type="button">
+          <svg class="paper"><use href="#ribbon"/></svg><span>返回首页</span>
         </button>
+      </section>
 
+      <dialog id="online-dialog" class="menu-dialog" aria-labelledby="online-title">
+        <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
+        <h2 id="online-title">多人联机</h2>
+        <p id="online-rounds"></p>
         <div class="online-bar" id="online-bar" hidden>
           <button type="button" class="paper-btn primary" id="btn-create-room" data-action="create-room">创建好友房</button>
           <div class="join-group">
@@ -351,23 +487,20 @@
           <span class="online-status" id="online-status" role="status" aria-live="polite"></span>
         </div>
 
-        <section class="phase-panel lobby-panel" id="lobby-panel" hidden aria-labelledby="lobby-title">
-          <div class="sheet">
-            <div class="phase-topline"><span id="lobby-room-code">房号 ------</span></div>
-            <h2 id="lobby-title">好友房间</h2>
-            <div class="lobby-seats" id="lobby-seats">
-              <div class="lobby-seat" data-lobby-seat="0"><span>席位 1</span><strong>等待入座</strong><small></small></div>
-              <div class="lobby-seat" data-lobby-seat="1"><span>席位 2</span><strong>等待入座</strong><small></small></div>
-              <div class="lobby-seat" data-lobby-seat="2"><span>席位 3</span><strong>等待入座</strong><small></small></div>
-            </div>
-            <div class="lobby-actions">
-              <button type="button" class="paper-btn" id="btn-lobby-ready" data-action="toggle-ready">准备</button>
-              <button type="button" class="paper-btn primary" id="btn-fill-ai" data-action="fill-ai-start">AI 补齐开局</button>
-              <button type="button" class="paper-btn ghost" id="btn-leave-room" data-action="leave-room">离开房间</button>
-            </div>
+        <section id="lobby-panel" hidden aria-label="好友房间">
+          <div class="phase-topline"><span id="lobby-room-code">房号 ------</span></div>
+          <div class="lobby-seats" id="lobby-seats">
+            <div class="lobby-seat" data-lobby-seat="0"><span>席位 1</span><strong>等待入座</strong><small></small></div>
+            <div class="lobby-seat" data-lobby-seat="1"><span>席位 2</span><strong>等待入座</strong><small></small></div>
+            <div class="lobby-seat" data-lobby-seat="2"><span>席位 3</span><strong>等待入座</strong><small></small></div>
+          </div>
+          <div class="lobby-actions">
+            <button type="button" class="paper-btn" id="btn-lobby-ready" data-action="toggle-ready">准备</button>
+            <button type="button" class="paper-btn primary" id="btn-fill-ai" data-action="fill-ai-start">AI 补齐开局</button>
+            <button type="button" class="paper-btn ghost" id="btn-leave-room" data-action="leave-room">离开房间</button>
           </div>
         </section>
-      </section>
+      </dialog>
 
       <nav class="tools" id="tools-bar" aria-label="工作台道具">
         <button class="prop sandbox-only" data-action="shuffle" type="button" title="洗牌并重新叫地主" aria-label="洗牌 SHUFFLE" hidden>
@@ -550,7 +683,7 @@
           <span class="paper"><img id="player-art" src="/assets/characters/la-hire.svg#bust" alt="拉海尔" /></span>
           <span class="landlord-crown">地主</span>
         </div>
-        <div class="purse" aria-label="我的积分"><svg class="paper"><use href="#chips"/></svg><strong id="score-player">1,000</strong><span></span></div>
+        <div class="purse" aria-label="我的筹码"><svg class="paper"><use href="#chips"/></svg><strong id="score-player">1,000</strong><span></span></div>
       </section>
 
       <div class="turn-clock" id="turn-clock" data-seat="player" role="timer" aria-live="off" title="操作倒计时（30秒）" hidden>
@@ -713,23 +846,17 @@
       <section class="phase-panel result-panel" id="result-panel" aria-labelledby="result-title">
         <div class="sheet">
           <div class="phase-topline"><span id="result-role"></span></div>
-          <h2 id="result-title">本局结算</h2>
+          <h2 id="result-title">本轮结算</h2>
           <p class="result-breakdown" id="result-breakdown"></p>
           <div class="result-scoreboard">
-            <div>本局变化<strong id="result-delta"></strong></div>
-            <div>你的积分<strong id="result-total"></strong></div>
+            <div>本轮变化<strong id="result-delta"></strong></div>
+            <div>你的筹码<strong id="result-total"></strong></div>
             <div><button type="button" id="score-details">倍率明细</button><strong id="result-factor"></strong></div>
           </div>
-          <div class="result-hero-picker" id="result-hero-picker">
-            <div class="result-hero-picker-head">
-              <span class="result-hero-current" id="result-hero-current">当前：拉海尔</span>
-            </div>
-            <div class="result-hero-grid" id="result-hero-grid" role="group" aria-label="局间更换角色"></div>
-            <p class="result-hero-skill-note" id="result-hero-skill-note"></p>
-          </div>
+          <p id="match-summary" hidden></p>
           <div class="result-actions">
-            <button class="prop ribbon" id="btn-rematch" type="button" data-action="rematch" aria-label="再来一局" title="再来一局"><svg class="paper"><use href="#ribbon"/></svg><span id="rematch-btn-label">再来一局</span></button>
-            <button class="prop ribbon" type="button" data-action="change-character" title="返回大厅" aria-label="返回大厅"><svg class="paper"><use href="#ribbon"/></svg><span>返回大厅</span></button>
+            <button class="prop ribbon" id="btn-rematch" type="button" data-action="rematch"><svg class="paper"><use href="#ribbon"/></svg><span id="rematch-btn-label">下一轮</span></button>
+            <button class="prop ribbon" type="button" data-action="change-character"><svg class="paper"><use href="#ribbon"/></svg><span>返回首页</span></button>
           </div>
         </div>
       </section>

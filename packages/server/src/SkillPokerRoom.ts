@@ -20,11 +20,13 @@ import {
   projectStateForSeat,
   sanitizeEventsForSeat,
   setSeatMatchResponseMuted,
+  standardRoundLimit,
   type CharacterId,
   type ClientMessageType,
   type GameEvent,
   type GameState,
   type PlayableCharacterId,
+  type RoundLimit,
   type SeatIndex,
 } from "@skill-poker/game-core";
 import { defaultRoomRegistry, type RoomCodeRegistry } from "./roomRegistry.js";
@@ -66,6 +68,8 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
 };
 
 export interface SkillPokerJoinOptions {
+  readonly roundLimit?: RoundLimit;
+  readonly startingChips?: number;
   readonly mode?: "create" | "quick";
   readonly roomCode?: string;
   readonly playerName?: string;
@@ -120,6 +124,7 @@ export class SkillPokerRoom extends Room {
     this.gameState = createGameState({
       seed: initialSeed,
       config: {
+        roundLimit: standardRoundLimit(options.roundLimit),
         defaultResponseDurationMs: this.roomConfig.responseScheduleMs[0],
         caesarResponseDurationMs: this.roomConfig.caesarResponseTimeoutMs,
       },
@@ -164,6 +169,10 @@ export class SkillPokerRoom extends Room {
             "INVALID_PAYLOAD",
             issue ? `${issue.path.join(".")}: ${issue.message}` : "消息参数校验失败",
           );
+          return;
+        }
+        if (this.gameState.phase === "round_end" && this.gameState.roundNumber === this.gameState.config.roundLimit) {
+          this.sendError(client, "MATCH_FINISHED", "本场已结束");
           return;
         }
         handler(client, seat, parsed.data as ReturnType<(typeof ClientMessageSchemas)[T]["parse"]>);
@@ -332,14 +341,7 @@ export class SkillPokerRoom extends Room {
         return;
       }
       this.gameState.seats[seat].ready = true;
-      const allReady = this.seatMeta.every(
-        (meta, idx) => !meta.isHuman || this.gameState.seats[idx as SeatIndex].ready,
-      );
-      if (!allReady) {
-        this.broadcastState([]);
-        return;
-      }
-      this.startMatchRound(true);
+      this.checkRematchReady();
     });
 
     this.onMessage("*", (client, type) => {
@@ -362,6 +364,10 @@ export class SkillPokerRoom extends Room {
     seatState.isAI = false;
     seatState.connected = true;
     seatState.ready = false;
+    // Display only. All round deltas come from the engine, regardless of the opening balance.
+    const chips = options?.startingChips;
+    seatState.score = typeof chips === "number" && Number.isSafeInteger(chips)
+      ? chips : this.gameState.config.startingScore;
     seatState.name = options?.playerName?.trim() || `玩家 ${seat + 1}`;
 
     if (options?.characterId && isPlayableCharacterId(options.characterId)) {
@@ -393,6 +399,7 @@ export class SkillPokerRoom extends Room {
       meta.autoPlay = false;
       seatState.connected = false;
       seatState.ready = false;
+      seatState.score = this.gameState.config.startingScore;
       seatState.name = "等待入座";
       this.reassignHostIfNeeded();
       this.broadcastState([]);
@@ -401,10 +408,15 @@ export class SkillPokerRoom extends Room {
 
     seatState.connected = false;
     meta.autoPlay = true;
+    if (this.gameState.phase === "round_end") {
+      meta.sessionId = null;
+      this.checkRematchReady();
+      return;
+    }
     this.broadcastState([]);
     this.scheduleNextAction();
 
-    if (consented || this.isDisposed || this.gameState.phase === "round_end") {
+    if (consented || this.isDisposed) {
       meta.sessionId = null;
       return;
     }
@@ -489,6 +501,15 @@ export class SkillPokerRoom extends Room {
       this.gameState.seats[s].ready = true;
       this.gameState.seats[s].name = `AI · ${def.nameZh}`;
       this.seatMeta[s].autoPlay = false;
+    }
+  }
+
+  private checkRematchReady(): void {
+    const players = this.gameState.seats.filter(s => !s.isAI && s.connected);
+    if (players.length && players.every(s => s.ready) && this.gameState.roundNumber !== this.gameState.config.roundLimit) {
+      this.startMatchRound(true);
+    } else {
+      this.broadcastState([]);
     }
   }
 

@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run src/paper/audio/logic.test.ts"
+    "test": "vitest run src"
   },
   "dependencies": {
     "@skill-poker/game-core": "workspace:*",

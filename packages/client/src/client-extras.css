@@ -98,39 +98,6 @@
   background: var(--red);
 }
 
-/* Mode tabs on character selection screen */
-.mode-tabs {
-  position: relative;
-  z-index: 25;
-  display: inline-flex;
-  align-items: center;
-  gap: .45em;
-  margin-top: calc(.55 * var(--sh));
-  padding: .2em .3em;
-  background: var(--card);
-  clip-path: polygon(2% 4%, 99% 0, 98% 95%, 0 100%);
-  filter: var(--object);
-  rotate: -1deg;
-}
-
-.mode-tab {
-  padding: .28em 1em;
-  font: 800 clamp(12px, calc(1.45 * var(--sh)), 15px)/1.1 var(--sans);
-  color: #4d596b;
-  letter-spacing: .06em;
-  clip-path: polygon(4% 0, 100% 3%, 96% 100%, 0 97%);
-  transition: background .18s ease, color .18s ease, translate .18s var(--spring);
-}
-
-.mode-tab[aria-selected="true"] {
-  background: var(--blue);
-  color: var(--card);
-}
-
-.mode-tab[data-play-mode="online"][aria-selected="true"] {
-  background: var(--red);
-}
-
 [data-screen="select"] .selection-heading {
   top: 1.8%;
   z-index: 20;
@@ -215,7 +182,7 @@
   height: 100%;
   width: auto;
   max-width: 100%;
-  object-fit: contain;
+  object-fit: fill;
   filter: url(#die) var(--object);
   transition: transform .24s var(--spring);
 }
@@ -410,18 +377,14 @@
 
 /* Online join/create bar */
 .online-bar {
-  position: absolute;
-  z-index: 10;
-  top: 85.4%;
-  left: 50%;
-  translate: -50% 0;
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: .7em;
-  padding: .45em .75em;
-  background: var(--card);
-  clip-path: polygon(1% 5%, 99% 0, 100% 94%, 0 100%);
-  filter: var(--object);
+  padding: 16px 0 0;
+  margin-top: 18px;
+  border-top: 2px dashed var(--mint);
   white-space: nowrap;
 }
 
@@ -496,12 +459,6 @@
 }
 
 /* Online Lobby Paper Sheet */
-.lobby-panel {
-  display: block;
-  top: 52%;
-  z-index: 45;
-}
-
 .lobby-seats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -2124,86 +2081,9 @@
   cursor: default;
 }
 
-/* In-Match Settlement Hero Switcher */
+/* Round settlement */
 .result-panel .sheet {
   max-width: min(calc(94 * var(--sw)), 760px);
-}
-
-.result-hero-picker {
-  margin: 12px 0 14px;
-  padding: 10px 12px;
-  background: var(--paper);
-  border: 2px solid var(--blue);
-  clip-path: polygon(0.6% 0, 99.6% 0.8%, 99.2% 100%, 0 99.2%);
-  text-align: left;
-}
-
-.result-hero-picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-.result-hero-picker-title {
-  font: 900 13px/1.2 var(--sans);
-  color: var(--blue);
-}
-
-.result-hero-current {
-  font: 900 13px/1.2 var(--sans);
-  color: var(--red);
-}
-
-.result-hero-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-
-@media (max-width: 560px) and (orientation: landscape) {
-  .result-hero-grid {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-  }
-}
-
-.result-hero-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 5px 4px;
-  border: 2px solid transparent;
-  background: var(--card);
-  color: var(--ink);
-  font: 800 12px/1.1 var(--sans);
-  cursor: pointer;
-  clip-path: polygon(3% 0, 98% 3%, 97% 100%, 0 97%);
-  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
-}
-
-.result-hero-btn:hover {
-  transform: translateY(-2px);
-  border-color: var(--blue);
-}
-
-.result-hero-btn.is-active {
-  background: var(--blue);
-  border-color: var(--red);
-  color: var(--card);
-}
-
-.result-hero-btn small {
-  font: 800 10px/1 var(--mono);
-  opacity: 0.82;
-}
-
-.result-hero-skill-note {
-  margin: 8px 0 0;
-  font: 700 12px/1.4 var(--sans);
-  color: var(--ink);
 }
 
 /* Layered Paper-Cut 30s Turn Clock (anchored in front of each active player's cards) */
@@ -2608,17 +2488,6 @@ html[data-compact-landscape="1"] .selection-heading h2 {
   gap: .4em;
 }
 
-html[data-compact-landscape="1"] .mode-tabs {
-  margin-top: 2px;
-  padding: 2px 4px;
-  gap: 4px;
-}
-
-html[data-compact-landscape="1"] .mode-tab {
-  padding: .24em .82em;
-  font-size: 11px;
-}
-
 html[data-compact-landscape="1"] .paris-select-stage {
   top: 16.2%;
   height: 67%;
@@ -2714,12 +2583,6 @@ html[data-compact-landscape="1"] .roster-tile .tile-name {
 html[data-compact-landscape="1"] .start {
   top: 84.8%;
   font-size: clamp(12px, calc(3.5 * var(--sh)), 16px);
-}
-
-html[data-compact-landscape="1"] .online-bar {
-  top: 85%;
-  padding: 4px 8px;
-  gap: 6px;
 }
 
 html[data-compact-landscape="1"] .online-bar .paper-btn,
@@ -2890,35 +2753,6 @@ html[data-compact-landscape="1"] .result-scoreboard {
 
 html[data-compact-landscape="1"] .result-scoreboard strong {
   font-size: 1.35em;
-}
-
-html[data-compact-landscape="1"] .result-hero-picker {
-  margin: 5px 0 7px;
-  padding: 6px 8px;
-}
-
-html[data-compact-landscape="1"] .result-hero-picker-head {
-  margin-bottom: 5px;
-}
-
-html[data-compact-landscape="1"] .result-hero-picker-title,
-html[data-compact-landscape="1"] .result-hero-current {
-  font-size: 11px;
-}
-
-html[data-compact-landscape="1"] .result-hero-grid {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-}
-
-html[data-compact-landscape="1"] .result-hero-btn {
-  padding: 3px 2px;
-  font-size: 10.5px;
-}
-
-html[data-compact-landscape="1"] .result-hero-skill-note {
-  margin-top: 4px;
-  font-size: 10.5px;
 }
 
 html[data-compact-landscape="1"] .result-actions .ribbon {

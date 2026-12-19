@@ -366,7 +366,15 @@ export interface SeatState {
   lastLeadKind: ComboKind | null;
 }
 
+export type RoundLimit = 5 | 10 | 20;
+
+export function standardRoundLimit(value: unknown): RoundLimit {
+  return value === 10 || value === 20 ? value : 5;
+}
+
 export interface MatchConfig {
+  /** Omitted for free-running simulations and the replay studio. */
+  readonly roundLimit?: RoundLimit;
   readonly baseScore: number;
   readonly maxMultiplier: number | null;
   readonly startingScore: number;
@@ -823,6 +831,7 @@ export interface PlayerViewState {
   readonly viewerSeat: SeatIndex;
   readonly phase: GamePhase;
   readonly roundNumber: number;
+  readonly roundLimit?: RoundLimit;
   readonly redealCount: number;
   readonly currentSeat: SeatIndex;
   readonly turnDirection: 1 | -1;
