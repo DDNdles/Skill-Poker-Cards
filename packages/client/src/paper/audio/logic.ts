@@ -52,6 +52,10 @@ export const CUE_PRIORITY: Readonly<Record<PaperSoundName, number>> = {
   bid_1: 38,
   bid_2: 40,
   bid_3: 44,
+  prop_egg_throw: 42,
+  prop_egg_splat: 58,
+  prop_cappuccino_throw: 44,
+  prop_cappuccino_pour: 60,
 };
 
 export interface PendingCue<TOptions> {

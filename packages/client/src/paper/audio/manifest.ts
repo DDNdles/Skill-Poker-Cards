@@ -97,6 +97,19 @@ export const AUDIO_ASSET_MANIFEST: Readonly<Partial<Record<AudioAssetKey, readon
     rachel_slide: ["audio/sfx/rachel-slide-01.ogg"],
     rachel_flick: ["audio/sfx/rachel-flick-01.ogg"],
 
+    // Interactive tabletop prop foley (Freesound CC0)
+    prop_whoosh: ["audio/sfx/prop-whoosh-01.ogg"],
+    prop_egg_crack: ["audio/sfx/prop-egg-crack-01.ogg"],
+    prop_egg_splat: [
+      "audio/sfx/prop-egg-splat-01.ogg",
+      "audio/sfx/prop-egg-splat-02.ogg",
+    ],
+    prop_cup_clink: [
+      "audio/sfx/prop-cup-clink-01.ogg",
+      "audio/sfx/prop-cup-clink-02.ogg",
+    ],
+    prop_coffee_pour: ["audio/sfx/prop-coffee-pour-01.ogg"],
+
     // Real CC0 acoustic orchestral instruments (VSCO-2-CE & VCSL)
     harp_samples: [
       "audio/instruments/harp/C3.ogg",

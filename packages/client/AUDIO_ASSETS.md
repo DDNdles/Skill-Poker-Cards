@@ -1,6 +1,6 @@
 # Audio Asset Ledger
 
-The client bundles **109 local mono Ogg Vorbis recordings** at 44.1 kHz (~1.08 MB total). Vite copies `public/audio/` to the client build output, and runtime URLs use `import.meta.env.BASE_URL`.
+The client bundles **116 local mono Ogg Vorbis recordings** at 44.1 kHz (~1.16 MB total). Vite copies `public/audio/` to the client build output, and runtime URLs use `import.meta.env.BASE_URL`.
 
 All bundled recordings are **CC0 1.0 Universal (Public Domain)**, commercial-safe with zero royalty or attribution restrictions.
 
@@ -17,6 +17,8 @@ All bundled recordings are **CC0 1.0 Universal (Public Domain)**, commercial-saf
    - Sampled real acoustic instruments: `harpsichord` (French Harpsichord, 7 notes), `vibes` (Soft-Mallet Vibraphone, 6 notes)
 4. **Preserved Approved Hero Assets**:
    - `bell-theatre-01.ogg`, `snare-roll-01.ogg`, `rachel-slide-01.ogg`, `rachel-flick-01.ogg` retained specifically for approved hero cues (`lahire`, `c_q_argine`, `d_q_rachel`, `c_j_lancelot`, `harp`, `combo_airplane`).
+5. **Freesound CC0 Interactive Prop Foley** (CC0 1.0 Universal):
+   - Throw swish (`prop-whoosh-01`), real eggshell crack (`prop-egg-crack-01`), wet splat (`prop-egg-splat-01..02`), ceramic porcelain cup clink (`prop-cup-clink-01..02`), and hot coffee pouring into a mug (`prop-coffee-pour-01`).
 
 ## Processing Pipeline
 

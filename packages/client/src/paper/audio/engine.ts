@@ -462,6 +462,24 @@ export class PaperSoundEngine {
           this.playHeroSignature(options.characterId, now, seat, options.intensity ?? 1);
         }
         return;
+
+      // --- Interactive Tabletop Props (Freesound CC0 Real Foley) ---
+      case "prop_egg_throw":
+        this.playAsset("prop_whoosh", "sfx", seat, 0.56, now, 0.08, 1.06);
+        return;
+      case "prop_egg_splat":
+        this.playAsset("prop_egg_crack", "sfx", seat, 0.52, now, 0.08, 1.02);
+        this.playAsset("prop_egg_splat", "sfx", seat, 0.72, now + 0.025, 0.1, 0.98);
+        return;
+      case "prop_cappuccino_throw":
+        this.playAsset("prop_whoosh", "sfx", seat, 0.34, now, 0.08, 0.92);
+        this.playAsset("prop_cup_clink", "sfx", seat, 0.44, now + 0.03, 0.08, 1.04);
+        return;
+      case "prop_cappuccino_pour":
+        this.playAsset("prop_coffee_pour", "sfx", seat, 0.84, now, 0.14, 1.0);
+        this.playAsset("prop_cup_clink", "sfx", seat, 0.36, now + 1.12, 0.1, 0.96);
+        this.playInstrumentNote("vibes", 587.33, now + 1.16, 0.42, 0.1, "stinger", seat);
+        return;
     }
   }
 

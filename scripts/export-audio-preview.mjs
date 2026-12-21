@@ -41,6 +41,10 @@ const SOUND_CATALOG = [
   { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "19_ui_invalid_无效操作.wav", title: "无效操作", note: "Kenney Impact 沉闷木桌双敲", durationSec: 0.8, kind: "play", name: "ui_invalid", options: { seat: "center" } },
   { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "20_ui_warn_提示警告.wav", title: "提示警告", note: "VSCO 响木双敲 + 马林巴低木音", durationSec: 0.8, kind: "play", name: "ui_warn", options: { seat: "center" } },
   { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "21_countdown_倒计时滴答.wav", title: "倒计时滴答", note: "VSCO 响木 + 轻机括怀表滴答", durationSec: 0.7, kind: "play", name: "countdown", options: { seat: "player" } },
+  { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "22_prop_egg_throw_丢鸡蛋破空.wav", title: "互动道具 · 丢鸡蛋起手", note: "Freesound CC0 真实挥物破空声", durationSec: 0.6, kind: "play", name: "prop_egg_throw", options: { seat: "player" } },
+  { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "23_prop_egg_splat_鸡蛋砸碎.wav", title: "互动道具 · 鸡蛋砸碎", note: "Freesound CC0 真实蛋壳裂开 + 湿溅", durationSec: 0.8, kind: "play", name: "prop_egg_splat", options: { seat: "left" } },
+  { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "24_prop_cappuccino_throw_端起卡布奇诺.wav", title: "互动道具 · 端起卡布奇诺", note: "Freesound CC0 瓷杯轻碰 + 轻掠", durationSec: 0.7, kind: "play", name: "prop_cappuccino_throw", options: { seat: "player" } },
+  { group: "01_cards_and_ui", groupLabel: "牌局与界面交互", file: "25_prop_cappuccino_pour_倾倒卡布奇诺.wav", title: "互动道具 · 倾倒卡布奇诺", note: "Freesound CC0 实录热咖啡倾注 + 落杯轻碰 + 柔颤音琴收尾", durationSec: 1.8, kind: "play", name: "prop_cappuccino_pour", options: { seat: "right" } },
 
   // 02_combos_and_match
   { group: "02_combos_and_match", groupLabel: "抢地主、大牌型与结算", file: "01_bid_0_不叫.wav", title: "叫地主 · 不叫", note: "Kenney 轻敲木桌过拍", durationSec: 0.8, kind: "play", name: "bid_0", options: { seat: "center", intensity: 0.35 } },

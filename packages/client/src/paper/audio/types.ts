@@ -42,7 +42,11 @@ export type PaperSoundName =
   | "countdown"
   | "round_win"
   | "round_loss"
-  | "hero_stinger";
+  | "hero_stinger"
+  | "prop_egg_throw"
+  | "prop_egg_splat"
+  | "prop_cappuccino_throw"
+  | "prop_cappuccino_pour";
 
 export type AudioAssetKey =
   // Kenney CC0 tabletop cards, chips, impacts & foley
@@ -82,6 +86,12 @@ export type AudioAssetKey =
   | "snare_roll"
   | "rachel_slide"
   | "rachel_flick"
+  // Interactive tabletop prop foley (Freesound CC0)
+  | "prop_whoosh"
+  | "prop_egg_crack"
+  | "prop_egg_splat"
+  | "prop_cup_clink"
+  | "prop_coffee_pour"
   // Real sampled acoustic instruments (VSCO-2-CE & VCSL CC0)
   | "harp_samples"
   | "brass"

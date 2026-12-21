@@ -2857,7 +2857,7 @@ export class PaperVfxEngine {
 
     if (prop === "egg") {
       const flightMs = reduced ? 120 : 410;
-      PaperSound.play("slide", { seat: fromSide });
+      PaperSound.play("prop_egg_throw", { seat: fromSide });
 
       if (!reduced) {
         const egg = document.createElement("div");
@@ -2889,7 +2889,7 @@ export class PaperVfxEngine {
       }
 
       this.schedule(flightMs, () => {
-        PaperSound.play("slam", { seat: toSide, intensity: 0.72 });
+        PaperSound.play("prop_egg_splat", { seat: toSide });
         if (!reduced) {
           const dirX = tx >= sx ? 1 : -1;
           this.shake.impulse("light", dirX, 0.6);
@@ -2944,7 +2944,7 @@ export class PaperVfxEngine {
     const pourY = Math.max(72, ty - 60);
     const tiltDeg = toSide === "right" ? 56 : -56;
 
-    PaperSound.play("card_select", { seat: fromSide, selectedCount: 2 });
+    PaperSound.play("prop_cappuccino_throw", { seat: fromSide });
 
     const cup = document.createElement("div");
     cup.className = "vfx-prop-fly vfx-prop-cup";
@@ -2980,7 +2980,7 @@ export class PaperVfxEngine {
     }
 
     this.schedule(flightMs, () => {
-      PaperSound.play("paper_cover", { seat: toSide });
+      PaperSound.play("prop_cappuccino_pour", { seat: toSide });
       if (!reduced) {
         cup.animate(
           [
