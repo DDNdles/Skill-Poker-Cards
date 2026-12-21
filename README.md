@@ -23,8 +23,8 @@
   <a href="#游戏玩法介绍">♠ 01 游戏玩法介绍</a> &nbsp;&nbsp;
   <a href="#14-位巴黎角色全图鉴">♥ 02 14 位巴黎角色</a> &nbsp;&nbsp;
   <a href="#立即开玩与本地运行">♦ 03 立即开玩</a> &nbsp;&nbsp;
-  <a href="#联机架构与-ai-导播台">♣ 04 联机与 AI 导播台</a> &nbsp;&nbsp;
-  <a href="#工程保障与仓库结构">★ 05 工程与仓库</a>
+  <a href="#架构与视听工艺">♣ 04 架构与视听工艺</a> &nbsp;&nbsp;
+  <a href="#仓库与版权声明">★ 05 仓库与版权声明</a>
 </p>
 </div>
 
@@ -150,33 +150,26 @@ pnpm test                                     # 运行单测与联机集成测�
 pnpm build                                    # 构建全部 workspace 包
 ```
 
-<img alt="04 ONLINE & AI STUDIO" src=".github/assets/route-04.svg" width="100%" />
+<img alt="04 ARCHITECTURE & CRAFT" src=".github/assets/route-04.svg" width="100%" />
 
-## 联机架构与 AI 导播台
+## 架构与视听工艺
 
-### 四层工程结构
+### 三层工程结构
 
 | 层级 | 目录 | 职责 |
 | :--- | :--- | :--- |
 | **共享规则内核** | `packages/game-core` | 纯 TS 54 张牌确定性引擎：14 种斗地主牌型、14 位角色 7 钩子技能状态机、`pending_resolve` 响应打断、`Zod` 指令校验、视角脱敏投影与强化学习角色策略 AI |
 | **权威联机后端** | `packages/server` | `Node.js` + `Colyseus 0.16` 权威房间：6 位房号开房 / 同轮数快速匹配、AI 补位、隐藏手牌隔离、30s 回合与 10s 凯撒削牌计时、断线重连 |
-| **立体剪纸前端** | `packages/client` | 5 色 Pantone 剪纸界面、弹簧卡牌动效、技能切入动画（支持 `1× / 2×` 调速）、109 轨实录乐器与纸张拟音（CC0 商用安全）、手机横屏适配 |
-| **本地大模型导播台** | `video/` | 零 API Key 本地 `stdio` MCP 协议对战主机 + 三家明牌观战导播台 + 60fps 1080p 带音轨 MP4 导出器，与主游戏代码同源同步 |
+| **立体剪纸前端** | `packages/client` | 5 色 Pantone 剪纸界面、弹簧卡牌动效、技能切入动画（支持 `1× / 2×` 调速）、109 轨实录乐器与纸张拟音、手机横屏适配 |
 
 ### 美术与声音细节
 
 - **5 色立体剪纸**：整套界面围绕制图网格底纸（`#F6F7F5`）、卡纸白（`#FDFDFB`）、皇家蓝（`#294E8F`）、朱红（`#E14E3B`）与鼠尾草绿（`#A4C9B8`）展开，配合白边贴纸与多层纸片投影。
 - **实录拟音与乐器采样**：发牌、划牌、出牌全部使用真实纸张拟音；各角色技能配以对应真实乐器采样；炸弹、飞机、顺子与角色发动均有独立牌桌及全屏特效，且可在右上角切换技能动画速度（`1× / 2×`）。
 
-### 本地大模型 MCP 对战与录播（`video/`）
+<img alt="05 REPO & COPYRIGHT" src=".github/assets/route-05.svg" width="100%" />
 
-仓库自带一套纯本地运行的 **`video/` 导播工具**，可以让 **Gemini、GPT、Claude、DeepSeek** 等支持 MCP 的客户端同桌打牌并直接出片：
-- **零 API Key、信息对等**：通过本地 `stdio` MCP 接入，模型只能看到自己的手牌和纯文字技能说明，能按的按钮与人类玩家完全一致，且思考不限时。
-- **观战与导出**：导播台以三家明牌视角回放整局，支持编辑模型内心独白字幕、打星标做集锦，以及 1080p / 60fps 音画同步 MP4 导出。详见 [video/README.md](video/README.md)。
-
-<img alt="05 TECH & REPOSITORY" src=".github/assets/route-05.svg" width="100%" />
-
-## 工程保障与仓库结构
+## 仓库与版权声明
 
 - **反作弊视角隔离**：`projectStateForSeat()` 在服务端网络边界与 AI 决策边界剔除他家手牌、暗置陷阱与响应开关，防止客户端透视和 AI 读心。
 - **测试与对抗压测**：全仓库 **62/62 项自动化测试通过**（`game-core` 47 + `client` 10 + `server` 5），配合 **364 组异角三人局 + 42 组镜像三人局 Fuzz 压测**，校验 54 张牌守恒与零死锁。
@@ -192,7 +185,6 @@ Skill-Poker-Cards/
 │   ├── game-core/              # 纯 TS 规则引擎、14 角色技能系统、强化学习 AI 与 Vitest 套件
 │   ├── server/                 # Colyseus 权威联机服务端与集成测试
 │   └── client/                 # Vite + TS 立体剪纸前端、弹簧物理、动效与 109 轨实录音效
-├── video/                      # 本地零 API Key 大模型 MCP 对战主机、明牌导播台与 MP4 导出
 ├── design/                     # 立体剪纸视觉原型、14 位 400×600 角色 SVG 与宫廷牌插画
 ├── characters/                 # 全员 14 位巴黎角色设定档案
 ├── research/                   # 竞品交互调研与法国巴黎扑克历史考据
@@ -200,10 +192,17 @@ Skill-Poker-Cards/
 └── package.json                # pnpm Workspace 根配置与统一脚本
 ```
 
+### 版权与开源边界
+
+- **美术资源保留全部版权（All Rights Reserved）**：本项目中全部原创及定制美术资产——包括但不限于 14 位巴黎角色立体剪纸立牌、宫廷牌面插画、UI 贴图、图标、牌桌视觉元素及 README 矢量海报（`design/`、`packages/client/public/assets/`、`.github/assets/` 等）——**均保留全部版权**。未经作者明确书面许可，禁止商用、二次分发、提取复用到其他项目或用于生成式模型训练。
+- **音效与音频资产保留全部版权（All Rights Reserved）**：本项目中全部游戏音效与音频成品（含自制、编排、混音与二次加工后的 `.ogg` / `.wav` 等音频资产）**均保留全部版权**。未经作者书面许可，禁止提取、二次分发或商业使用；其中采用的第三方 CC0 原始录音素材各自仍遵循其原 CC0 协议。
+- **闭源组件说明**：作者自用的本地导演台与视频录制工具**不开源**，不包含在公开版本范围内。
+- **联系与授权**：如需交流、合作或素材授权，请联系 `zzl_stella05@mail.ustc.edu.cn`。
+
 <details>
 <summary><strong>参考文档与重新生成 README 矢量图</strong></summary>
 
-- **文档与考据**：[TECH_STACK.md](TECH_STACK.md) · [竞品与交互调研](research/gameplay-competitors.md) · [巴黎扑克历史考据](research/poker-lore.md) · [本地导播台说明](video/README.md)
+- **文档与考据**：[TECH_STACK.md](TECH_STACK.md) · [竞品与交互调研](research/gameplay-competitors.md) · [巴黎扑克历史考据](research/poker-lore.md)
 - **重新生成矢量美术**：README 中的深浅双色 Hero、特色卡片、14 角色全员图鉴与花色分割线均由 [`scripts/generate_readme_art.py`](scripts/generate_readme_art.py) 读取游戏内真实角色 SVG 并通过 `fontTools` 轮廓化生成。运行 `python scripts/generate_readme_art.py` 即可重新生成。
 
 </details>

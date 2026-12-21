@@ -23,8 +23,8 @@
   <a href="#gameplay">♠ 01 Gameplay</a> &nbsp;&nbsp;
   <a href="#all-14-paris-court-heroes">♥ 02 14 Heroes</a> &nbsp;&nbsp;
   <a href="#play-now-and-quick-start">♦ 03 Play &amp; Quick Start</a> &nbsp;&nbsp;
-  <a href="#multiplayer-and-ai-broadcast-studio">♣ 04 Online &amp; AI Studio</a> &nbsp;&nbsp;
-  <a href="#architecture-and-repository">★ 05 Tech &amp; Repo</a>
+  <a href="#architecture-and-craft">♣ 04 Architecture &amp; Craft</a> &nbsp;&nbsp;
+  <a href="#repository-and-copyright">★ 05 Repo &amp; Copyright</a>
 </p>
 </div>
 
@@ -150,28 +150,26 @@ pnpm test                                     # Unit + server integration test s
 pnpm build                                    # Build all packages
 ```
 
-<img alt="04 ONLINE & AI STUDIO" src="../assets/route-04.svg" width="100%" />
+<img alt="04 ARCHITECTURE & CRAFT" src="../assets/route-04.svg" width="100%" />
 
-## Multiplayer and AI Broadcast Studio
+## Architecture and Craft
 
-### Four-Layer Architecture
+### Three-Layer Architecture
 
 | Layer | Path | Responsibility |
 | :--- | :--- | :--- |
 | **Pure Rule Core** | `packages/game-core` | Deterministic 54-card TS engine: 14 combo types, 14-hero 7-hook skill state machine, `pending_resolve` interrupts, `Zod` validation, anti-cheat seat projection, and RL-trained per-character AI |
 | **Authoritative Server** | `packages/server` | `Node.js` + `Colyseus 0.16`: 6-char friend rooms, round-matched quick play, AI backfill, hidden-hand isolation, 30s turn & 10s Caesar cut timers, and reconnect recovery |
-| **Paper-Cut Client** | `packages/client` | 5-color Pantone paper-cut UI, spring card physics, skill VFX (`1× / 2×` speed toggle), 109 CC0 acoustic & orchestral `.ogg` cues, and mobile landscape layout |
-| **Local LLM Arena** | `video/` | Zero-API-key local `stdio` MCP arena host + open-hand broadcast studio + 1080p 60fps audio-synced MP4 exporter synced directly to the main game |
+| **Paper-Cut Client** | `packages/client` | 5-color Pantone paper-cut UI, spring card physics, skill VFX (`1× / 2×` speed toggle), 109 acoustic & orchestral `.ogg` cues, and mobile landscape layout |
 
-### Local Zero-API-Key LLM Arena & Video Studio (`video/`)
+### Art & Audio Craft
 
-The local `video/` suite lets MCP-capable agents (**Gemini, GPT, Claude, DeepSeek**, etc.) play at the same table with **no API keys**:
-- **Human-Parity Rules**: Each model sees only its own hand and plain-text skill descriptions, triggers the exact same controls as human players, and gets unlimited thinking time.
-- **Spectator & Export**: Review matches with all three hands revealed, edit inner-monologue subtitles, star highlight moments, and export 1080p 60fps MP4 with synced audio. See [video/README.md](../../video/README.md).
+- **5-Color Layered Paper-Cut**: Built around drafting-grid paper (`#F6F7F5`), cardstock (`#FDFDFB`), royal navy (`#294E8F`), vermilion (`#E14E3B`), and sage mint (`#A4C9B8`) with die-cut sticker outlines and multi-layer shadows.
+- **Acoustic Foley & Instruments**: Card dealing, sliding, and plays use recorded paper foley, while hero skills pair with sampled orchestral instruments. Bombs, airplanes, straights, and skills have dedicated tabletop/full-screen VFX with a `1× / 2×` skill speed toggle.
 
-<img alt="05 TECH & REPOSITORY" src="../assets/route-05.svg" width="100%" />
+<img alt="05 REPO & COPYRIGHT" src="../assets/route-05.svg" width="100%" />
 
-## Architecture and Repository
+## Repository and Copyright
 
 - **Anti-Cheat Projection**: `projectStateForSeat()` strips opponent card IDs, hidden Pallas traps, and reaction toggles at both the Colyseus wire boundary and the AI decision boundary.
 - **Tests & Fuzzing**: **62/62 passing automated tests** (`game-core` 47 + `client` 10 + `server` 5) plus **364 unique-triple and 42 mirror-triple fuzzers** checking strict 54-card conservation and zero deadlocks.
@@ -187,7 +185,6 @@ Skill-Poker-Cards/
 │   ├── game-core/              # Pure TS rules, 14-hero skills, RL AI policies & Vitest suites
 │   ├── server/                 # Colyseus authoritative multiplayer server & integration tests
 │   └── client/                 # Vite + TS paper-cut client, spring physics, VFX & 109 acoustic cues
-├── video/                      # Local zero-API-key LLM MCP arena, broadcast studio & MP4 exporter
 ├── design/                     # Paper-cut UI prototype, 14 full-body 400×600 character SVGs & court art
 ├── characters/                 # Design specs for all 14 Paris-pattern characters
 ├── research/                   # Competitor analysis & Paris-pattern poker lore
@@ -195,10 +192,17 @@ Skill-Poker-Cards/
 └── package.json                # pnpm Workspace root scripts
 ```
 
+### Copyright & Open-Source Scope
+
+- **Art Assets — All Rights Reserved**: All original and custom visual assets in this project — including the 14 Paris-pattern paper-cut character standees, court card illustrations, UI graphics, icons, tabletop artwork, and README vector banners (`design/`, `packages/client/public/assets/`, `.github/assets/`, etc.) — are **All Rights Reserved**. Commercial use, redistribution, asset extraction/reuse in other projects, or generative AI training is prohibited without explicit written permission from the author.
+- **Audio & Sound Effects — All Rights Reserved**: All compiled, mixed, and customized game audio assets (`.ogg` / `.wav` sound cues) in this project are **All Rights Reserved** and may not be extracted, redistributed, or used commercially without permission. Underlying third-party CC0 raw samples remain subject to their respective CC0 licenses.
+- **Closed-Source Tools**: The author's private local director/broadcast studio is **not open-sourced** and is excluded from public releases.
+- **Contact & Licensing**: For inquiries or licensing requests, contact `zzl_stella05@mail.ustc.edu.cn`.
+
 <details>
 <summary><strong>References & Regenerating README Vector Assets</strong></summary>
 
-- **Docs & Lore**: [TECH_STACK.md](../../TECH_STACK.md) · [Gameplay Competitors](../../research/gameplay-competitors.md) · [Paris Pattern Poker Lore](../../research/poker-lore.md) · [Local Broadcast Studio](../../video/README.md)
+- **Docs & Lore**: [TECH_STACK.md](../../TECH_STACK.md) · [Gameplay Competitors](../../research/gameplay-competitors.md) · [Paris Pattern Poker Lore](../../research/poker-lore.md)
 - **Regenerating Assets**: All light/dark Hero banners, highlight cards, 14-Hero lineup, and suit-rail dividers are generated by [`scripts/generate_readme_art.py`](../../scripts/generate_readme_art.py) from the game's character SVGs with 100% `fontTools`-outlined paths (zero raw `<text>`). Run `python scripts/generate_readme_art.py` to rebuild.
 
 </details>

@@ -333,9 +333,9 @@ def build_hero(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
         else "14 Paris-pattern court heroes, each with a rule-bending skill"
     )
     sub2 = (
-        "立体剪纸牌桌 · 强化学习 AI · 网页联机与本地大模型对战"
+        "立体剪纸牌桌 · 强化学习 AI · 单机与网页联机"
         if is_zh
-        else "Layered paper-cut tabletop · RL local AI · Online rooms & LLM arena"
+        else "Layered paper-cut tabletop · RL local AI · Browser & LAN multiplayer"
     )
     kpis = (
         [
@@ -353,9 +353,9 @@ def build_hero(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
         ]
     )
     foot = (
-        "在线免费即玩 · 单机强化学习 AI · 6位房号联机 · 手机横屏 · 本地 MCP 大模型导播台"
+        "在线免费即玩 · 单机强化学习 AI · 6位房号联机 · 手机横屏适配"
         if is_zh
-        else "Play Free Online · RL Local AI · 6-Char Rooms · Mobile Landscape · Local LLM MCP Studio"
+        else "Play Free Online · RL Local AI · 6-Char Online Rooms · Mobile Landscape"
     )
 
     parts: list[str] = []
@@ -613,14 +613,14 @@ def build_highlights(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
             ("01 · 角色技能", "14 位角色 · 双刃剑机制", "每轮随机 3 选 1，含响应削牌、", "大小逆转、明牌诈唬与改写桌规", t["red"], "♦"),
             ("02 · 叫分结算", "同步抢地主 × 逐张算分", "三人同时亮出 0–6× 不拼手速，", "平票复选倍率叠乘，按余牌结算", t["blue"], "♠"),
             ("03 · 美术音效", "立体剪纸 × 实录器乐拟音", "5 色 Pantone 剪纸叠层与特效，", "纸张发牌实录搭配真实乐器技能音", t["mint"], "♥"),
-            ("04 · 对战方式", "单机 AI · 联机 · 大模型桌", "内置角色专属策略 AI 与房号联机，", "另附本地零 Key 大模型 MCP 导播台", t["blue"], "♣"),
+            ("04 · 联机与单机", "强化学习 AI · 房号联机", "内置角色专属策略 AI 与 6 位房号开房，", "支持快速匹配、校园局域网与手机横屏", t["blue"], "♣"),
         ]
         if is_zh
         else [
             ("01 · HERO SKILLS", "14 Double-Edged Powers", "3-pick-1 draft each round: slice cards,", "invert ranks, bluff bombs, rewrite rules", t["red"], "♦"),
             ("02 · BID & SCORE", "0–6× Bidding & Card Scoring", "Simultaneous bids with multiplying tie", "runoffs; every remaining card counts", t["blue"], "♠"),
             ("03 · ART & AUDIO", "Paper-Cut Craft & Foley", "5-color Pantone cutouts, tabletop VFX,", "real paper foley and sampled instruments", t["mint"], "♥"),
-            ("04 · PLAY MODES", "RL AI · Online · LLM Arena", "Per-hero trained AI, 6-char online rooms,", "mobile landscape & local MCP studio", t["blue"], "♣"),
+            ("04 · SOLO & ONLINE", "RL AI · 6-Char Online Rooms", "Per-hero trained AI, friend rooms,", "quick match, LAN & mobile landscape", t["blue"], "♣"),
         ]
     )
 
@@ -776,8 +776,8 @@ ROUTE_STATIONS = [
     ("01", "GAMEPLAY", "S"),
     ("02", "14 PARIS HEROES", "H"),
     ("03", "PLAY & QUICK START", "D"),
-    ("04", "ONLINE & AI STUDIO", "C"),
-    ("05", "TECH & REPOSITORY", "STAR"),
+    ("04", "ARCHITECTURE & CRAFT", "C"),
+    ("05", "REPO & COPYRIGHT", "STAR"),
 ]
 
 
