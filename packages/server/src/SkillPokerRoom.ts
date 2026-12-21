@@ -110,6 +110,7 @@ export class SkillPokerRoom extends Room {
     readonly effectiveMs: number;
   } | null = null;
   private isDisposed = false;
+  private lastPropThrownAt: [number, number, number] = [0, 0, 0];
 
   override onCreate(options: Partial<SkillPokerJoinOptions> & { config?: Partial<SkillPokerRoomConfig> }): void {
     this.roomConfig = {
@@ -171,7 +172,7 @@ export class SkillPokerRoom extends Room {
           );
           return;
         }
-        if (this.gameState.phase === "round_end" && this.gameState.roundNumber === this.gameState.config.roundLimit) {
+        if (type !== "throw_prop" && this.gameState.phase === "round_end" && this.gameState.roundNumber === this.gameState.config.roundLimit) {
           this.sendError(client, "MATCH_FINISHED", "本场已结束");
           return;
         }
@@ -333,6 +334,26 @@ export class SkillPokerRoom extends Room {
         seat,
         mode: payload.mode,
       });
+    });
+
+    bind("throw_prop", (client, seat, payload) => {
+      const now = Date.now();
+      if (now - this.lastPropThrownAt[seat] < 650) {
+        return;
+      }
+      const res = dispatch(this.gameState, {
+        type: "throw_prop",
+        seat,
+        targetSeat: payload.targetSeat,
+        prop: payload.prop,
+      });
+      if (!res.ok) {
+        this.sendError(client, res.error?.code ?? "PROP_FAILED", res.error?.message ?? "道具使用失败");
+        return;
+      }
+      this.lastPropThrownAt[seat] = now;
+      this.gameState = res.state;
+      this.broadcastState(res.events);
     });
 
     bind("rematch", (client, seat) => {

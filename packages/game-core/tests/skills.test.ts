@@ -938,3 +938,52 @@ describe("Pallas (♠Q) Tactical Ambush trap skill rules", () => {
     expect(er.events.some((e) => e.type === "PALLAS_TRAP_TRIGGERED")).toBe(false);
   });
 });
+
+describe("Interactive table props (egg & cappuccino)", () => {
+  it("throws free egg without deducting score, deducts 10 score for cappuccino, and validates target & balance", () => {
+    const base = createGameState({
+      seed: 99,
+      seats: [
+        { characterId: "lahire", isAI: false, score: 15 },
+        { characterId: "caesar", isAI: true, score: 1000 },
+        { characterId: "h_q_judith", isAI: true, score: 1000 },
+      ],
+    });
+    const started = dispatch(base, { type: "start_round", seed: 99, skipDraft: true });
+    expect(started.ok).toBe(true);
+
+    // Reject self-target
+    const selfRes = dispatch(started.state, { type: "throw_prop", seat: 0, targetSeat: 0, prop: "egg" });
+    expect(selfRes.ok).toBe(false);
+    expect(selfRes.error?.code).toBe("INVALID_TARGET");
+
+    // Free egg: cost 0, score stays 15
+    const eggRes = dispatch(started.state, { type: "throw_prop", seat: 0, targetSeat: 1, prop: "egg" });
+    expect(eggRes.ok).toBe(true);
+    expect(eggRes.state.seats[0].score).toBe(15);
+    expect(eggRes.events).toContainEqual({
+      type: "PROP_THROWN",
+      fromSeat: 0,
+      targetSeat: 1,
+      prop: "egg",
+      cost: 0,
+    });
+
+    // Cappuccino: costs 10 -> score becomes 5
+    const capRes = dispatch(eggRes.state, { type: "throw_prop", seat: 0, targetSeat: 2, prop: "cappuccino" });
+    expect(capRes.ok).toBe(true);
+    expect(capRes.state.seats[0].score).toBe(5);
+    expect(capRes.events).toContainEqual({
+      type: "PROP_THROWN",
+      fromSeat: 0,
+      targetSeat: 2,
+      prop: "cappuccino",
+      cost: 10,
+    });
+
+    // Second cappuccino fails with INSUFFICIENT_SCORE (only 5 left)
+    const poorRes = dispatch(capRes.state, { type: "throw_prop", seat: 0, targetSeat: 2, prop: "cappuccino" });
+    expect(poorRes.ok).toBe(false);
+    expect(poorRes.error?.code).toBe("INSUFFICIENT_SCORE");
+  });
+});

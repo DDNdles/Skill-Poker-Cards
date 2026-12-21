@@ -5,6 +5,7 @@ import {
   type CharacterId,
   type ColorPattern,
   type Combo,
+  type TablePropKind,
 } from "@skill-poker/game-core";
 import { resolveAssetUrl } from "./cards.js";
 import { PaperSound } from "./sound.js";
@@ -2839,6 +2840,203 @@ export class PaperVfxEngine {
           ],
     );
     this.mountNode(this.stampLayer, stamp, 1650, 1450);
+  }
+
+  /* --------------------------------------------------------------------------
+     Interactive Table Props: Paper-Cut Egg Throw (free) & Cappuccino Pour (10)
+     -------------------------------------------------------------------------- */
+  playPropThrow(prop: TablePropKind, fromSide: VfxSeatSide, toSide: VfxSeatSide): void {
+    const anchors = this.getAnchors();
+    const fromPt = anchors.seats[fromSide];
+    const toPt = anchors.seats[toSide];
+    const sx = fromPt.bustCenterX;
+    const sy = fromPt.bustCenterY;
+    const tx = toPt.bustCenterX;
+    const ty = toPt.bustCenterY;
+    const reduced = this.reduced.matches;
+
+    if (prop === "egg") {
+      const flightMs = reduced ? 120 : 410;
+      PaperSound.play("slide", { seat: fromSide });
+
+      if (!reduced) {
+        const egg = document.createElement("div");
+        egg.className = "vfx-prop-fly vfx-prop-egg";
+        egg.innerHTML = `
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <path d="M32 7C21 7 14 23 14 37.5C14 49 21.5 56 32 56C42.5 56 50 49 50 37.5C50 23 43 7 32 7Z" fill="#FDF8EB" stroke="#1B1C1E" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M32 12C25.2 13.4 20.5 24 20.3 36.2C20.2 42.5 22.8 47.4 26.8 50" fill="none" stroke="#F4D38B" stroke-width="2.8" stroke-linecap="round"/>
+            <ellipse cx="26" cy="24" rx="3.4" ry="7.2" transform="rotate(-14 26 24)" fill="#FFFFFF" opacity="0.92"/>
+          </svg>
+        `;
+        this.mountNode(this.fxLayer, egg, flightMs + 40);
+        const ctrlX = (sx + tx) * 0.5;
+        const ctrlY = Math.min(sy, ty) - Math.max(110, anchors.height * 0.2);
+        const spinDir = tx >= sx ? 1 : -1;
+        const frames: Keyframe[] = [];
+        for (let i = 0; i <= 10; i += 1) {
+          const t = i / 10;
+          const inv = 1 - t;
+          const x = inv * inv * sx + 2 * inv * t * ctrlX + t * t * tx;
+          const y = inv * inv * sy + 2 * inv * t * ctrlY + t * t * ty;
+          const scale = 0.78 + Math.sin(t * Math.PI) * 0.44;
+          const deg = spinDir * (t * 480 - 20);
+          frames.push({
+            transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${deg.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
+          });
+        }
+        egg.animate(frames, { duration: flightMs, easing: "cubic-bezier(0.22, 0.72, 0.36, 1)", fill: "forwards" });
+      }
+
+      this.schedule(flightMs, () => {
+        PaperSound.play("slam", { seat: toSide, intensity: 0.72 });
+        if (!reduced) {
+          const dirX = tx >= sx ? 1 : -1;
+          this.shake.impulse("light", dirX, 0.6);
+          this.canvas.emitCardstockBurst(tx, ty, 18, {
+            speedMin: 140,
+            speedMax: 420,
+            colors: ["#F8B62D", "#FDF8EB", "#E88D14", "#FFFFFF"],
+            includeSuits: false,
+            sizeMin: 5,
+            sizeMax: 12,
+            lifeMin: 0.36,
+            lifeMax: 0.72,
+          });
+          this.wakeLoop();
+        }
+
+        const splat = document.createElement("div");
+        splat.className = "vfx-prop-egg-splat";
+        splat.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+        splat.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+        splat.innerHTML = `
+          <svg class="vfx-egg-yolk-svg" viewBox="0 0 140 150" aria-hidden="true">
+            <path d="M68 18C84 15 96 27 108 26C121 25 127 38 119 51C114 59 125 71 121 84C116 98 100 94 94 108C89 120 88 138 79 138C70 138 72 117 62 112C50 107 44 128 36 123C28 118 39 98 28 91C16 83 12 69 22 57C31 46 21 31 35 26C48 21 55 21 68 18Z" fill="#FDFDF8" stroke="#1B1C1E" stroke-width="3.2" stroke-linejoin="round"/>
+            <circle cx="69" cy="64" r="24" fill="#F6B41E" stroke="#1B1C1E" stroke-width="3"/>
+            <path d="M58 55C61 48 69 45 77 48" fill="none" stroke="#FFF4C2" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="88" cy="40" r="5" fill="#F6B41E" stroke="#1B1C1E" stroke-width="2"/>
+            <circle cx="38" cy="84" r="4.5" fill="#FDFDF8" stroke="#1B1C1E" stroke-width="2"/>
+          </svg>
+          <svg class="vfx-prop-shell is-left" viewBox="0 0 50 42" aria-hidden="true">
+            <path d="M44 18L35 26L28 19L19 29L8 21C8 10 17 4 28 5C37 6 43 11 44 18Z" fill="#FDF8EB" stroke="#1B1C1E" stroke-width="2.8" stroke-linejoin="round"/>
+          </svg>
+          <svg class="vfx-prop-shell is-right" viewBox="0 0 50 42" aria-hidden="true">
+            <path d="M6 19L16 27L24 18L33 27L42 20C42 10 34 4 23 5C14 6 8 11 6 19Z" fill="#FDF8EB" stroke="#1B1C1E" stroke-width="2.8" stroke-linejoin="round"/>
+          </svg>
+        `;
+        this.mountNode(this.fxLayer, splat, 1620, 1340);
+
+        const tag = document.createElement("div");
+        tag.className = "vfx-prop-tag is-egg";
+        tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+        tag.style.setProperty("--ay", `${Math.max(54, ty - 68).toFixed(1)}px`);
+        tag.textContent = "吃我一蛋！";
+        this.mountNode(this.stampLayer, tag, 1480, 1200);
+      });
+      return;
+    }
+
+    // Cappuccino pour prop (10 score)
+    const flightMs = reduced ? 120 : 460;
+    const pourOffsetX = toSide === "right" ? -42 : 42;
+    const pourX = tx + pourOffsetX;
+    const pourY = Math.max(72, ty - 60);
+    const tiltDeg = toSide === "right" ? 56 : -56;
+
+    PaperSound.play("card_select", { seat: fromSide, selectedCount: 2 });
+
+    const cup = document.createElement("div");
+    cup.className = "vfx-prop-fly vfx-prop-cup";
+    cup.innerHTML = `
+      <svg viewBox="0 0 76 70" aria-hidden="true">
+        <ellipse cx="34" cy="59" rx="23" ry="6" fill="#E9DFD3" stroke="#1B1C1E" stroke-width="2.8"/>
+        <path d="M14 23H54L50.8 50.5C50 56 43.2 58.8 34 58.8C24.8 58.8 18 56 17.2 50.5L14 23Z" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M53 28.5H59.5C63.8 28.5 66.5 31.6 66.5 36C66.5 40.8 63 44.5 58 44.5H51.8" fill="none" stroke="#1B1C1E" stroke-width="3.2" stroke-linecap="round"/>
+        <ellipse cx="34" cy="23.2" rx="20" ry="6" fill="#7B4625" stroke="#1B1C1E" stroke-width="2.8"/>
+        <path d="M27.2 23.2C27.2 21 30.8 20.1 34 22.1C37.2 20.1 40.8 21 40.8 23.2C40.8 25.1 36.6 26.6 34 27.2C31.4 26.6 27.2 25.1 27.2 23.2Z" fill="#FAF0E2"/>
+        <path d="M20 35.5H48" stroke="#C89B6E" stroke-width="3" stroke-linecap="round" opacity="0.58"/>
+      </svg>
+    `;
+    this.mountNode(this.fxLayer, cup, flightMs + 1480, flightMs + 1220);
+
+    if (!reduced) {
+      const ctrlX = (sx + pourX) * 0.5;
+      const ctrlY = Math.min(sy, pourY) - Math.max(85, anchors.height * 0.14);
+      const flightFrames: Keyframe[] = [];
+      for (let i = 0; i <= 8; i += 1) {
+        const t = i / 8;
+        const inv = 1 - t;
+        const x = inv * inv * sx + 2 * inv * t * ctrlX + t * t * pourX;
+        const y = inv * inv * sy + 2 * inv * t * ctrlY + t * t * pourY;
+        const sc = 0.72 + t * 0.34;
+        flightFrames.push({
+          transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${(t * (tiltDeg * 0.18)).toFixed(1)}deg) scale(${sc.toFixed(3)})`,
+        });
+      }
+      cup.animate(flightFrames, { duration: flightMs, easing: "cubic-bezier(0.2, 0.82, 0.28, 1)", fill: "forwards" });
+    } else {
+      cup.style.transform = `translate(${pourX.toFixed(1)}px, ${pourY.toFixed(1)}px) translate(-50%, -50%) rotate(${tiltDeg}deg)`;
+    }
+
+    this.schedule(flightMs, () => {
+      PaperSound.play("paper_cover", { seat: toSide });
+      if (!reduced) {
+        cup.animate(
+          [
+            {
+              transform: `translate(${pourX.toFixed(1)}px, ${pourY.toFixed(1)}px) translate(-50%, -50%) rotate(${(tiltDeg * 0.18).toFixed(1)}deg) scale(1.06)`,
+            },
+            {
+              transform: `translate(${pourX.toFixed(1)}px, ${(pourY + 4).toFixed(1)}px) translate(-50%, -50%) rotate(${tiltDeg}deg) scale(1.1)`,
+              offset: 0.2,
+            },
+            {
+              transform: `translate(${pourX.toFixed(1)}px, ${(pourY + 6).toFixed(1)}px) translate(-50%, -50%) rotate(${tiltDeg}deg) scale(1.08)`,
+              offset: 0.78,
+            },
+            {
+              transform: `translate(${pourX.toFixed(1)}px, ${(pourY - 12).toFixed(1)}px) translate(-50%, -50%) rotate(0deg) scale(0.86)`,
+            },
+          ],
+          { duration: 1320, easing: "ease-in-out", fill: "forwards" },
+        );
+
+        this.canvas.emitCardstockBurst(tx, ty - 6, 16, {
+          speedMin: 80,
+          speedMax: 240,
+          colors: ["#F8EFE1", "#C6905A", "#7B4625", "#FFFDF9"],
+          includeSuits: false,
+          sizeMin: 5,
+          sizeMax: 11,
+          lifeMin: 0.45,
+          lifeMax: 0.85,
+        });
+        this.wakeLoop();
+      }
+
+      const pour = document.createElement("div");
+      pour.className = `vfx-prop-cappuccino-pour${toSide === "right" ? " is-from-left" : " is-from-right"}`;
+      pour.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      pour.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+      pour.innerHTML = `
+        <svg class="vfx-pour-stream-svg" viewBox="0 0 140 150" aria-hidden="true">
+          <path class="vfx-coffee-stream" d="M98 16Q76 42 70 86" fill="none" stroke="#6B3A1D" stroke-width="11" stroke-linecap="round"/>
+          <path class="vfx-coffee-stream-hi" d="M97 16Q77 42 71 84" fill="none" stroke="#D9A875" stroke-width="4" stroke-linecap="round"/>
+          <path class="vfx-foam-cloud" d="M36 96C34 82 47 74 59 78C65 69 81 70 86 80C99 77 110 87 106 99C113 108 103 121 90 118C83 126 65 127 57 119C43 122 30 110 36 96Z" fill="#FAF0E2" stroke="#1B1C1E" stroke-width="3" stroke-linejoin="round"/>
+          <path d="M53 96C58 90 66 91 70 96C74 91 82 90 87 96" fill="none" stroke="#8C532C" stroke-width="3.2" stroke-linecap="round"/>
+          <path class="vfx-steam-line" d="M48 64C44 54 52 46 47 36M72 60C68 50 76 42 71 32M92 64C88 54 96 46 91 36" fill="none" stroke="#FFFDF9" stroke-width="3.4" stroke-linecap="round"/>
+        </svg>
+      `;
+      this.mountNode(this.fxLayer, pour, 1520, 1260);
+
+      const tag = document.createElement("div");
+      tag.className = "vfx-prop-tag is-cappuccino";
+      tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      tag.style.setProperty("--ay", `${Math.max(54, ty - 76).toFixed(1)}px`);
+      tag.textContent = "请喝卡布奇诺！";
+      this.mountNode(this.stampLayer, tag, 1620, 1340);
+    });
   }
 
   /* --------------------------------------------------------------------------

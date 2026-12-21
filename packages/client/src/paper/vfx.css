@@ -1595,6 +1595,194 @@
 }
 
 /* ============================================================================
+   10.5 Interactive Table Props: Paper-Cut Egg Throw & Cappuccino Pour
+   ============================================================================ */
+.vfx-prop-fly {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  filter: var(--vfx-die-shadow);
+}
+
+.vfx-prop-egg {
+  width: clamp(46px, calc(6.4 * var(--sh)), 64px);
+  height: clamp(46px, calc(6.4 * var(--sh)), 64px);
+}
+
+.vfx-prop-cup {
+  width: clamp(62px, calc(8.6 * var(--sh)), 84px);
+  height: clamp(58px, calc(8 * var(--sh)), 78px);
+}
+
+.vfx-prop-fly svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vfx-prop-fly.is-out {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.vfx-prop-egg-splat {
+  position: absolute;
+  left: var(--ax, 50%);
+  top: var(--ay, 50%);
+  width: clamp(104px, calc(15.2 * var(--sh)), 146px);
+  height: clamp(112px, calc(16.2 * var(--sh)), 156px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: var(--vfx-die-shadow);
+}
+
+.vfx-egg-yolk-svg {
+  width: 100%;
+  height: 100%;
+  animation: vfx-egg-splat-drip 1420ms cubic-bezier(0.16, 1.24, 0.3, 1) forwards;
+}
+
+.vfx-prop-egg-splat.is-out {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.vfx-prop-shell {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 38%;
+  height: 32%;
+  pointer-events: none;
+}
+
+.vfx-prop-shell.is-left {
+  animation: vfx-shell-pop-left 560ms cubic-bezier(0.14, 0.86, 0.28, 1) forwards;
+}
+
+.vfx-prop-shell.is-right {
+  animation: vfx-shell-pop-right 560ms cubic-bezier(0.14, 0.86, 0.28, 1) forwards;
+}
+
+.vfx-prop-cappuccino-pour {
+  position: absolute;
+  left: var(--ax, 50%);
+  top: var(--ay, 50%);
+  width: clamp(118px, calc(16.8 * var(--sh)), 160px);
+  height: clamp(126px, calc(17.8 * var(--sh)), 170px);
+  transform: translate(-50%, -54%);
+  pointer-events: none;
+  filter: var(--vfx-die-shadow);
+}
+
+.vfx-prop-cappuccino-pour.is-from-left .vfx-pour-stream-svg {
+  transform: scaleX(-1);
+}
+
+.vfx-pour-stream-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.vfx-coffee-stream,
+.vfx-coffee-stream-hi {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: vfx-coffee-flow 1250ms ease-in-out forwards;
+}
+
+.vfx-foam-cloud {
+  transform-origin: 70px 100px;
+  animation: vfx-foam-bloom 1320ms cubic-bezier(0.18, 1.28, 0.32, 1) forwards;
+}
+
+.vfx-steam-line {
+  animation: vfx-steam-rise 1280ms ease-out forwards;
+}
+
+.vfx-prop-cappuccino-pour.is-out {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.vfx-prop-tag {
+  position: absolute;
+  left: var(--ax, 50%);
+  top: var(--ay, 40%);
+  transform: translate(-50%, -50%) rotate(-3deg);
+  padding: 0.24em 0.78em;
+  border: 2.5px solid var(--ink);
+  font: 950 clamp(12px, calc(1.7 * var(--sh)), 16px) / 1.15 var(--display);
+  white-space: nowrap;
+  clip-path: polygon(3% 0, 99% 5%, 97% 100%, 0 95%);
+  box-shadow: 4px 4px 0 rgba(27, 28, 30, 0.35);
+  pointer-events: none;
+  animation: vfx-prop-tag-pop 300ms cubic-bezier(0.14, 1.38, 0.28, 1) both;
+}
+
+.vfx-prop-tag.is-egg {
+  background: #F6B41E;
+  color: var(--ink);
+}
+
+.vfx-prop-tag.is-cappuccino {
+  background: #6B3A1D;
+  color: #FAF0E2;
+  border-color: #FAF0E2;
+}
+
+.vfx-prop-tag.is-out {
+  opacity: 0;
+  transform: translate(-50%, -82%) scale(0.88);
+  transition: opacity 240ms ease, transform 240ms ease;
+}
+
+@keyframes vfx-egg-splat-drip {
+  0% { opacity: 0; transform: scale(0.32) rotate(-10deg); }
+  16% { opacity: 1; transform: scale(1.12) rotate(3deg); }
+  28% { opacity: 1; transform: scale(0.98) rotate(0deg); }
+  100% { opacity: 0.96; transform: translateY(14px) scale(1.02, 1.08); }
+}
+
+@keyframes vfx-shell-pop-left {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.8) rotate(0deg); }
+  100% { opacity: 0; transform: translate(-155%, -105%) scale(0.76) rotate(-52deg); }
+}
+
+@keyframes vfx-shell-pop-right {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.8) rotate(0deg); }
+  100% { opacity: 0; transform: translate(55%, -110%) scale(0.76) rotate(48deg); }
+}
+
+@keyframes vfx-coffee-flow {
+  0% { stroke-dashoffset: 120; opacity: 0; }
+  16% { stroke-dashoffset: 0; opacity: 1; }
+  74% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: -120; opacity: 0; }
+}
+
+@keyframes vfx-foam-bloom {
+  0% { opacity: 0; transform: scale(0.38); }
+  24% { opacity: 1; transform: scale(1.08); }
+  50% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0.95; transform: translateY(8px) scale(1.04); }
+}
+
+@keyframes vfx-steam-rise {
+  0% { opacity: 0; transform: translateY(10px); }
+  30% { opacity: 0.85; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-20px); }
+}
+
+@keyframes vfx-prop-tag-pop {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.55) rotate(-8deg); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-3deg); }
+}
+
+/* ============================================================================
    11. Accessibility: prefers-reduced-motion: reduce
    Clean static paper badges, zero flashing Impact Frames, zero violent shakes
    ============================================================================ */

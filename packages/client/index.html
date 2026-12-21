@@ -656,9 +656,9 @@
       <div class="toast stage-toast" id="toast" role="status" aria-live="polite" hidden></div>
 
       <section class="seat opponent opponent-left" data-seat="left" aria-label="左家">
-        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家技能"><span class="seat-label" id="left-name">左家</span><span class="seat-skill" id="left-skill" hidden></span></div>
+        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家技能 / 互动道具"><span class="seat-label" id="left-name">左家</span><span class="seat-skill" id="left-skill" hidden></span></div>
         <div class="seat-bubble" id="left-bubble" hidden></div>
-        <div class="bust seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家角色技能">
+        <div class="bust seat-inspect-trigger" data-inspect-seat="left" role="button" tabindex="0" title="点击查看左家角色技能 / 互动道具">
           <span class="paper"><img id="left-art" src="/assets/characters/h-q-judith.svg#bust" alt="左家" /></span>
           <span class="landlord-crown">地主</span>
         </div>
@@ -667,9 +667,9 @@
       </section>
 
       <section class="seat opponent opponent-right" data-seat="right" aria-label="右家">
-        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家技能"><span class="seat-label" id="right-name">右家</span><span class="seat-skill" id="right-skill" hidden></span></div>
+        <div class="seat-meta seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家技能 / 互动道具"><span class="seat-label" id="right-name">右家</span><span class="seat-skill" id="right-skill" hidden></span></div>
         <div class="seat-bubble" id="right-bubble" hidden></div>
-        <div class="bust seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家角色技能">
+        <div class="bust seat-inspect-trigger" data-inspect-seat="right" role="button" tabindex="0" title="点击查看右家角色技能 / 互动道具">
           <span class="paper"><img id="right-art" src="/assets/characters/c-j-lancelot.svg#bust" alt="右家" /></span>
           <span class="landlord-crown">地主</span>
         </div>
@@ -720,6 +720,38 @@
           </div>
           <p class="inspector-summary" id="inspector-summary"></p>
           <div class="inspector-live" id="inspector-live"></div>
+          <div class="inspector-props" id="inspector-props" hidden>
+            <span class="inspector-props-title">互动道具</span>
+            <div class="inspector-prop-row">
+              <button type="button" class="inspector-prop-btn" id="btn-throw-egg" data-action="throw-egg">
+                <svg class="prop-icon" viewBox="0 0 48 48" aria-hidden="true">
+                  <path d="M24 5C15.5 5 10 17.5 10 28.5C10 37.5 16 43 24 43C32 43 38 37.5 38 28.5C38 17.5 32.5 5 24 5Z" fill="#FDF8EB" stroke="#1B1C1E" stroke-width="2.6" stroke-linejoin="round"/>
+                  <path d="M24 8.5C19 9.5 15 18 14.8 27.5C14.7 32.5 16.5 36.2 19.6 38.2" fill="none" stroke="#F4D38B" stroke-width="2.2" stroke-linecap="round"/>
+                  <ellipse cx="19.5" cy="18.5" rx="2.6" ry="5.4" transform="rotate(-14 19.5 18.5)" fill="#FFFFFF" opacity="0.9"/>
+                  <path d="M24 25L27 29L23.5 32L28 35" fill="none" stroke="#D97B29" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/>
+                </svg>
+                <span class="prop-meta">
+                  <strong>丢鸡蛋</strong>
+                  <small class="prop-cost is-free">免费</small>
+                </span>
+              </button>
+              <button type="button" class="inspector-prop-btn is-cappuccino" id="btn-throw-cappuccino" data-action="throw-cappuccino">
+                <svg class="prop-icon" viewBox="0 0 48 48" aria-hidden="true">
+                  <path d="M17 11C15.8 8.6 17.8 6.4 17 4.2M24 10C22.8 7.6 24.8 5.4 24 3.2M31 11C29.8 8.6 31.8 6.4 31 4.2" fill="none" stroke="#8C5A3C" stroke-width="2" stroke-linecap="round"/>
+                  <ellipse cx="22.5" cy="39.5" rx="15.5" ry="4" fill="#E9DFD3" stroke="#1B1C1E" stroke-width="2.3"/>
+                  <path d="M10 17H35L33 34.5C32.4 38 28.2 39.8 22.5 39.8C16.8 39.8 12.6 38 12 34.5L10 17Z" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2.5" stroke-linejoin="round"/>
+                  <path d="M34.5 20.5H38.5C41.2 20.5 42.8 22.4 42.8 25.2C42.8 28.4 40.6 30.8 37.4 30.8H33.6" fill="none" stroke="#1B1C1E" stroke-width="2.5" stroke-linecap="round"/>
+                  <ellipse cx="22.5" cy="17.2" rx="12.5" ry="3.8" fill="#7B4625" stroke="#1B1C1E" stroke-width="2.2"/>
+                  <path d="M18.2 17.2C18.2 15.8 20.4 15.2 22.5 16.5C24.6 15.2 26.8 15.8 26.8 17.2C26.8 18.4 24.2 19.3 22.5 19.7C20.8 19.3 18.2 18.4 18.2 17.2Z" fill="#F9EFE2"/>
+                  <path d="M14 24.5H31" stroke="#C89B6E" stroke-width="2.4" stroke-linecap="round" opacity="0.55"/>
+                </svg>
+                <span class="prop-meta">
+                  <strong>倒卡布奇诺</strong>
+                  <small class="prop-cost">10 积分</small>
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       </aside>
 

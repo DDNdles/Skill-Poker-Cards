@@ -231,6 +231,32 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           mode: action.mode,
         });
         break;
+      case "throw_prop": {
+        const propRes = engineDispatch(this.state, {
+          type: "throw_prop",
+          seat: 0,
+          targetSeat: action.targetSeat,
+          prop: action.prop,
+        });
+        if (!propRes.ok) {
+          const code = propRes.error?.code ?? "REJECTED";
+          const message = propRes.error?.message ?? "道具使用失败";
+          for (const listener of this.listeners) {
+            listener.onError?.(code, message);
+          }
+          return { ok: false, code, error: message };
+        }
+        this.state = propRes.state;
+        const view = projectStateForSeat(this.state, 0);
+        const roomInfo = this.buildRoomInfo();
+        for (const listener of this.listeners) {
+          if (propRes.events.length > 0) {
+            listener.onEvents(sanitizeEventsForSeat(propRes.events, 0));
+          }
+          listener.onSnapshot(view, roomInfo);
+        }
+        return { ok: true };
+      }
       case "rematch": {
         this.heroDraftStartedAt = null;
         result = engineDispatch(this.state, {

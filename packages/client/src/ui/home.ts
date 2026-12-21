@@ -126,6 +126,12 @@ export class HomeMenu {
     void this.account.update(p => ({ ...p, chips: p.chips + delta }), record).then(() => this.renderAccount());
   }
 
+  spendChips(cost: number): void {
+    if (cost <= 0) return;
+    this.balance = Math.max(0, this.balance - cost);
+    void this.account.update(p => ({ ...p, chips: Math.max(0, p.chips - cost) })).then(() => this.renderAccount());
+  }
+
   async refresh(): Promise<void> {
     await this.account.update();
     this.renderAccount();

@@ -41,8 +41,9 @@ import {
   nextAvailableGenSeq,
   triggerSkillHook,
 } from "./skills.js";
-import type {
-  BidValue,
+import {
+  TABLE_PROP_COSTS,
+  type BidValue,
   Card,
   CharacterId,
   CharacterSkillState,
@@ -2902,6 +2903,31 @@ export function dispatch(
       });
 
       closeCaesarQueueOrAdvance(state, pending.sourceSeat, pending.queue, nowMs, events);
+      return { ok: true, state, events };
+    }
+
+    case "throw_prop": {
+      if (state.phase === "character_select") {
+        return fail(currentState, "INVALID_PHASE", "请先进入牌桌再使用互动道具");
+      }
+      if (command.targetSeat === command.seat) {
+        return fail(currentState, "INVALID_TARGET", "不能对自己使用互动道具");
+      }
+      const cost = TABLE_PROP_COSTS[command.prop];
+      const sender = state.seats[command.seat];
+      if (cost > 0 && sender.score < cost) {
+        return fail(currentState, "INSUFFICIENT_SCORE", `积分不足（需要 ${cost} 积分）`);
+      }
+      if (cost > 0) {
+        sender.score -= cost;
+      }
+      events.push({
+        type: "PROP_THROWN",
+        fromSeat: command.seat,
+        targetSeat: command.targetSeat,
+        prop: command.prop,
+        cost,
+      });
       return { ok: true, state, events };
     }
   }

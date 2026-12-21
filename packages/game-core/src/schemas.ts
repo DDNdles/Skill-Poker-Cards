@@ -111,6 +111,8 @@ export const PlayCardsOptionsSchema = z
 
 export const JudithThornChoiceSchema = z.enum(["take_min", "give_prev", "skip"]);
 
+export const TablePropKindSchema = z.enum(["egg", "cappuccino"]);
+
 export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("select_character"),
@@ -219,6 +221,12 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     mode: ReactionModeSchema,
   }),
   z.object({
+    type: z.literal("throw_prop"),
+    seat: SeatIndexSchema,
+    targetSeat: SeatIndexSchema,
+    prop: TablePropKindSchema,
+  }),
+  z.object({
     type: z.literal("rematch"),
     seed: z.number().int().optional(),
     skipDraft: z.boolean().optional(),
@@ -282,6 +290,10 @@ export const ClientMessageSchemas = {
   set_reaction_mode: z.object({
     mode: ReactionModeSchema,
   }),
+  throw_prop: z.object({
+    targetSeat: SeatIndexSchema,
+    prop: TablePropKindSchema,
+  }),
   rematch: z.object({}).optional().default({}),
 } as const;
 
@@ -316,6 +328,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema, cardId: CardIdSchema.optional() }),
   z.object({ type: z.literal("reaction_pass") }),
   z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
+  z.object({ type: z.literal("throw_prop"), targetSeat: SeatIndexSchema, prop: TablePropKindSchema }),
   z.object({ type: z.literal("rematch") }),
 ]);
 

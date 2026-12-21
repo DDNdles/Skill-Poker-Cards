@@ -472,6 +472,13 @@ export interface PlayCardsOptions {
   readonly jokerRedWild?: JokerRedWildInput;
 }
 
+export type TablePropKind = "egg" | "cappuccino";
+
+export const TABLE_PROP_COSTS: Readonly<Record<TablePropKind, number>> = {
+  egg: 0,
+  cappuccino: 10,
+};
+
 export type GameEvent =
   | {
       readonly type: "HERO_DRAFT_STARTED";
@@ -729,6 +736,13 @@ export type GameEvent =
       readonly rocketCount: number;
     }
   | {
+      readonly type: "PROP_THROWN";
+      readonly fromSeat: SeatIndex;
+      readonly targetSeat: SeatIndex;
+      readonly prop: TablePropKind;
+      readonly cost: number;
+    }
+  | {
       readonly type: "ROUND_SETTLED";
       readonly settlement: RoundSettlement;
     };
@@ -766,6 +780,7 @@ export type GameCommand =
     }
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }
   | { readonly type: "set_reaction_mode"; readonly seat: SeatIndex; readonly mode: ReactionMode }
+  | { readonly type: "throw_prop"; readonly seat: SeatIndex; readonly targetSeat: SeatIndex; readonly prop: TablePropKind }
   | { readonly type: "rematch"; readonly seed?: number; readonly skipDraft?: boolean };
 
 export interface DispatchError {

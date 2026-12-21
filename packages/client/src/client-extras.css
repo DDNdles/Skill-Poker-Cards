@@ -1016,7 +1016,7 @@
 /* Clickable Hero Skill Inspector Popover */
 .hero-inspector {
   position: absolute;
-  z-index: 75;
+  z-index: 620;
   top: 50%;
   left: 50%;
   translate: -50% -50%;
@@ -1145,6 +1145,111 @@
   border-left: 4px solid var(--red);
   font: 800 13px/1.35 var(--mono);
   color: var(--ink);
+}
+
+.inspector-props {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 2px dashed rgba(41, 78, 143, 0.28);
+}
+
+.inspector-props[hidden] {
+  display: none;
+}
+
+.inspector-props-title {
+  font: 900 12px/1 var(--sans);
+  letter-spacing: .08em;
+  color: var(--blue);
+}
+
+.inspector-prop-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inspector-prop-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  background: var(--paper);
+  border: 2px solid var(--blue);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
+  box-shadow: 3px 3px 0 rgba(41, 78, 143, 0.22);
+  transition: transform .16s var(--spring), background .15s ease, border-color .15s ease;
+}
+
+.inspector-prop-btn:hover:not(:disabled) {
+  transform: translateY(-2px) rotate(-1deg);
+  background: #FFFDF7;
+  border-color: var(--red);
+  box-shadow: 4px 5px 0 rgba(225, 78, 59, 0.26);
+}
+
+.inspector-prop-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(.97);
+}
+
+.inspector-prop-btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  filter: grayscale(.6);
+}
+
+.inspector-prop-btn .prop-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  filter: url(#die);
+}
+
+.inspector-prop-btn .prop-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+
+.inspector-prop-btn strong {
+  font: 900 14px/1.1 var(--sans);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.inspector-prop-btn .prop-cost {
+  padding: 2px 7px;
+  background: var(--red);
+  color: var(--card);
+  font: 800 11px/1.1 var(--mono);
+  clip-path: polygon(4% 0, 98% 6%, 96% 100%, 0 94%);
+  white-space: nowrap;
+}
+
+.inspector-prop-btn .prop-cost.is-free {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+html[data-compact-landscape="1"] .inspector-prop-btn {
+  padding: 6px 8px;
+  gap: 7px;
+}
+
+html[data-compact-landscape="1"] .inspector-prop-btn .prop-icon {
+  width: 28px;
+  height: 28px;
+}
+
+html[data-compact-landscape="1"] .inspector-prop-btn strong {
+  font-size: 12.5px;
 }
 
 .rachel-cards {

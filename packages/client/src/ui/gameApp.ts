@@ -1,6 +1,7 @@
 import {
   CHARACTER_REGISTRY,
   CHARLES_DECREES,
+  TABLE_PROP_COSTS,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
   boostRankInOrder,
@@ -33,6 +34,7 @@ import {
   type GameEvent,
   type NormalCardRank,
   type PlayableCharacterId,
+  type TablePropKind,
   type PlayerViewState,
   type ReactionMode,
   type SeatIndex,
@@ -294,6 +296,7 @@ export class SkillPokerApp {
   private surrenderConfirmUntil = 0;
   private surrenderResetTimer: ReturnType<typeof setTimeout> | null = null;
   private inspectedSeat: RelativeSeatKey | null = null;
+  private lastPropThrowAt = 0;
   private hovered: AnimatedCard | null = null;
   private drag: DragState | null = null;
   private desk!: DeskMetrics;
@@ -681,6 +684,8 @@ export class SkillPokerApp {
       "back-to-select": () => this.requestLeave(),
       surrender: () => this.onSurrenderClick(),
       "close-inspector": () => this.closeHeroInspector(),
+      "throw-egg": () => this.throwPropAtInspected("egg"),
+      "throw-cappuccino": () => this.throwPropAtInspected("cappuccino"),
       "start-play": () => void this.dispatchAction({ type: "confirm_landlord" }),
       play: () => void this.playSelectedCards(),
       hint: () => this.onHintClick(),
@@ -1436,6 +1441,31 @@ export class SkillPokerApp {
             1800,
             true,
           );
+          break;
+        }
+        case "PROP_THROWN": {
+          const viewerSeat = this.snapshot?.viewerSeat ?? 0;
+          const fromSide = this.getRelativeSeatKey(event.fromSeat);
+          const toSide = this.getRelativeSeatKey(event.targetSeat);
+          if (event.fromSeat === viewerSeat && event.cost > 0 && this.home) {
+            this.home.spendChips(event.cost);
+            this.updateSeatScore("player", this.home.balance);
+          }
+          this.vfx.playPropThrow(event.prop, fromSide, toSide);
+          const targetBust = document.querySelector<HTMLElement>(`[data-seat="${toSide}"] .bust`);
+          if (targetBust) {
+            setTimeout(() => {
+              targetBust.animate(
+                [
+                  { transform: "scale(1) rotate(0deg)" },
+                  { transform: "scale(0.92) rotate(-7deg) translateY(4px)", offset: 0.25 },
+                  { transform: "scale(1.06) rotate(5deg) translateY(-3px)", offset: 0.58 },
+                  { transform: "scale(1) rotate(0deg)" },
+                ],
+                { duration: 360, easing: "cubic-bezier(0.22, 1.35, 0.36, 1)" },
+              );
+            }, 420);
+          }
           break;
         }
         case "ROUND_SETTLED": {
@@ -4267,6 +4297,26 @@ export class SkillPokerApp {
     this.heroInspectorEl.hidden = true;
   }
 
+  private throwPropAtInspected(prop: TablePropKind): void {
+    if (this.spectateMode || !this.snapshot || !this.inspectedSeat || this.inspectedSeat === "player") return;
+    const now = Date.now();
+    if (now - this.lastPropThrowAt < 650) return;
+
+    const rel = getRelativeSeats(this.snapshot.viewerSeat);
+    const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
+    const cost = TABLE_PROP_COSTS[prop];
+    const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
+    if (cost > 0 && availableScore < cost) {
+      PaperSound.play("ui_invalid");
+      this.showToast(`积分不足（需要 ${cost} 积分）`, 1800);
+      return;
+    }
+
+    this.lastPropThrowAt = now;
+    this.closeHeroInspector();
+    void this.dispatchAction({ type: "throw_prop", targetSeat, prop });
+  }
+
   private describeLiveSkillState(seat: PlayerViewState["seats"][number]): string {
     const sk = seat.skillState;
     switch (sk.kind) {
@@ -4337,6 +4387,19 @@ export class SkillPokerApp {
       def.skillType === "active" ? "主动技能" : "被动技能";
     queryRequired<HTMLElement>("#inspector-summary").textContent = def.summary;
     queryRequired<HTMLElement>("#inspector-live").textContent = this.describeLiveSkillState(seatView);
+
+    const propsWrap = queryRequired<HTMLElement>("#inspector-props");
+    const canThrowProps =
+      !this.spectateMode && this.inspectedSeat !== "player" && this.snapshot.phase !== "character_select";
+    propsWrap.hidden = !canThrowProps;
+    if (canThrowProps) {
+      const capBtn = queryRequired<HTMLButtonElement>("#btn-throw-cappuccino");
+      const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
+      const capCost = TABLE_PROP_COSTS.cappuccino;
+      const canAffordCap = availableScore >= capCost;
+      capBtn.disabled = !canAffordCap;
+      capBtn.title = canAffordCap ? `消耗 ${capCost} 积分请对方喝卡布奇诺` : `积分不足（需要 ${capCost} 积分）`;
+    }
 
     this.heroInspectorEl.hidden = false;
   }
