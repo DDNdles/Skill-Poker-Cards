@@ -328,14 +328,14 @@ def build_hero(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
     # Left column copy
     ribbon_text = "PORTRAIT DE PARIS · 立体剪纸技能斗地主" if is_zh else "PORTRAIT DE PARIS · LAYERED PAPER-CUT CARD GAME"
     sub1 = (
-        "14 位巴黎宫廷角色各怀双刃剑绝技 · 出牌瞬间打断反杀"
+        "14 位巴黎标准扑克角色，各自带有一套改变牌局规则的技能"
         if is_zh
-        else "14 Paris-pattern court heroes · Double-edged skills & instant interrupts"
+        else "14 Paris-pattern court heroes, each with a rule-bending skill"
     )
     sub2 = (
-        "手作剪纸牌桌 × P5 张力动效 · 强化学习 AI · 联机与大模型录播"
+        "立体剪纸牌桌 · 强化学习 AI · 网页联机与本地大模型对战"
         if is_zh
-        else "Paper-cut tabletop × P5-style VFX · RL-trained AI · Online & LLM Arena"
+        else "Layered paper-cut tabletop · RL local AI · Online rooms & LLM arena"
     )
     kpis = (
         [
@@ -610,17 +610,17 @@ def build_highlights(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
 
     cards = (
         [
-            ("01 · 技能博弈", "双刃剑绝技 · 随时反杀", "每轮随机 3 选 1 登场，凯撒 10 秒", "剪牌、奥吉尔逆转大小、黑王明牌诈唬", t["red"], "♦"),
-            ("02 · 心理拉满", "同频 0–6× 抢地主 × 加倍", "三人同时亮分不拼手速，平票连抢倍率", "叠乘，余牌逐张结算筹码，把把能翻盘", t["blue"], "♠"),
-            ("03 · 视听手作", "立体剪纸 × P5 张力动效", "5 色 Pantone 剪纸叠影、炸弹震桌、", "飞机破空，配纯实录乐器与纸张拟音", t["mint"], "♥"),
-            ("04 · 怎么玩都爽", "强化学习 AI · 联机 · 录播", "自带专属角色策略 AI、6 位房号秒联机", "横屏适配，更有本地大模型 MCP 导播台", t["blue"], "♣"),
+            ("01 · 角色技能", "14 位角色 · 双刃剑机制", "每轮随机 3 选 1，含响应削牌、", "大小逆转、明牌诈唬与改写桌规", t["red"], "♦"),
+            ("02 · 叫分结算", "同步抢地主 × 逐张算分", "三人同时亮出 0–6× 不拼手速，", "平票复选倍率叠乘，按余牌结算", t["blue"], "♠"),
+            ("03 · 美术音效", "立体剪纸 × 实录器乐拟音", "5 色 Pantone 剪纸叠层与特效，", "纸张发牌实录搭配真实乐器技能音", t["mint"], "♥"),
+            ("04 · 对战方式", "单机 AI · 联机 · 大模型桌", "内置角色专属策略 AI 与房号联机，", "另附本地零 Key 大模型 MCP 导播台", t["blue"], "♣"),
         ]
         if is_zh
         else [
-            ("01 · SKILL DUELS", "Double-Edged Hero Powers", "3-pick-1 hero draft every round: Caesar", "slices table cards, Ogier flips ranks!", t["red"], "♦"),
-            ("02 · HIGH STAKES", "0–6× Simultaneous Bidding", "No click-speed cheese: tie runoffs stack", "multipliers & every remaining card counts", t["blue"], "♠"),
-            ("03 · TACTILE ART", "Paper-Cut × P5-Style VFX", "5-color matte Pantone cutouts, bomb table", "shake, jet flybys & acoustic foley audio", t["mint"], "♥"),
-            ("04 · EVERY MODE", "RL AI · Online · LLM Arena", "Per-hero trained AI, 6-char rooms, mobile", "landscape & zero-API-key MCP video studio", t["blue"], "♣"),
+            ("01 · HERO SKILLS", "14 Double-Edged Powers", "3-pick-1 draft each round: slice cards,", "invert ranks, bluff bombs, rewrite rules", t["red"], "♦"),
+            ("02 · BID & SCORE", "0–6× Bidding & Card Scoring", "Simultaneous bids with multiplying tie", "runoffs; every remaining card counts", t["blue"], "♠"),
+            ("03 · ART & AUDIO", "Paper-Cut Craft & Foley", "5-color Pantone cutouts, tabletop VFX,", "real paper foley and sampled instruments", t["mint"], "♥"),
+            ("04 · PLAY MODES", "RL AI · Online · LLM Arena", "Per-hero trained AI, 6-char online rooms,", "mobile landscape & local MCP studio", t["blue"], "♣"),
         ]
     )
 
@@ -773,7 +773,7 @@ def build_cast_lineup(fonts: dict[str, TTFont], locale: str, dark: bool) -> str:
 
 
 ROUTE_STATIONS = [
-    ("01", "WHY IT'S FUN", "S"),
+    ("01", "GAMEPLAY", "S"),
     ("02", "14 PARIS HEROES", "H"),
     ("03", "PLAY & QUICK START", "D"),
     ("04", "ONLINE & AI STUDIO", "C"),

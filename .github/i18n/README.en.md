@@ -20,7 +20,7 @@
 </p>
 
 <p>
-  <a href="#why-it-is-so-much-fun">♠ 01 Why It's Fun</a> &nbsp;&nbsp;
+  <a href="#gameplay">♠ 01 Gameplay</a> &nbsp;&nbsp;
   <a href="#all-14-paris-court-heroes">♥ 02 14 Heroes</a> &nbsp;&nbsp;
   <a href="#play-now-and-quick-start">♦ 03 Play &amp; Quick Start</a> &nbsp;&nbsp;
   <a href="#multiplayer-and-ai-broadcast-studio">♣ 04 Online &amp; AI Studio</a> &nbsp;&nbsp;
@@ -28,13 +28,13 @@
 </p>
 </div>
 
-**Skill-Poker-Cards** turns classic 54-card 3-player Dou Dizhu into an **explosive, laugh-out-loud layered paper-cut mind game**. All **14 historical figures from the French Paris Pattern (*Portrait de Paris*)** enter the table with distinct, double-edged powers: slice cards right out of an opponent's straight mid-play, flip the entire deck hierarchy so `3` beats `2`, bluff an open-face bomb and dare anyone to call you out, or force allies and enemies alike to play two beating hands in a row.
+**Skill-Poker-Cards** adds **character skills and post-play reactive interrupts** to classic 54-card 3-player Dou Dizhu. All 14 playable characters come from the French Paris Pattern (*Portrait de Paris* — 12 historical court cards plus both Jokers), and each brings a skill that bends tabletop rules: cutting cards straight off an opponent's played straight, reversing rank order so `3` beats `2`, playing an open-face bluff and daring others to doubt it, or rewriting straight and pair-chain rules mid-round.
 
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/highlights-en-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/highlights-en.svg" />
-  <img alt="Four Highlights of Skill-Poker-Cards" src="../assets/highlights-en.svg" width="100%" />
+  <img alt="Core Highlights of Skill-Poker-Cards" src="../assets/highlights-en.svg" width="100%" />
 </picture>
 </p>
 
@@ -42,43 +42,43 @@
   <tr>
     <td width="50%" align="center">
       <img alt="Paper-Cut Home Menu Screenshot" src="../assets/preview-home.png" width="100%" /><br/>
-      <sub><b>Handcrafted Paper-Cut Home</b> · 5/10/20-Round Standard Matches &amp; Daily Chips</sub>
+      <sub><b>Home Menu</b> · Layered Paper-Cut UI · 5/10/20-Round Standard Matches &amp; Daily Chips</sub>
     </td>
     <td width="50%" align="center">
       <img alt="Active Paper-Cut Tabletop Screenshot" src="../assets/preview-table.png" width="100%" /><br/>
-      <sub><b>Octagonal Blue-Felt Tabletop</b> · Die-Cut Standees · Per-Seat Alarm Clocks · P5 VFX</sub>
+      <sub><b>Live Tabletop</b> · Paper-Cut Standees · Per-Seat Alarm Clocks · Combo &amp; Skill VFX</sub>
     </td>
   </tr>
 </table>
 
-> **Design Pillars & Historical Canon**: Zero pay-to-win stats or gacha leveling — every round starts with a fair 3-pick-1 random hero draft. All 14 characters strictly follow the French Paris Pattern (4 Kings, 4 Queens, 4 Jacks, 2 Jokers). Every power is intentionally **double-edged**: pull off a genius comeback or accidentally sabotage your own table! See [TECH_STACK.md](../../TECH_STACK.md) and [Paris Pattern Poker Lore](../../research/poker-lore.md).
+> **Design Principles**: No pay-to-win stats or leveling — every round starts with a fair 3-pick-1 random hero draft. All 14 characters follow the French Paris Pattern (4 Kings, 4 Queens, 4 Jacks, 2 Jokers), and most skills carry **double-edged constraints** that can backfire on you or your teammate if mistimed. See [TECH_STACK.md](../../TECH_STACK.md) and [Paris Pattern Poker Lore](../../research/poker-lore.md).
 
-<img alt="01 WHY IT'S FUN" src="../assets/route-01.svg" width="100%" />
+<img alt="01 GAMEPLAY" src="../assets/route-01.svg" width="100%" />
 
-## Why It Is So Much Fun
+## Gameplay
 
-### 6 Unforgettable Tabletop Moments
+### How a Round Plays Out
 
-| Moment | Hero | What Happens on the Felt |
+1. **3-Pick-1 Hero Draft (30s)**: Each round deals 3 random heroes per player (duplicates allowed, so mirror setups like double Caesar or double Ogier can happen).
+2. **Roster Reveal**: All three selected heroes and their skill rules are revealed together; cards deal once all three seats confirm.
+3. **Simultaneous `0–6×` Bidding & Doubling**: All three seats bid simultaneously from `Pass` to `6×` (no click-speed race). Tied top bids trigger a runoff whose multiplier multiplies with the previous round. After the Landlord claims the 3 bottom cards, seats may choose `1× / 2× / 4×`.
+4. **Skill Play & Per-Card Settlement**: Alongside all 14 classic Dou Dizhu combos, reactive skills can interrupt right after a play (such as Caesar's 10-second card cut or Black Joker's doubt check). At settlement, **every remaining card in a losing hand is multiplied by the final table multiplier**, so shedding extra cards before a loss still saves chips.
+
+### Tactical Interactions at the Table
+
+| Mechanic | Hero | How It Works in Play |
 | :--- | :---: | :--- |
-| **"Nice Straight — Let Me Snip That"** | **♦K Caesar** | An opponent slams down a 7-card straight to close the round. Inside the 10-second reactive window, Caesar **clicks table cards directly to slice them away**, rewriting the combo on the spot. |
-| **"Awful Hand? Viva la Revolution!"** | **♠J Ogier** | Stuck holding nothing but `3`, `4`, and `5`? Ogier declares a global **Revolution** at any moment — normal card ranks invert so **`3` becomes king and `2` drops to the bottom**. |
-| **"Four Cards. I Call Bomb. Dare to Doubt?"** | **Black Joker** | Black Joker plays 1–5 cards **face-up as any declared legal combo** — truth or pure lie! Catch a bluff and Black Joker swallows two hands; challenge the truth and you are locked out of the trick. |
-| **"Even My Teammate Must Double-Play!"** | **♥J La Hire** | Once awakened, every play forces the next responder (foe or ally!) to beat it with **two consecutive plays** — only a Bomb or Rocket can shatter the charge in one shot. |
-| **"Who Says Straights Cannot Skip?"** | **♠K David** | While everyone else needs consecutive ranks, David's harp lets straights, pair chains, and airplanes **leap by step-2** (`33-55-77`, `3-5-7-9-J`, `333-555`) on top of all normal plays. |
-| **"I Rewrite the Table Laws Mid-Game"** | **♥K Charles** | Carves a global Royal Decree at round start and can switch laws up to 3 times on his turn: **4-card straights (with 2)**, **2-pair chains**, **play K to skip next seat**, or **2× multiplier on 5+ card combos**. |
+| **Post-Play Card Slicing** | **♦K Caesar** | When someone plays a long straight, airplane, or heavy triple, Caesar can click 1–2 cards on the table inside a 10s window to cut them away and reshape the active combo (as long as the remaining cards stay legal). |
+| **On-Demand Rank Inversion** | **♠J Ogier** | Stuck with low `3`s, `4`s, and `5`s? Ogier can trigger Revolution at any point to flip normal card order (**`3` highest, `2` lowest**), and use his second charge later to restore normal order. |
+| **Open-Face Bluff & Doubt** | **Black Joker** | Black Joker plays 1–5 cards face-up under any declared legal combo — truth or bluff. Opponents either let it pass or doubt it: catching a bluff forces Black Joker to take back both hands, while a wrong doubt locks the doubter out of the trick. |
+| **Friendly-Fire Double Beat** | **♥J La Hire** | Once awakened, every play forces the next responder to beat it with two consecutive plays (bypassable only by a Bomb or Rocket). It applies to allies as well as opponents. |
+| **Step-2 Skipping Chains** | **♠K David** | While standard straights and pair chains require adjacent ranks, David can chain cards separated by 2 steps (`33-55-77`, `3-5-7-9-J`, `333-555`) in addition to all normal combos. |
+| **Live Table Law Changes** | **♥K Charles** | Picks 1 of 3 decrees at round start and can switch up to 3 times on his turn: 4-card straights (including `2`), 2-pair chains, playing `K` skips the next seat, or 5+ non-bomb combos double the multiplier. Laws apply to everyone. |
 
-### Fast, High-Stakes Round Flow
+### Standard Mode & Local Save
 
-1. **30s 3-Pick-1 Hero Draft**: Every round deals 3 random heroes per player (duplicates allowed — mirror matches like double Caesar or triple Ogier are pure chaos).
-2. **3-Seat Roster Reveal**: All three chosen heroes and their skills display together; bidding begins the moment all three seats confirm.
-3. **Simultaneous `0–6×` Bidding & Doubling**: No click-speed race — all three seats bid simultaneously (`Pass` to `6×`). Tied top bids trigger multiplying runoffs, followed by bottom-card reveal and `1× / 2× / 4×` doubling.
-4. **Per-Remaining-Card Chip Settlement**: Every unplayed card left in a losing hand multiplies into the final chip swing, making every last card shed matter until the final trick.
-
-### Standard Mode, Chips & History
-
-- Pick **5, 10, or 20 rounds** from the paper-cut home screen and toggle seamlessly between **Local RL-Trained AI** and **Online Multiplayer** (6-character friend rooms or round-matched quick play).
-- Device accounts start with **1,000 chips** and can claim **+1,000 daily check-in chips** (you can always keep playing even at zero or negative chips). Full match breakdowns are saved locally in IndexedDB.
+- Choose **5, 10, or 20 rounds** on the home screen and switch between **Local AI** (per-hero trained policies) and **Online Multiplayer** (6-character friend rooms or round-matched quick play).
+- Device accounts start with **1,000 chips** and can claim **+1,000 daily check-in chips**; you can keep playing at zero or negative balance. Completed match logs are stored locally in IndexedDB.
 
 <img alt="02 14 PARIS HEROES" src="../assets/route-02.svg" width="100%" />
 
@@ -92,18 +92,18 @@
 </picture>
 </p>
 
-> Every single one of the 14 heroes features full `400×600` layered paper-cut art, live orchestral instrument SFX, Persona-5-style full-screen skill cut-ins, and dedicated RL-trained AI policies — **all 14 playable today**.
+> All 14 characters ship with full skill logic, `400×600` layered paper-cut standees, sampled orchestral instrument SFX, full-screen skill VFX, and dedicated AI policies.
 
-| Card | Hero | Skill | Type | Core Mechanic (Double-Edged) | Spec |
+| Card | Hero | Skill | Type | Rule Summary (Double-Edged) | Spec |
 | :-: | :--- | :--- | :-: | :--- | :---: |
-| **♠K** | **David** | **Harp Leap** | Passive | All straights, pair chains, and airplanes may skip by step-2 (`33-55-77`, `3-5-7-9-J`) while keeping all standard legal plays | [david.md](../../characters/david.md) |
+| **♠K** | **David** | **Harp Leap** | Passive | Straights, pair chains, and airplanes may skip by step-2 (`33-55-77`, `3-5-7-9-J`) while keeping all standard legal plays | [david.md](../../characters/david.md) |
 | **♥K** | **Charles** | **Royal Decree** | Active | Picks 1 of 3 table-wide laws at start, plus 3 switches on turn (4-card straight w/ 2, 2-pair chain, K skips next seat, 5+ combo ×2) | [charles.md](../../characters/charles.md) |
 | **♦K** | **Caesar** | **Divide & Conquer** | Active Interrupt | 2 uses & 4 total card-cut charges per round: click table cards in the 10s window to slice and rewrite the active combo | [caesar.md](../../characters/caesar.md) |
-| **♣K** | **Alexandre** | **Sacred Clear** | Passive | Up to 2× per round: playing a legal hand summing to a multiple of 3 (A=1, no Jokers) or containing an `8` instantly clears the table for a free lead (no single next) | [alexandre.md](../../characters/alexandre.md) |
-| **♠Q** | **Pallas** | **Trap Ambush** | Active | Secretly traps up to 2 cards at round start; whenever anyone (even an ally) beats a trapped play, Pallas steals the lead immediately | [pallas.md](../../characters/pallas.md) |
-| **♥Q** | **Judith** | **Thorny Rose** | Passive | 3× per round: when crushed by a card `≥4` ranks higher or a Bomb, pick one: steal 1 random card from the opponent or force 1 of your cards into their hand | [judith.md](../../characters/judith.md) |
-| **♦Q** | **Rachel** | **Paper Draft** | Active | Lead-only (2× per round): conjure 3 preview cards, take `0/1/2/3` of them, and play every taken card in the same turn | [rachel.md](../../characters/rachel.md) |
-| **♣Q** | **Argine** | **Cipher Forge** | Passive Awaken | Completes a round-start mission from your hand to unlock 6 forges: each play copies 1 existing court/Ace rank (`J/Q/K/A`) into hand | [argine.md](../../characters/argine.md) |
+| **♣K** | **Alexandre** | **Sacred Clear** | Passive | Up to 2× per round: playing a legal hand summing to a multiple of 3 (A=1, no Jokers) or containing an `8` clears the table for a free lead (no single next) | [alexandre.md](../../characters/alexandre.md) |
+| **♠Q** | **Pallas** | **Trap Ambush** | Active | Secretly traps up to 2 cards at round start; whenever anyone (including an ally) beats a trapped play, Pallas takes the lead immediately | [pallas.md](../../characters/pallas.md) |
+| **♥Q** | **Judith** | **Thorny Rose** | Passive | 3× per round: when beaten by a play `≥4` ranks higher or a Bomb, pick one: draw 1 random card from the opponent or give them 1 card from your hand | [judith.md](../../characters/judith.md) |
+| **♦Q** | **Rachel** | **Paper Draft** | Active | Lead-only (2× per round): preview 3 generated cards, take `0/1/2/3` of them, and play every taken card in the same turn | [rachel.md](../../characters/rachel.md) |
+| **♣Q** | **Argine** | **Cipher Forge** | Passive Awaken | Completes a round-start mission from hand to unlock 6 forges: each play copies 1 existing court/Ace rank (`J/Q/K/A`) into hand | [argine.md](../../characters/argine.md) |
 | **♠J** | **Ogier** | **Revolution** | Active | 2× per round at any instant: invert normal card rank order globally (**3 highest, 2 lowest**, Jokers unchanged); trigger again to restore | [ogier.md](../../characters/ogier.md) |
 | **♥J** | **La Hire** | **Frenzied Charge** | Passive Awaken | Awakens after 13 Farmer cards or 10 Landlord cards played; forces the next responder (ally or foe) to beat your play with 2 consecutive hands (Bombs bypass) | [la-hire.md](../../characters/la-hire.md) |
 | **♦J** | **Hector** | **Burn & Boost** | Active | 2× per round: openly discard 1–2 extra junk cards to boost your main combo's effective rank by `+2` per card (max `2`) | [hector.md](../../characters/hector.md) |
@@ -115,13 +115,13 @@
 
 ## Play Now and Quick Start
 
-### Option 1: Play Directly in Your Browser (Zero Install)
+### Option 1: Play in Browser
 
 Visit **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)**:
-- Instant solo matches against RL-trained character AI, or flip to **Online Multiplayer** to host/join 6-character rooms.
-- **Automatic mobile landscape adaptation** — open on your phone for an instant tabletop view.
+- Starts in Local AI mode with no sign-up required, or switch to Online Multiplayer from the home menu.
+- Automatically adapts to a landscape tabletop layout on mobile devices.
 
-### Option 2: Run Locally (with LAN Multiplayer Support)
+### Option 2: Run Locally
 
 | Requirement | Minimum | Notes |
 | :--- | :--- | :--- |
@@ -132,21 +132,21 @@ Visit **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)**:
 # 1. Install workspace dependencies
 pnpm install
 
-# 2. Launch the paper-cut client (Local AI works with no server)
+# 2. Launch the client (Local AI works without a server)
 pnpm dev:client
 
 # 3. Optional: start the authoritative Colyseus server (default port 2567)
 pnpm dev:server
 
-# 4. One-command campus / home LAN multiplayer host
+# 4. One-command LAN multiplayer host
 pnpm lan
 ```
 
 ```bash
-# Workspace verification scripts
+# Development & verification scripts
 pnpm --filter @skill-poker/game-core build   # Build shared rule engine
 pnpm typecheck                                # Strict TypeScript across all packages
-pnpm test                                     # Full unit + server integration test suite
+pnpm test                                     # Unit + server integration test suite
 pnpm build                                    # Build all packages
 ```
 
@@ -160,45 +160,45 @@ pnpm build                                    # Build all packages
 | :--- | :--- | :--- |
 | **Pure Rule Core** | `packages/game-core` | Deterministic 54-card TS engine: 14 combo types, 14-hero 7-hook skill state machine, `pending_resolve` interrupts, `Zod` validation, anti-cheat seat projection, and RL-trained per-character AI |
 | **Authoritative Server** | `packages/server` | `Node.js` + `Colyseus 0.16`: 6-char friend rooms, round-matched quick play, AI backfill, hidden-hand isolation, 30s turn & 10s Caesar cut timers, and reconnect recovery |
-| **Paper-Cut Client** | `packages/client` | 5-color Pantone paper-cut UI, spring card physics, Persona-5-style VFX (`1× / 2×` speed toggle), 109 CC0 acoustic & orchestral `.ogg` cues, and mobile forced-landscape layout |
-| **Local LLM Arena** | `video/` | Zero-API-key local `stdio` MCP arena host + God-View open-hand broadcast studio + 1080p 60fps audio-synced MP4 video exporter synced directly to the main game |
+| **Paper-Cut Client** | `packages/client` | 5-color Pantone paper-cut UI, spring card physics, skill VFX (`1× / 2×` speed toggle), 109 CC0 acoustic & orchestral `.ogg` cues, and mobile landscape layout |
+| **Local LLM Arena** | `video/` | Zero-API-key local `stdio` MCP arena host + open-hand broadcast studio + 1080p 60fps audio-synced MP4 exporter synced directly to the main game |
 
 ### Local Zero-API-Key LLM Arena & Video Studio (`video/`)
 
-Want to pit **Gemini, GPT, Claude, and DeepSeek** against each other at the exact same table? The local `video/` studio connects any MCP-capable agent with **zero API keys**:
-- **Human-Parity Fairness**: Models receive only their own cards and plain-text skill descriptions, press the exact same buttons as human players, and get unlimited thinking time.
-- **One-Click Broadcast Export**: Watch all three hands open-face in the studio, edit inner-monologue subtitles, mark highlight moments, and export 1080p 60fps MP4 with full sound effects. See [video/README.md](../../video/README.md).
+The local `video/` suite lets MCP-capable agents (**Gemini, GPT, Claude, DeepSeek**, etc.) play at the same table with **no API keys**:
+- **Human-Parity Rules**: Each model sees only its own hand and plain-text skill descriptions, triggers the exact same controls as human players, and gets unlimited thinking time.
+- **Spectator & Export**: Review matches with all three hands revealed, edit inner-monologue subtitles, star highlight moments, and export 1080p 60fps MP4 with synced audio. See [video/README.md](../../video/README.md).
 
 <img alt="05 TECH & REPOSITORY" src="../assets/route-05.svg" width="100%" />
 
 ## Architecture and Repository
 
 - **Anti-Cheat Projection**: `projectStateForSeat()` strips opponent card IDs, hidden Pallas traps, and reaction toggles at both the Colyseus wire boundary and the AI decision boundary.
-- **Verified Quality Gates**: **62/62 passing automated tests** (`game-core` 47 + `client` 10 + `server` 5) backed by **364 unique-triple + 42 mirror-triple adversarial fuzzers** verifying strict 54-card conservation and zero deadlocks.
-- **Continuous Deployment**: Pushes to `main` automatically run full CI verification and deploy the frontend to Vercel and the authoritative server to cloud infrastructure.
+- **Tests & Fuzzing**: **62/62 passing automated tests** (`game-core` 47 + `client` 10 + `server` 5) plus **364 unique-triple and 42 mirror-triple fuzzers** checking strict 54-card conservation and zero deadlocks.
+- **Automated Deployment**: Pushes to `main` run GitHub Actions verification and deploy both the Vercel frontend and multiplayer server.
 
 ```text
 Skill-Poker-Cards/
 ├── .github/
 │   ├── assets/                 # Light/dark paper-cut Hero, Highlights, 14-Hero Cast, Routes & previews
 │   ├── i18n/                   # English mirror README.en.md
-│   └── workflows/              # CI verification + Vercel & server auto-deployment
+│   └── workflows/              # CI verification & automated deployment
 ├── packages/
 │   ├── game-core/              # Pure TS rules, 14-hero skills, RL AI policies & Vitest suites
 │   ├── server/                 # Colyseus authoritative multiplayer server & integration tests
-│   └── client/                 # Vite + TS paper-cut client, spring physics, P5 VFX & 109 acoustic cues
-├── video/                      # Local zero-API-key LLM MCP arena, God-View studio & MP4 exporter
-├── design/                     # Paper-cut design system, 14 full-body 400×600 character SVGs & court art
-├── characters/                 # Complete design specs for all 14 Paris-pattern characters
+│   └── client/                 # Vite + TS paper-cut client, spring physics, VFX & 109 acoustic cues
+├── video/                      # Local zero-API-key LLM MCP arena, broadcast studio & MP4 exporter
+├── design/                     # Paper-cut UI prototype, 14 full-body 400×600 character SVGs & court art
+├── characters/                 # Design specs for all 14 Paris-pattern characters
 ├── research/                   # Competitor analysis & Paris-pattern poker lore
-├── scripts/                    # Reproducible paper-cut README SVG generator & LAN helpers
+├── scripts/                    # Reproducible paper-cut README SVG generator & LAN scripts
 └── package.json                # pnpm Workspace root scripts
 ```
 
 <details>
-<summary><strong>References & Reproducible Paper-Cut SVG Pipeline</strong></summary>
+<summary><strong>References & Regenerating README Vector Assets</strong></summary>
 
 - **Docs & Lore**: [TECH_STACK.md](../../TECH_STACK.md) · [Gameplay Competitors](../../research/gameplay-competitors.md) · [Paris Pattern Poker Lore](../../research/poker-lore.md) · [Local Broadcast Studio](../../video/README.md)
-- **Zero-Drift Vector Art**: Every light/dark Hero banner, 4-card Highlight strip, 14-Hero Cast gallery, and suit-rail divider in this README is generated reproducibly by [`scripts/generate_readme_art.py`](../../scripts/generate_readme_art.py) directly from the game's real character SVGs with 100% `fontTools`-outlined `<path>` typography (zero raw `<text>`). Run `python scripts/generate_readme_art.py` to regenerate.
+- **Regenerating Assets**: All light/dark Hero banners, highlight cards, 14-Hero lineup, and suit-rail dividers are generated by [`scripts/generate_readme_art.py`](../../scripts/generate_readme_art.py) from the game's character SVGs with 100% `fontTools`-outlined paths (zero raw `<text>`). Run `python scripts/generate_readme_art.py` to rebuild.
 
 </details>
