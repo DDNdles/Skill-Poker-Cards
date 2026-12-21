@@ -7,6 +7,7 @@
 
 <p>
   <a href="https://skill-poker-cards.vercel.app"><img alt="Play Live" src="https://img.shields.io/badge/Play%20Free-Live%20Demo-E14E3B?style=flat-square&labelColor=24292F" /></a>
+  <a href="https://ddndles.github.io/Skill-Poker-Cards/"><img alt="GitHub Pages" src="https://img.shields.io/badge/GitHub%20Pages-Live-294E8F?style=flat-square&labelColor=24292F&logo=githubpages&logoColor=white" /></a>
   <a href="#all-14-paris-court-heroes"><img alt="14 Playable Heroes" src="https://img.shields.io/badge/Heroes-14%20Playable-294E8F?style=flat-square&labelColor=24292F" /></a>
   <a href="../../package.json"><img alt="TypeScript 5.8" src="https://img.shields.io/badge/TypeScript-5.8-294E8F?style=flat-square&labelColor=24292F&logo=typescript&logoColor=white" /></a>
   <a href="../../packages/server/package.json"><img alt="Colyseus 0.16" src="https://img.shields.io/badge/Colyseus-0.16-294E8F?style=flat-square&labelColor=24292F" /></a>
@@ -117,7 +118,7 @@
 
 ### Option 1: Play in Browser
 
-Visit **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)**:
+Visit **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)** or the GitHub Pages mirror **[ddndles.github.io/Skill-Poker-Cards](https://ddndles.github.io/Skill-Poker-Cards/)**:
 - Starts in Local AI mode with no sign-up required, or switch to Online Multiplayer from the home menu.
 - Automatically adapts to a landscape tabletop layout on mobile devices.
 
@@ -173,7 +174,7 @@ pnpm build                                    # Build all packages
 
 - **Anti-Cheat Projection**: `projectStateForSeat()` strips opponent card IDs, hidden Pallas traps, and reaction toggles at both the Colyseus wire boundary and the AI decision boundary.
 - **Tests & Fuzzing**: **62/62 passing automated tests** (`game-core` 47 + `client` 10 + `server` 5) plus **364 unique-triple and 42 mirror-triple fuzzers** checking strict 54-card conservation and zero deadlocks.
-- **Automated Deployment**: Pushes to `main` run GitHub Actions verification and deploy both the Vercel frontend and multiplayer server.
+- **Automated Deployment**: Pushes to `main` run GitHub Actions verification and deploy the Vercel frontend, GitHub Pages site, and multiplayer server.
 
 ```text
 Skill-Poker-Cards/

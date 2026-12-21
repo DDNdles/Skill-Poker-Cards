@@ -7,6 +7,7 @@
 
 <p>
   <a href="https://skill-poker-cards.vercel.app"><img alt="在线试玩" src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%8E%A9-Play%20Live-E14E3B?style=flat-square&labelColor=24292F" /></a>
+  <a href="https://ddndles.github.io/Skill-Poker-Cards/"><img alt="GitHub Pages" src="https://img.shields.io/badge/GitHub%20Pages-Live-294E8F?style=flat-square&labelColor=24292F&logo=githubpages&logoColor=white" /></a>
   <a href="#14-位巴黎角色全图鉴"><img alt="14 位巴黎正典角色" src="https://img.shields.io/badge/Heroes-14%20%E4%BD%8D%E5%8F%AF%E7%8E%A9-294E8F?style=flat-square&labelColor=24292F" /></a>
   <a href="package.json"><img alt="TypeScript 5.8" src="https://img.shields.io/badge/TypeScript-5.8-294E8F?style=flat-square&labelColor=24292F&logo=typescript&logoColor=white" /></a>
   <a href="packages/server/package.json"><img alt="Colyseus 联机" src="https://img.shields.io/badge/Colyseus-0.16-294E8F?style=flat-square&labelColor=24292F" /></a>
@@ -117,7 +118,7 @@
 
 ### 方式一：打开浏览器直接玩
 
-直接访问线上地址 **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)**：
+直接访问线上地址 **[skill-poker-cards.vercel.app](https://skill-poker-cards.vercel.app)** 或 GitHub Pages 镜像 **[ddndles.github.io/Skill-Poker-Cards](https://ddndles.github.io/Skill-Poker-Cards/)**：
 - 默认进入单机人机模式，无需注册即可开局；也可以在主菜单切换到多人联机建房或匹配。
 - 手机打开默认适配横屏牌桌布局。
 
@@ -173,7 +174,7 @@ pnpm build                                    # 构建全部 workspace 包
 
 - **反作弊视角隔离**：`projectStateForSeat()` 在服务端网络边界与 AI 决策边界剔除他家手牌、暗置陷阱与响应开关，防止客户端透视和 AI 读心。
 - **测试与对抗压测**：全仓库 **62/62 项自动化测试通过**（`game-core` 47 + `client` 10 + `server` 5），配合 **364 组异角三人局 + 42 组镜像三人局 Fuzz 压测**，校验 54 张牌守恒与零死锁。
-- **自动部署**：推送 `main` 后通过 GitHub Actions 自动执行类型检查、测试与构建，并同步部署前端至 Vercel 及联机服务端。
+- **自动部署**：推送 `main` 后通过 GitHub Actions 自动执行类型检查、测试与构建，并同步部署前端至 Vercel、GitHub Pages 及联机服务端。
 
 ```text
 Skill-Poker-Cards/
