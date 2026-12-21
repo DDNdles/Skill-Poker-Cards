@@ -399,6 +399,12 @@ export function findValidJokerRedWildRanks(
   return valid;
 }
 
+export function computeGlobalDoubleProduct(
+  doubleChoices: readonly [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null],
+): number {
+  return (doubleChoices[0] ?? 1) * (doubleChoices[1] ?? 1) * (doubleChoices[2] ?? 1);
+}
+
 export function computeMultiplier(
   bid: number,
   bombCount: number,
@@ -406,9 +412,13 @@ export function computeMultiplier(
   springFactor: 1 | 2,
   maxMultiplier: number | null,
   longComboSurgeCount = 0,
+  doubleFactorProduct = 1,
 ): { readonly rawMultiplier: number; readonly multiplier: number; readonly capped: boolean } {
   const rawMultiplier =
-    Math.max(1, bid) * 2 ** (bombCount + rocketCount + longComboSurgeCount) * springFactor;
+    Math.max(1, bid) *
+    2 ** (bombCount + rocketCount + longComboSurgeCount) *
+    springFactor *
+    Math.max(1, doubleFactorProduct);
   if (maxMultiplier !== null && rawMultiplier > maxMultiplier) {
     return { rawMultiplier, multiplier: maxMultiplier, capped: true };
   }
@@ -720,6 +730,13 @@ function settleRound(
     state.seats[landlordSeat].playedHandsCount <= 1;
   const springFactor: 1 | 2 = spring || antiSpring ? 2 : 1;
 
+  const doubleFactors: [DoubleFactor, DoubleFactor, DoubleFactor] = [
+    state.doubleChoices[0] ?? 1,
+    state.doubleChoices[1] ?? 1,
+    state.doubleChoices[2] ?? 1,
+  ];
+  const globalDoubleProduct = computeGlobalDoubleProduct(doubleFactors);
+
   const bid = Math.max(1, state.highestBid);
   const mult = computeMultiplier(
     bid,
@@ -728,49 +745,37 @@ function settleRound(
     springFactor,
     state.config.maxMultiplier,
     state.longComboSurgeCount,
+    globalDoubleProduct,
   );
-  state.multiplier = mult.multiplier;
+  const totalMult = mult.multiplier;
+  state.multiplier = totalMult;
 
-  const doubleFactors: [DoubleFactor, DoubleFactor, DoubleFactor] = [
-    state.doubleChoices[0] ?? 1,
-    state.doubleChoices[1] ?? 1,
-    state.doubleChoices[2] ?? 1,
-  ];
   const remainingCards: [number, number, number] = [
     state.seats[0].hand.length,
     state.seats[1].hand.length,
     state.seats[2].hand.length,
   ];
 
-  const landlordDouble = doubleFactors[landlordSeat];
-  const seatMultipliers: [number, number, number] = [0, 0, 0];
-  for (const s of [0, 1, 2] as const) {
-    if (s === landlordSeat) {
-      seatMultipliers[s] = capMultiplier(mult.rawMultiplier * landlordDouble, state.config.maxMultiplier);
-    } else {
-      seatMultipliers[s] = capMultiplier(
-        mult.rawMultiplier * landlordDouble * doubleFactors[s],
-        state.config.maxMultiplier,
-      );
-    }
-  }
+  // Unified global multiplier shared across all 3 seats:
+  // all doubling choices multiply into the single table multiplier.
+  const seatMultipliers: [number, number, number] = [totalMult, totalMult, totalMult];
 
   // Per-remaining-card zero-sum settlement:
-  // Each remaining card of the losing side counts as (baseScore * seatMultiplier) points.
+  // - Landlord wins: takes each farmer's remaining cards * baseScore * totalMult.
+  // - Landlord loses: landlord pays remainingCards * 2 * baseScore * totalMult, split equally to both farmers.
   const deltas: [number, number, number] = [0, 0, 0];
   if (winnerSide === "landlord") {
-    const loss1 = Math.max(1, remainingCards[f1]) * state.config.baseScore * seatMultipliers[f1];
-    const loss2 = Math.max(1, remainingCards[f2]) * state.config.baseScore * seatMultipliers[f2];
+    const loss1 = Math.max(1, remainingCards[f1]) * state.config.baseScore * totalMult;
+    const loss2 = Math.max(1, remainingCards[f2]) * state.config.baseScore * totalMult;
     deltas[f1] = -loss1;
     deltas[f2] = -loss2;
     deltas[landlordSeat] = loss1 + loss2;
   } else {
     const landlordCards = Math.max(1, remainingCards[landlordSeat]);
-    const gain1 = landlordCards * state.config.baseScore * seatMultipliers[f1];
-    const gain2 = landlordCards * state.config.baseScore * seatMultipliers[f2];
-    deltas[f1] = gain1;
-    deltas[f2] = gain2;
-    deltas[landlordSeat] = -(gain1 + gain2);
+    const farmerGain = landlordCards * state.config.baseScore * totalMult;
+    deltas[f1] = farmerGain;
+    deltas[f2] = farmerGain;
+    deltas[landlordSeat] = -(farmerGain * 2);
   }
 
   for (const s of [0, 1, 2] as const) {
@@ -1063,6 +1068,7 @@ function resolveStandingBluff(
       1,
       state.config.maxMultiplier,
       state.longComboSurgeCount,
+      computeGlobalDoubleProduct(state.doubleChoices),
     ).multiplier;
     events.push({
       type: "BOMB_TRIGGERED",
@@ -1462,6 +1468,15 @@ export function dispatch(
         return fail(currentState, "NOT_YOUR_TURN", "当前不由该席位决定是否加倍");
       }
       state.doubleChoices[command.seat] = command.factor;
+      state.multiplier = computeMultiplier(
+        Math.max(1, state.highestBid),
+        state.bombCount,
+        state.rocketCount,
+        1,
+        state.config.maxMultiplier,
+        state.longComboSurgeCount,
+        computeGlobalDoubleProduct(state.doubleChoices),
+      ).multiplier;
       events.push({
         type: "DOUBLE_CHOSEN",
         seat: command.seat,
@@ -2263,6 +2278,7 @@ export function dispatch(
           1,
           state.config.maxMultiplier,
           state.longComboSurgeCount,
+          computeGlobalDoubleProduct(state.doubleChoices),
         ).multiplier;
         events.push({
           type: "BOMB_TRIGGERED",
@@ -2281,6 +2297,7 @@ export function dispatch(
           1,
           state.config.maxMultiplier,
           state.longComboSurgeCount,
+          computeGlobalDoubleProduct(state.doubleChoices),
         ).multiplier;
         events.push({
           type: "LONG_COMBO_SURGED",

@@ -681,24 +681,83 @@ describe("Multiplier, Doubling, Surrender & Per-Card settlement formula", () => 
     expect(r.state.currentSeat).toBe(2);
 
     // Seat 2 doubles (x2), Seat 0 does not (x1), Landlord Seat 1 doubles (x2)
+    // Unified global multiplier = 6 * (1 * 2 * 2) = 24x!
     r = dispatch(r.state, { type: "choose_double", seat: 2, factor: 2 });
     expect(r.ok).toBe(true);
+    expect(r.state.multiplier).toBe(12);
     r = dispatch(r.state, { type: "choose_double", seat: 0, factor: 1 });
     expect(r.ok).toBe(true);
+    expect(r.state.multiplier).toBe(12);
     r = dispatch(r.state, { type: "choose_double", seat: 1, factor: 2 });
     expect(r.ok).toBe(true);
+    expect(r.state.multiplier).toBe(24);
     expect(r.state.phase).toBe("turn_play");
 
     // Landlord surrenders with 20 cards left -> farmers win!
-    // Seat 0 mult = 6 * 2 * 1 = 12 -> +240; Seat 2 mult = 6 * 2 * 2 = 24 -> +480; Landlord -> -720
+    // Unified global mult = 24 -> each farmer wins 20 * 24 = +480, landlord pays 20 * 2 * 24 = -960
     r = dispatch(r.state, { type: "surrender", seat: 1 });
     expect(r.ok).toBe(true);
     expect(r.state.phase).toBe("round_end");
     expect(r.state.settlement).toMatchObject({
       winnerSide: "farmers",
       surrenderedBy: 1,
+      multiplier: 24,
+      seatMultipliers: [24, 24, 24],
       remainingCards: [17, 20, 17],
-      deltas: [240, -720, 480],
+      deltas: [480, -960, 480],
+    });
+  });
+
+  it("multiplies all three doubling choices into one global multiplier (e.g. 4x * 2x * 1x = 8x) for both landlord win and loss", () => {
+    // A(seat 0)=4x, B(seat 1)=2x, C(seat 2, landlord)=1x, bid=1 => global mult = 8x
+    const stateWin = setupControlledPlayState({
+      landlordSeat: 2,
+      characters: ["lahire", "caesar", "h_q_judith"],
+      hands: [
+        ["S-3", "H-3", "D-3"], // A: 3 remaining cards
+        ["S-4", "H-4", "D-4", "C-4"], // B: 4 remaining cards
+        ["S-A"], // C (landlord): plays S-A and wins
+      ],
+    });
+    stateWin.highestBid = 1;
+    stateWin.doubleChoices = [4, 2, 1];
+    stateWin.multiplier = 8;
+    stateWin.currentSeat = 2;
+    stateWin.seats[0].playedHandsCount = 1; // avoid spring x2
+
+    const rWin = dispatch(stateWin, { type: "play_cards", seat: 2, cardIds: ["S-A"] });
+    expect(rWin.ok).toBe(true);
+    expect(rWin.state.settlement).toMatchObject({
+      winnerSide: "landlord",
+      multiplier: 8,
+      seatMultipliers: [8, 8, 8],
+      remainingCards: [3, 4, 0],
+      deltas: [-24, -32, 56], // A -3*8, B -4*8, C +(3+4)*8
+    });
+
+    const stateLose = setupControlledPlayState({
+      landlordSeat: 2,
+      characters: ["lahire", "caesar", "h_q_judith"],
+      hands: [
+        ["S-A"], // A: plays S-A and wins
+        ["S-4", "H-4"], // B
+        ["S-5", "H-5", "D-5"], // C (landlord): 3 remaining cards
+      ],
+    });
+    stateLose.highestBid = 1;
+    stateLose.doubleChoices = [4, 2, 1];
+    stateLose.multiplier = 8;
+    stateLose.currentSeat = 0;
+    stateLose.seats[2].playedHandsCount = 2; // avoid anti-spring
+
+    const rLose = dispatch(stateLose, { type: "play_cards", seat: 0, cardIds: ["S-A"] });
+    expect(rLose.ok).toBe(true);
+    expect(rLose.state.settlement).toMatchObject({
+      winnerSide: "farmers",
+      multiplier: 8,
+      seatMultipliers: [8, 8, 8],
+      remainingCards: [0, 2, 3],
+      deltas: [24, 24, -48], // A +3*8, B +3*8, C -3*16
     });
   });
 });

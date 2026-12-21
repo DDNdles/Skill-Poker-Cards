@@ -2447,12 +2447,9 @@ export class SkillPokerApp {
       if (s.spring) parts.push("春天 ×2");
       else if (s.antiSpring) parts.push("反春 ×2");
 
-      const landlordDouble = snapshot.landlordSeat !== null ? s.doubleFactors[snapshot.landlordSeat] : 1;
-      const myDouble = s.doubleFactors[snapshot.viewerSeat];
-      if (myRole === "landlord" && landlordDouble > 1) {
-        parts.push(`地主加倍 ×${landlordDouble}`);
-      } else if (myRole === "farmers" && landlordDouble * myDouble > 1) {
-        parts.push(`加倍 ×${landlordDouble * myDouble}`);
+      const totalDouble = s.doubleFactors[0] * s.doubleFactors[1] * s.doubleFactors[2];
+      if (totalDouble > 1) {
+        parts.push(`全场加倍 ×${totalDouble}`);
       }
 
       const capSuffix = s.capped && s.maxMultiplier ? `（封顶 ×${s.maxMultiplier}）` : "";
@@ -2475,11 +2472,14 @@ export class SkillPokerApp {
         : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 筹码`).join("，");
       const reason = s.surrenderedBy != null ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · ` : "";
       queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
-      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, `地主合计 ${signedChips(s.deltas[landlord])} 筹码`].join("\n");
+      const landlordSummary = landlordWon
+        ? `地主合计 ${signedChips(s.deltas[landlord])} 筹码`
+        : `地主合计 ${signedChips(s.deltas[landlord])} 筹码（${Math.max(1, s.remainingCards[landlord])} 张 × 2 × ${s.baseScore} × ${s.multiplier}，平分两家）`;
+      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, landlordSummary].join("\n");
 
       queryRequired<HTMLElement>("#result-delta").textContent = signedChips(myDelta);
       queryRequired<HTMLElement>("#result-total").textContent = (this.home?.balance ?? selfSeat.score).toLocaleString("en-US");
-      queryRequired<HTMLElement>("#result-factor").textContent = `×${myEffectiveMult}`;
+      queryRequired<HTMLElement>("#result-factor").textContent = `×${s.multiplier}`;
 
       this.renderMatchResult(snapshot, roomInfo);
     }

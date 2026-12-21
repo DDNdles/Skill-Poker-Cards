@@ -14,18 +14,12 @@ import type {
   SeatIndex,
 } from "./types.js";
 
-function computeViewerMultiplier(state: GameState, viewerSeat: SeatIndex): number {
-  const base = state.multiplier;
-  if (state.landlordSeat === null) return base;
-  const landlordDouble = state.doubleChoices[state.landlordSeat] ?? 1;
-  const raw =
-    viewerSeat === state.landlordSeat
-      ? base * landlordDouble
-      : base * landlordDouble * (state.doubleChoices[viewerSeat] ?? 1);
-  if (state.config.maxMultiplier !== null && raw > state.config.maxMultiplier) {
+function computeViewerMultiplier(state: GameState, _viewerSeat: SeatIndex): number {
+  const mult = state.multiplier;
+  if (state.config.maxMultiplier !== null && mult > state.config.maxMultiplier) {
     return state.config.maxMultiplier;
   }
-  return raw;
+  return mult;
 }
 
 function cloneSkillState(skill: CharacterSkillState, isOwner: boolean): CharacterSkillState {
