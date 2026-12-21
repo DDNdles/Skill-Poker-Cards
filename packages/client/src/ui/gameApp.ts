@@ -1829,7 +1829,7 @@ export class SkillPokerApp {
         });
         const maxFlightMs =
           (isDomino ? 300 + (total - 1) * 28 : isHeavy ? 340 + (total - 1) * 18 : 330 + (total - 1) * 24) + 40;
-        Motion.after(maxFlightMs, () => this.syncZoneZIndices(["played"]));
+        Motion.after(maxFlightMs, () => this.syncZoneZIndices(["played", "hand"]));
       }
     }
 
@@ -1969,7 +1969,7 @@ export class SkillPokerApp {
         ? Math.max(46, Math.min(height * 0.155, width * 0.088))
         : Math.min(height * 0.139, width * 0.087);
       const spread = Math.max(size, handEnd - handStart - size);
-      const step = Math.min(size * 0.76, spread / Math.max(1, columns - 1));
+      const step = Math.min(size * 0.84, spread / Math.max(1, columns - 1));
       const focus = this.hovered === card && !this.drag;
       const isWildTarget = this.wildDraft?.cardId === card.id;
       const raised =
@@ -2071,7 +2071,7 @@ export class SkillPokerApp {
 
   private setCardZIndex(card: AnimatedCard, zStr: string): void {
     const prevUi = this.cardUiCache.get(card);
-    if (!prevUi || prevUi.z !== zStr) {
+    if (!prevUi || prevUi.z !== zStr || card.element.style.zIndex !== zStr) {
       card.element.style.zIndex = zStr;
       if (prevUi) prevUi.z = zStr;
     }
@@ -2147,7 +2147,9 @@ export class SkillPokerApp {
 
         const prevUi = this.cardUiCache.get(card);
         if (!prevUi || prevUi.zone !== zone) card.element.dataset.zone = zone;
-        if (!prevUi || prevUi.z !== zStr) card.element.style.zIndex = zStr;
+        if (!prevUi || prevUi.z !== zStr || card.element.style.zIndex !== zStr) {
+          card.element.style.zIndex = zStr;
+        }
         if (!prevUi || prevUi.pe !== peStr) card.element.style.pointerEvents = peStr;
         if (!prevUi || prevUi.tab !== tabIdx) card.element.tabIndex = tabIdx;
         if (!prevUi || prevUi.ah !== ahStr) card.element.setAttribute("aria-hidden", ahStr);
