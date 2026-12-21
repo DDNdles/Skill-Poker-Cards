@@ -362,7 +362,10 @@ export class SkillPokerApp {
       getAnchors: () => this.buildVfxAnchors(),
       onShockCards: (tier) => this.shockCardsOnImpact(tier),
     });
-    Motion.onInterrupt(() => this.vfx.interrupt());
+    Motion.onInterrupt(() => {
+      this.vfx.interrupt();
+      this.syncZoneZIndices();
+    });
     syncStageViewport(this.app, { spectate: this.spectateMode });
     this.measure();
     this.initCards();
@@ -1840,8 +1843,8 @@ export class SkillPokerApp {
       );
       const middle = createPose(
         center,
-        mat.y + mat.height * 0.49,
-        Math.max(44, Math.min(mat.height * (compact ? 0.315 : 0.302), mat.width * 0.156)),
+        mat.y + mat.height * 0.515,
+        Math.max(44, Math.min(mat.height * (compact ? 0.295 : 0.278), mat.width * 0.148)),
         0,
         0,
         6,
@@ -1885,15 +1888,15 @@ export class SkillPokerApp {
         seats: {
           left: createPose(
             leftBox.left + leftBox.width / 2,
-            leftBox.top + leftBox.height * 0.36,
-            Math.max(30, leftBox.width * 0.31),
+            leftBox.top + leftBox.height * (compact ? 0.16 : 0.23),
+            Math.max(compact ? 22 : 28, leftBox.width * (compact ? 0.25 : 0.275)),
             0,
             180,
           ),
           right: createPose(
             rightBox.left + rightBox.width / 2,
-            rightBox.top + rightBox.height * 0.36,
-            Math.max(30, rightBox.width * 0.31),
+            rightBox.top + rightBox.height * (compact ? 0.16 : 0.23),
+            Math.max(compact ? 22 : 28, rightBox.width * (compact ? 0.25 : 0.275)),
             0,
             180,
           ),
@@ -2233,6 +2236,16 @@ export class SkillPokerApp {
     queryRequired<HTMLElement>("#right-name").textContent = this.spectateMode
       ? rightSeat.name
       : `右家 · ${rightSeat.name}`;
+    const playerNameEl = document.querySelector<HTMLElement>("#player-name");
+    if (playerNameEl) {
+      const selfDef = getCharacterDefinition(selfSeat.characterId);
+      const selfTag = `${selfDef.cardCode} ${selfDef.nameZh}`;
+      playerNameEl.textContent = this.spectateMode
+        ? selfSeat.name
+        : selfSeat.name === "我方" || !selfSeat.name
+          ? `我方 · ${selfTag}`
+          : `${selfSeat.name} · ${selfTag}`;
+    }
     this.updateOpponentSkillTag("left", leftSeat);
     this.updateOpponentSkillTag("right", rightSeat);
 

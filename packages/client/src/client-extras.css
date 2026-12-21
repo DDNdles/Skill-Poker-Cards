@@ -512,6 +512,38 @@
   justify-content: center;
 }
 
+/* Seat stacking & unobstructed opponent count / player purse spacing */
+.seat {
+  z-index: 10;
+}
+
+.opponent-stack {
+  height: calc(var(--figure-width) * .58);
+  margin-top: -10%;
+}
+
+.opponent-stack .caption {
+  padding: .14em .54em .18em;
+  font-size: min(calc(1.22 * var(--sw)), calc(1.92 * var(--sh)));
+  margin-bottom: -4%;
+}
+
+.opponent .purse {
+  margin: 5% auto 0;
+}
+
+.player {
+  bottom: 4.2%;
+}
+
+.player .purse {
+  margin: -2% auto 0;
+}
+
+.stage.spectate-mode .player-seat-meta {
+  display: none;
+}
+
 /* Seat labels, skill badges, active-turn cue & bubbles */
 .seat-meta {
   position: absolute;
@@ -625,11 +657,11 @@
   100% { transform: scale(1) rotate(0deg); }
 }
 
-/* Active table rules strip (cleanly below ×N rosette) */
+/* Active table rules strip (cleanly below ×N rosette and above played cards) */
 .table-rules-strip {
   position: absolute;
   z-index: 27;
-  top: 22.8%;
+  top: 19.2%;
   left: 50%;
   translate: -50% 0;
   display: flex;
@@ -702,6 +734,7 @@
 
 .table-status {
   z-index: 26;
+  bottom: 8.8%;
 }
 
 .toast.stage-toast {
@@ -888,12 +921,19 @@
 }
 
 .bid-actions-wide .prop span {
-  font-size: clamp(12px, calc(1.65 * var(--sh)), 16px);
+  font-size: clamp(12px, calc(1.6 * var(--sh)), 15.5px);
+  padding-bottom: 6%;
+  line-height: 1;
 }
 
 .bid-actions-wide [data-bid="0"] {
   color: var(--ink);
   rotate: -3deg;
+}
+
+.bid-actions-wide [data-bid="0"] span {
+  font-size: clamp(10px, calc(1.22 * var(--sh)), 13px);
+  letter-spacing: -0.02em;
 }
 
 .bid-actions-wide [data-bid="1"] {
@@ -1322,18 +1362,18 @@
   rotate: -8deg;
 }
 
-[data-hero="lahire"] .scissors,
-[data-hero="lahire"] .generic-skill-icon {
+#app[data-hero="lahire"] .scissors,
+#app[data-hero="lahire"] .generic-skill-icon {
   display: none;
 }
 
-[data-hero="caesar"] .swords,
-[data-hero="caesar"] .generic-skill-icon {
+#app[data-hero="caesar"] .swords,
+#app[data-hero="caesar"] .generic-skill-icon {
   display: none;
 }
 
-:not([data-hero="lahire"]):not([data-hero="caesar"]) .scissors,
-:not([data-hero="lahire"]):not([data-hero="caesar"]) .swords {
+#app:not([data-hero="lahire"]):not([data-hero="caesar"]) .scissors,
+#app:not([data-hero="lahire"]):not([data-hero="caesar"]) .swords {
   display: none;
 }
 
@@ -1497,14 +1537,14 @@
 .hero-draft-sheet,
 .hero-intro-sheet {
   padding-block: clamp(14px, calc(2.2 * var(--sh)), 22px);
-  padding-inline: clamp(44px, 5.6%, 58px);
+  padding-inline: clamp(48px, 6.4%, 68px);
 }
 
 .hero-draft-sheet::before,
 .hero-draft-sheet::after,
 .hero-intro-sheet::before,
 .hero-intro-sheet::after {
-  width: 3.6%;
+  width: 3%;
 }
 
 .hero-draft-topline {
@@ -1589,10 +1629,10 @@
 
 .hero-draft-actions .ribbon,
 .hero-intro-actions .ribbon {
-  width: clamp(276px, calc(34 * var(--sw)), 376px);
+  width: clamp(296px, calc(34 * var(--sw)), 392px);
   max-width: 100%;
   color: var(--red);
-  font-size: clamp(13px, calc(1.65 * var(--sh)), 17px);
+  font-size: clamp(12px, calc(1.5 * var(--sh)), 16px);
 }
 
 .hero-draft-actions button:disabled {
@@ -1685,7 +1725,7 @@
   padding: 10px 12px 11px;
   background: var(--paper);
   border: 2px solid var(--blue);
-  clip-path: polygon(1.2% 0, 100% 1%, 98.8% 100%, 0 99%);
+  border-radius: 3px;
   box-shadow: 3px 4px 0 rgba(27, 28, 30, 0.22);
 }
 
@@ -1776,16 +1816,17 @@
 }
 
 .hero-intro-actions .ribbon {
-  width: clamp(276px, calc(34 * var(--sw)), 376px);
+  width: clamp(296px, calc(34 * var(--sw)), 392px);
   max-width: 100%;
   color: var(--red);
-  font-size: clamp(13px, calc(1.65 * var(--sh)), 17px);
+  font-size: clamp(12px, calc(1.5 * var(--sh)), 16px);
 }
 
+.hero-draft-actions .ribbon span,
 .hero-intro-actions .ribbon span,
 .sheet .ribbon span {
-  max-width: 72%;
-  letter-spacing: .04em;
+  max-width: 68%;
+  letter-spacing: .03em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2246,7 +2287,7 @@
 
 .play-origin-badge.from-player {
   left: 50%;
-  bottom: 22.5%;
+  bottom: 18.8%;
   translate: -50% 0;
   rotate: -1deg;
   animation: origin-enter-player 0.32s var(--spring);
@@ -2638,8 +2679,8 @@ html[data-compact-landscape="1"] .hero-draft-progress {
 }
 
 html[data-compact-landscape="1"] .hero-draft-actions .ribbon {
-  width: 220px;
-  font-size: 12px;
+  width: clamp(244px, calc(34 * var(--sw)), 284px);
+  font-size: 11.5px;
 }
 
 html[data-compact-landscape="1"] .hero-intro-card {
@@ -2684,8 +2725,8 @@ html[data-compact-landscape="1"] .hero-intro-desc {
 }
 
 html[data-compact-landscape="1"] .hero-intro-actions .ribbon {
-  width: 220px;
-  font-size: 12px;
+  width: clamp(244px, calc(34 * var(--sw)), 284px);
+  font-size: 11.5px;
 }
 
 html[data-compact-landscape="1"] .sheet {
@@ -2712,7 +2753,12 @@ html[data-compact-landscape="1"] .bid-actions-wide .prop {
 }
 
 html[data-compact-landscape="1"] .bid-actions-wide .prop span {
-  font-size: 12px;
+  font-size: 11.5px;
+  padding-bottom: 6%;
+}
+
+html[data-compact-landscape="1"] .bid-actions-wide [data-bid="0"] span {
+  font-size: 9.5px;
 }
 
 html[data-compact-landscape="1"] .revealed-bottom {
@@ -2836,13 +2882,18 @@ html[data-compact-landscape="1"] .opponent {
 }
 
 html[data-compact-landscape="1"] .opponent-stack {
-  height: calc(var(--figure-width) * 0.42);
+  height: calc(var(--figure-width) * 0.54);
   margin-top: -12%;
+}
+
+html[data-compact-landscape="1"] .opponent-stack .caption {
+  padding: .08em .42em .12em;
+  margin-bottom: -4%;
 }
 
 html[data-compact-landscape="1"] .opponent .purse {
   width: 52%;
-  margin: 2% auto 0;
+  margin: 3% auto 0;
 }
 
 html[data-compact-landscape="1"] .seat-meta {
@@ -2867,8 +2918,12 @@ html[data-compact-landscape="1"] .opponent-stack .caption {
 
 html[data-compact-landscape="1"] .player {
   left: max(calc(1.5 * var(--sw)), var(--safe-left));
-  bottom: max(calc(2.5 * var(--sh)), var(--safe-bottom));
+  bottom: max(calc(2 * var(--sh)), var(--safe-bottom));
   width: min(calc(10.2 * var(--sw)), calc(19.2 * var(--sh)));
+}
+
+html[data-compact-landscape="1"] .player .purse {
+  margin: -2% auto 0;
 }
 
 html[data-compact-landscape="1"] .action-rail {
@@ -2898,7 +2953,7 @@ html[data-compact-landscape="1"] .skill-ticket {
 }
 
 html[data-compact-landscape="1"] .table-rules-strip {
-  top: 21%;
+  top: 18%;
   gap: 4px;
 }
 
