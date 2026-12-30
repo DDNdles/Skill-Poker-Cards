@@ -480,6 +480,57 @@ export class PaperSoundEngine {
         this.playAsset("prop_cup_clink", "sfx", seat, 0.36, now + 1.12, 0.1, 0.96);
         this.playInstrumentNote("vibes", 587.33, now + 1.16, 0.42, 0.1, "stinger", seat);
         return;
+
+      // --- Tactical Shop Items ---
+      case "shop_buy":
+        this.playAsset("chip_stack", "ui", seat, 0.56, now, 0.06, 1.05);
+        this.playAsset("glock_g5", "stinger", seat, 0.42, now + 0.05, 0.04, 1.0);
+        return;
+      case "item_fog":
+        this.playAsset("pass_brush", "sfx", seat, 0.68, now, 0.08, 0.72);
+        this.playAsset("gong_hit", "stinger", seat, 0.38, now + 0.06, 0.06, 0.86);
+        this.playInstrumentNote("clarinet", 220.0, now + 0.08, 0.65, 0.16, "stinger", seat);
+        this.playInstrumentNote("vibes", 261.63, now + 0.14, 0.55, 0.13, "stinger", seat);
+        return;
+      case "item_fog_miss":
+        this.playAsset("pass_brush", "sfx", seat, 0.55, now, 0.08, 0.84);
+        this.playAsset("wood_knock", "sfx", seat, 0.48, now + 0.03, 0.06, 0.78);
+        this.playInstrumentNote("bassoon", 185.0, now + 0.06, 0.34, 0.22, "stinger", seat);
+        this.playInstrumentNote("bassoon", 146.83, now + 0.2, 0.38, 0.2, "stinger", seat);
+        return;
+      case "item_fog_reveal":
+        this.playAsset("card_fan", "sfx", seat, 0.42, now, 0.06, 1.12);
+        this.playInstrumentNote("vibes", 523.25, now + 0.02, 0.36, 0.14, "stinger", seat);
+        this.playInstrumentNote("vibes", 659.25, now + 0.1, 0.4, 0.14, "stinger", seat);
+        return;
+      case "item_dayun":
+        // Heavy truck dual-tone brass horn -> roaring rumble -> massive crash!
+        this.playBrassChord([196.0, 246.94], now, 0.38, 0.26, "stinger", seat, 0.04);
+        this.playAsset("timpani_lo", "sfx", seat, 0.72, now + 0.14, 0.08, 0.86);
+        this.playAsset("bdrum_heavy", "sfx", seat, 0.88, now + 0.34, 0.08, 0.9);
+        this.playAsset("impact_heavy", "sfx", seat, 0.9, now + 0.36, 0.08, 0.92);
+        this.playAsset("cymbal_crash", "stinger", seat, 0.54, now + 0.38, 0.08, 0.94);
+        return;
+      case "item_zhang_xuefeng":
+        this.playAsset("bell_theatre", "stinger", seat, 0.58, now, 0.06, 1.14);
+        this.playAsset("table_slam", "sfx", seat, 0.74, now + 0.06, 0.06, 1.0);
+        this.playAsset("anvil_hit", "sfx", seat, 0.46, now + 0.12, 0.05, 1.08);
+        this.playBrassChord([329.63, 440.0, 493.88], now + 0.12, 0.42, 0.2, "stinger", seat, 0.03);
+        return;
+      case "item_zxf_eliminate":
+        this.playAsset("gong_hit", "stinger", seat, 0.86, now, 0.06, 0.82);
+        this.playAsset("bdrum_heavy", "sfx", seat, 0.92, now + 0.02, 0.06, 0.82);
+        this.playAsset("cymbal_crash", "stinger", seat, 0.68, now + 0.05, 0.08, 0.88);
+        this.playBrassChord([146.83, 174.61, 220.0], now + 0.08, 0.72, 0.26, "stinger", seat, 0.05);
+        return;
+      case "item_troublemaker":
+        this.playAsset("card_shuffle", "sfx", seat, 0.72, now, 0.08, 1.15);
+        this.playInstrumentNote("pizzicato", 523.25, now + 0.04, 0.18, 0.22, "stinger", seat);
+        this.playInstrumentNote("marimba", 392.0, now + 0.12, 0.18, 0.22, "stinger", seat);
+        this.playInstrumentNote("pizzicato", 587.33, now + 0.2, 0.18, 0.22, "stinger", seat);
+        this.playInstrumentNote("marimba", 329.63, now + 0.28, 0.24, 0.22, "stinger", seat);
+        this.playAsset("card_fan", "sfx", seat, 0.56, now + 0.3, 0.08, 0.92);
+        return;
     }
   }
 

@@ -113,6 +113,22 @@ export const JudithThornChoiceSchema = z.enum(["take_min", "give_prev", "skip"])
 
 export const TablePropKindSchema = z.enum(["egg", "cappuccino"]);
 
+export const TacticalItemIdSchema = z.enum([
+  "fog_of_war",
+  "dayun_truck",
+  "zhang_xuefeng",
+  "troublemaker",
+]);
+
+export const TacticalItemInventorySchema = z
+  .object({
+    fog_of_war: z.number().int().min(0).max(99).optional(),
+    dayun_truck: z.number().int().min(0).max(99).optional(),
+    zhang_xuefeng: z.number().int().min(0).max(99).optional(),
+    troublemaker: z.number().int().min(0).max(99).optional(),
+  })
+  .optional();
+
 export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("select_character"),
@@ -227,6 +243,16 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     prop: TablePropKindSchema,
   }),
   z.object({
+    type: z.literal("use_tactical_item"),
+    seat: SeatIndexSchema,
+    targetSeat: SeatIndexSchema,
+    item: TacticalItemIdSchema,
+  }),
+  z.object({
+    type: z.literal("turn_timeout"),
+    seat: SeatIndexSchema,
+  }),
+  z.object({
     type: z.literal("rematch"),
     seed: z.number().int().optional(),
     skipDraft: z.boolean().optional(),
@@ -294,6 +320,10 @@ export const ClientMessageSchemas = {
     targetSeat: SeatIndexSchema,
     prop: TablePropKindSchema,
   }),
+  use_tactical_item: z.object({
+    targetSeat: SeatIndexSchema,
+    item: TacticalItemIdSchema,
+  }),
   rematch: z.object({}).optional().default({}),
 } as const;
 
@@ -329,6 +359,7 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reaction_pass") }),
   z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
   z.object({ type: z.literal("throw_prop"), targetSeat: SeatIndexSchema, prop: TablePropKindSchema }),
+  z.object({ type: z.literal("use_tactical_item"), targetSeat: SeatIndexSchema, item: TacticalItemIdSchema }),
   z.object({ type: z.literal("rematch") }),
 ]);
 

@@ -6,6 +6,7 @@ import {
   type ColorPattern,
   type Combo,
   type TablePropKind,
+  type TacticalItemId,
 } from "@skill-poker/game-core";
 import { resolveAssetUrl } from "./cards.js";
 import { PaperSound } from "./sound.js";
@@ -3037,6 +3038,321 @@ export class PaperVfxEngine {
       tag.textContent = "请喝卡布奇诺！";
       this.mountNode(this.stampLayer, tag, 1620, 1340);
     });
+  }
+
+  /* --------------------------------------------------------------------------
+     Shop Tactical Items VFX: 战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼
+     -------------------------------------------------------------------------- */
+  playTacticalItem(
+    item: TacticalItemId,
+    fromSide: VfxSeatSide,
+    toSide: VfxSeatSide,
+    meta?: { readonly affectedCount?: number; readonly durationTurns?: number },
+  ): void {
+    const anchors = this.getAnchors();
+    const fromPt = anchors.seats[fromSide];
+    const toPt = anchors.seats[toSide];
+    const sx = fromPt.bustCenterX;
+    const sy = fromPt.bustCenterY;
+    const tx = toSide === "player" ? anchors.centerX : toPt.bustCenterX;
+    const ty = toSide === "player" ? anchors.height * 0.78 : toPt.bustCenterY;
+    const reduced = this.reduced.matches;
+
+    if (item === "fog_of_war") {
+      PaperSound.play("item_fog", { seat: toSide });
+      const cloud = document.createElement("div");
+      cloud.className = "vfx-tactical-fog";
+      cloud.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      cloud.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+      cloud.innerHTML = `
+        <svg viewBox="0 0 260 170" aria-hidden="true">
+          <path class="vfx-fog-bank back" d="M24 116C12 88 38 64 66 74C82 44 128 38 152 62C184 48 228 66 232 98C252 114 238 148 206 146C184 162 138 164 114 148C80 162 34 150 24 116Z" fill="#516881" stroke="#1B1C1E" stroke-width="3.5" stroke-linejoin="round"/>
+          <path class="vfx-fog-bank mid" d="M46 122C38 100 58 84 82 90C98 68 136 66 154 84C180 76 210 88 212 110C224 122 212 142 188 140C168 152 130 152 108 140C80 150 52 140 46 122Z" fill="#A8CBBF" stroke="#1B1C1E" stroke-width="3" stroke-linejoin="round"/>
+          <text x="86" y="106" font-size="38" font-weight="1000" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2" transform="rotate(-10 86 106)">?</text>
+          <text x="150" y="96" font-size="44" font-weight="1000" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2" transform="rotate(11 150 96)">?</text>
+          <text x="196" y="124" font-size="30" font-weight="1000" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="1.8" transform="rotate(-7 196 124)">?</text>
+        </svg>
+      `;
+      this.mountNode(this.fxLayer, cloud, 2100, 1780);
+      if (!reduced) {
+        this.canvas.emitCardstockBurst(tx, ty, 24, {
+          speedMin: 60,
+          speedMax: 210,
+          colors: ["#516881", "#8FB5A9", "#D7E4E0", "#FDFDFB"],
+          includeSuits: false,
+          sizeMin: 8,
+          sizeMax: 18,
+          lifeMin: 0.6,
+          lifeMax: 1.15,
+        });
+        this.wakeLoop();
+      }
+      const tag = document.createElement("div");
+      tag.className = "vfx-prop-tag is-fog";
+      tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      tag.style.setProperty("--ay", `${Math.max(66, ty - 78).toFixed(1)}px`);
+      tag.textContent = `战争迷雾 · ${meta?.durationTurns ?? 3} 回合！`;
+      this.mountNode(this.stampLayer, tag, 1850, 1520);
+      return;
+    }
+
+    if (item === "dayun_truck") {
+      PaperSound.play("item_dayun", { seat: toSide });
+      const fromLeft = toSide === "right" || (toSide === "player" && fromSide === "left");
+      const startX = fromLeft ? -180 : anchors.width + 180;
+      const endX = fromLeft ? anchors.width + 200 : -200;
+      const impactDelay = reduced ? 90 : 360;
+
+      if (!reduced) {
+        const truck = document.createElement("div");
+        truck.className = `vfx-tactical-truck${fromLeft ? "" : " is-rtl"}`;
+        truck.style.setProperty("--ty", `${ty.toFixed(1)}px`);
+        truck.innerHTML = `
+          <svg viewBox="0 0 240 120" aria-hidden="true">
+            <g class="vfx-truck-speedlines" stroke="#E14E3B" stroke-width="4" stroke-linecap="round">
+              <line x1="2" y1="36" x2="28" y2="36"/><line x1="10" y1="56" x2="34" y2="56"/><line x1="4" y1="76" x2="24" y2="76"/>
+            </g>
+            <rect x="26" y="18" width="122" height="68" rx="6" fill="#294E8F" stroke="#1B1C1E" stroke-width="4"/>
+            <rect x="35" y="27" width="104" height="36" rx="4" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2.5"/>
+            <text x="87" y="53" text-anchor="middle" font-size="25" font-weight="1000" fill="#E14E3B">大运重卡</text>
+            <path d="M148 30H194L222 56V86H148Z" fill="#E14E3B" stroke="#1B1C1E" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M158 38H188L209 56H158Z" fill="#A8CBBF" stroke="#1B1C1E" stroke-width="2.6"/>
+            <rect x="214" y="65" width="14" height="12" rx="3" fill="#FFE066" stroke="#1B1C1E" stroke-width="2.4"/>
+            <polygon points="228,64 240,56 240,86 228,78" fill="#FFE066" opacity="0.58"/>
+            <rect x="22" y="82" width="204" height="10" rx="3" fill="#1B1C1E"/>
+            <circle cx="64" cy="96" r="16" fill="#1B1C1E" stroke="#FDFDFB" stroke-width="3"/><circle cx="64" cy="96" r="6" fill="#FDFDFB"/>
+            <circle cx="116" cy="96" r="16" fill="#1B1C1E" stroke="#FDFDFB" stroke-width="3"/><circle cx="116" cy="96" r="6" fill="#FDFDFB"/>
+            <circle cx="188" cy="96" r="16" fill="#1B1C1E" stroke="#FDFDFB" stroke-width="3"/><circle cx="188" cy="96" r="6" fill="#FDFDFB"/>
+          </svg>
+        `;
+        this.mountNode(this.fxLayer, truck, 1120, 920);
+        const dirScale = fromLeft ? 1 : -1;
+        truck.animate(
+          [
+            { transform: `translate(${startX.toFixed(1)}px, ${ty.toFixed(1)}px) translate(-50%, -50%) scaleX(${dirScale}) scale(0.92)` },
+            { transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) translate(-50%, -50%) scaleX(${dirScale}) scale(1.12)`, offset: 0.38 },
+            { transform: `translate(${(tx + (fromLeft ? 34 : -34)).toFixed(1)}px, ${(ty - 8).toFixed(1)}px) translate(-50%, -50%) scaleX(${dirScale}) rotate(${fromLeft ? -4 : 4}deg) scale(1.06)`, offset: 0.5 },
+            { transform: `translate(${endX.toFixed(1)}px, ${ty.toFixed(1)}px) translate(-50%, -50%) scaleX(${dirScale}) scale(0.95)` },
+          ],
+          { duration: 960, easing: "cubic-bezier(0.24, 0.8, 0.3, 1)", fill: "forwards" },
+        );
+      }
+
+      this.schedule(impactDelay, () => {
+        if (!reduced) {
+          this.shake.impulse("heavy", fromLeft ? 1 : -1, 1.0);
+          this.triggerImpactHitStop(45, "bomb", () => {});
+          this.canvas.emitCardstockBurst(tx, ty, 32, {
+            speedMin: 180,
+            speedMax: 520,
+            colors: ["#E14E3B", "#1B1C1E", "#FFE066", "#FDFDFB", "#294E8F"],
+            includeSuits: true,
+            sizeMin: 7,
+            sizeMax: 16,
+            lifeMin: 0.45,
+            lifeMax: 0.9,
+          });
+          this.wakeLoop();
+        }
+        const crash = document.createElement("div");
+        crash.className = "vfx-tactical-crash";
+        crash.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+        crash.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+        crash.innerHTML = `
+          <svg viewBox="0 0 180 180" aria-hidden="true">
+            <polygon points="90,8 108,52 156,28 134,74 176,94 128,112 152,158 104,136 86,174 70,130 22,152 46,106 8,86 54,70 30,24 76,48" fill="#E14E3B" stroke="#1B1C1E" stroke-width="4" stroke-linejoin="round"/>
+            <text x="90" y="101" text-anchor="middle" font-size="30" font-weight="1000" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="1.5">濒死</text>
+          </svg>
+        `;
+        this.mountNode(this.fxLayer, crash, 1380, 1100);
+
+        const tag = document.createElement("div");
+        tag.className = "vfx-prop-tag is-dayun";
+        tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+        tag.style.setProperty("--ay", `${Math.max(66, ty - 84).toFixed(1)}px`);
+        const cnt = meta?.affectedCount ? `撞倒 ${meta.affectedCount} 张牌` : "50% 手牌";
+        tag.textContent = `大运撞击 · ${cnt}濒死！`;
+        this.mountNode(this.stampLayer, tag, 1950, 1600);
+      });
+      return;
+    }
+
+    if (item === "zhang_xuefeng") {
+      PaperSound.play("item_zhang_xuefeng", { seat: toSide });
+      if (!reduced) {
+        this.shake.impulse("medium", 0, 0.85);
+        this.triggerImpactHitStop(42, "bomb", () => {});
+        this.canvas.emitCardstockBurst(tx, ty, 22, {
+          speedMin: 140,
+          speedMax: 380,
+          colors: ["#D9362E", "#1B1C1E", "#FDFDFB", "#F6C945"],
+          includeSuits: false,
+          sizeMin: 6,
+          sizeMax: 14,
+          lifeMin: 0.4,
+          lifeMax: 0.8,
+        });
+        this.wakeLoop();
+      }
+      const badge = document.createElement("div");
+      badge.className = "vfx-tactical-zxf";
+      badge.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      badge.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+      badge.innerHTML = `
+        <svg viewBox="0 0 210 150" aria-hidden="true">
+          <path d="M18 58H58V94H18Z" fill="#294E8F" stroke="#1B1C1E" stroke-width="4"/>
+          <path d="M52 52L134 14V136L52 98Z" fill="#D9362E" stroke="#1B1C1E" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M62 62L122 34V116L62 88Z" fill="#FDFDFB"/>
+          <path d="M26 94H48L58 134H34Z" fill="#1B1C1E"/>
+          <path d="M148 34L194 14L176 52Z" fill="#E14E3B" stroke="#1B1C1E" stroke-width="2.5"/>
+          <path d="M150 74L202 74L184 94Z" fill="#E14E3B" stroke="#1B1C1E" stroke-width="2.5"/>
+          <path d="M146 112L190 136L164 138Z" fill="#E14E3B" stroke="#1B1C1E" stroke-width="2.5"/>
+          <rect x="64" y="56" width="56" height="36" rx="6" fill="#1B1C1E"/>
+          <text x="92" y="81" text-anchor="middle" font-size="22" font-weight="1000" fill="#FFE066">10s</text>
+        </svg>
+      `;
+      this.mountNode(this.fxLayer, badge, 1700, 1400);
+
+      const tag = document.createElement("div");
+      tag.className = "vfx-prop-tag is-zxf";
+      tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      tag.style.setProperty("--ay", `${Math.max(66, ty - 84).toFixed(1)}px`);
+      tag.textContent = "张雪峰点名 · 有牌必接 10 秒！";
+      this.mountNode(this.stampLayer, tag, 2000, 1650);
+      return;
+    }
+
+    // item === "troublemaker"
+    PaperSound.play("item_troublemaker", { seat: toSide });
+    const flightMs = reduced ? 90 : 380;
+    if (!reduced) {
+      const imp = document.createElement("div");
+      imp.className = "vfx-prop-fly vfx-tactical-imp";
+      imp.innerHTML = `
+        <svg viewBox="0 0 84 84" aria-hidden="true">
+          <circle cx="42" cy="46" r="24" fill="#294E8F" stroke="#1B1C1E" stroke-width="3.4"/>
+          <path d="M12 34Q26 6 42 26Q58 6 72 34L58 42Q42 28 26 42Z" fill="#E14E3B" stroke="#1B1C1E" stroke-width="3.2" stroke-linejoin="round"/>
+          <circle cx="12" cy="34" r="5.5" fill="#A8CBBF" stroke="#1B1C1E" stroke-width="2.4"/>
+          <circle cx="42" cy="14" r="6" fill="#FFE066" stroke="#1B1C1E" stroke-width="2.4"/>
+          <circle cx="72" cy="34" r="5.5" fill="#A8CBBF" stroke="#1B1C1E" stroke-width="2.4"/>
+          <path d="M31 46L39 51L31 55M53 46L45 51L53 55" fill="none" stroke="#FDFDFB" stroke-width="3.2" stroke-linecap="round"/>
+          <path d="M31 61Q42 69 53 61" fill="none" stroke="#FFE066" stroke-width="3.2" stroke-linecap="round"/>
+        </svg>
+      `;
+      this.mountNode(this.fxLayer, imp, flightMs + 80);
+      const ctrlX = (sx + tx) * 0.5;
+      const ctrlY = Math.min(sy, ty) - Math.max(115, anchors.height * 0.18);
+      const frames: Keyframe[] = [];
+      for (let i = 0; i <= 10; i += 1) {
+        const t = i / 10;
+        const inv = 1 - t;
+        const x = inv * inv * sx + 2 * inv * t * ctrlX + t * t * tx;
+        const y = inv * inv * sy + 2 * inv * t * ctrlY + t * t * ty;
+        const deg = t * 540;
+        const sc = 0.8 + Math.sin(t * Math.PI) * 0.45;
+        frames.push({
+          transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${deg.toFixed(1)}deg) scale(${sc.toFixed(3)})`,
+        });
+      }
+      imp.animate(frames, { duration: flightMs, easing: "cubic-bezier(0.22, 0.72, 0.36, 1)", fill: "forwards" });
+    }
+
+    this.schedule(flightMs, () => {
+      if (!reduced) {
+        this.shake.impulse("light", 1, 0.75);
+        this.canvas.emitCardstockBurst(tx, ty, 28, {
+          speedMin: 130,
+          speedMax: 390,
+          colors: ["#E14E3B", "#294E8F", "#A8CBBF", "#FFE066", "#FDFDFB"],
+          includeSuits: true,
+          sizeMin: 7,
+          sizeMax: 14,
+          lifeMin: 0.45,
+          lifeMax: 0.9,
+        });
+        this.wakeLoop();
+      }
+      const swirl = document.createElement("div");
+      swirl.className = "vfx-tactical-swirl";
+      swirl.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      swirl.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+      swirl.innerHTML = `
+        <svg viewBox="0 0 180 180" aria-hidden="true">
+          <path d="M34 86A56 56 0 0 1 136 52" fill="none" stroke="#294E8F" stroke-width="10" stroke-linecap="round"/>
+          <polygon points="124,28 156,56 116,66" fill="#294E8F"/>
+          <path d="M146 94A56 56 0 0 1 44 128" fill="none" stroke="#E14E3B" stroke-width="10" stroke-linecap="round"/>
+          <polygon points="56,152 24,124 64,114" fill="#E14E3B"/>
+          <rect x="66" y="60" width="38" height="54" rx="5" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="3" transform="rotate(-18 85 87)"/>
+          <rect x="78" y="64" width="38" height="54" rx="5" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="3" transform="rotate(20 97 91)"/>
+        </svg>
+      `;
+      this.mountNode(this.fxLayer, swirl, 1450, 1180);
+
+      const tag = document.createElement("div");
+      tag.className = "vfx-prop-tag is-troublemaker";
+      tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+      tag.style.setProperty("--ay", `${Math.max(66, ty - 84).toFixed(1)}px`);
+      tag.textContent = `捣蛋鬼 · 手牌随机打乱 ${meta?.durationTurns ?? 4} 回合！`;
+      this.mountNode(this.stampLayer, tag, 1900, 1550);
+    });
+  }
+
+  playFogPlayFailed(side: VfxSeatSide): void {
+    const anchors = this.getAnchors();
+    const tx = side === "player" ? anchors.centerX : anchors.seats[side].bustCenterX;
+    const ty = side === "player" ? anchors.height * 0.68 : anchors.seats[side].bustCenterY;
+    PaperSound.play("item_fog_miss", { seat: side });
+    if (!this.reduced.matches) {
+      this.shake.impulse("light", 0, 0.55);
+      this.canvas.emitCardstockBurst(tx, ty, 16, {
+        speedMin: 80,
+        speedMax: 240,
+        colors: ["#516881", "#A8CBBF", "#FDFDFB"],
+        includeSuits: false,
+        sizeMin: 7,
+        sizeMax: 15,
+        lifeMin: 0.4,
+        lifeMax: 0.78,
+      });
+      this.wakeLoop();
+    }
+    const tag = document.createElement("div");
+    tag.className = "vfx-prop-tag is-fog-miss";
+    tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+    tag.style.setProperty("--ay", `${Math.max(64, ty - 48).toFixed(1)}px`);
+    tag.textContent = "迷雾盲出失手 · 浪费本回合！";
+    this.mountNode(this.stampLayer, tag, 1750, 1420);
+  }
+
+  playZhangXuefengElimination(side: VfxSeatSide, victimLabel: string): void {
+    const anchors = this.getAnchors();
+    const tx = anchors.centerX;
+    const ty = anchors.centerY;
+    PaperSound.play("item_zxf_eliminate", { seat: side });
+    if (!this.reduced.matches) {
+      this.shake.impulse("heavy", 0, 1.15);
+      this.triggerImpactHitStop(70, "rocket", () => {});
+      this.canvas.emitCardstockBurst(tx, ty, 42, {
+        speedMin: 180,
+        speedMax: 560,
+        colors: ["#D9362E", "#1B1C1E", "#FFE066", "#FDFDFB"],
+        includeSuits: true,
+        sizeMin: 8,
+        sizeMax: 18,
+        lifeMin: 0.55,
+        lifeMax: 1.05,
+      });
+      this.wakeLoop();
+    }
+    const verdict = document.createElement("div");
+    verdict.className = "vfx-zxf-verdict";
+    verdict.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+    verdict.style.setProperty("--ay", `${ty.toFixed(1)}px`);
+    verdict.innerHTML = `
+      <span class="vfx-zxf-verdict-kicker">ZHANG XUEFENG · INSTANT KO</span>
+      <strong>${victimLabel} 能出未出 · 直接淘汰！</strong>
+    `;
+    this.mountNode(this.stampLayer, verdict, 2400, 2000);
   }
 
   /* --------------------------------------------------------------------------

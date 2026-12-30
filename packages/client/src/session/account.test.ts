@@ -3,7 +3,18 @@ import {
   createGameState, dispatch, projectStateForSeat, standardRoundLimit,
   type GameCommand, type GameState, type RoundLimit,
 } from "@skill-poker/game-core";
-import { checkIn, DeviceAccount, localDay, StandardMatch, tally } from "./account.js";
+import {
+  buyTacticalItem,
+  checkIn,
+  consumeTacticalItem,
+  DeviceAccount,
+  getDailyRemainingQuota,
+  getInventory,
+  localDay,
+  StandardMatch,
+  tally,
+  type Profile,
+} from "./account.js";
 import { LocalSessionAdapter } from "./localAdapter.js";
 
 function act(state: GameState, action: GameCommand): GameState {
@@ -80,5 +91,59 @@ describe("standard matches", () => {
     expect(host.complete).toBe(true);
     expect(dispatch(state, { type: "rematch" }).error?.code).toBe("MATCH_FINISHED");
     expect(dispatch(state, { type: "start_round" }).error?.code).toBe("MATCH_FINISHED");
+  });
+});
+
+describe("shop and warehouse persistence", () => {
+  it("enforces item pricing, daily 3-per-item quota, midnight reset, and inventory consumption", () => {
+    const day1 = "2026-12-30";
+    const day2 = "2026-12-31";
+    let profile: Profile = { id: "SHOP01", chips: 10000, lastCheckIn: null };
+
+    // Buy 3x fog_of_war (2000 each -> 6000 spent)
+    for (let i = 0; i < 3; i += 1) {
+      const res = buyTacticalItem(profile, "fog_of_war", day1);
+      expect(res.ok).toBe(true);
+      if (res.ok) profile = res.profile;
+    }
+    expect(profile.chips).toBe(4000);
+    expect(getInventory(profile).fog_of_war).toBe(3);
+    expect(getDailyRemainingQuota(profile, "fog_of_war", day1)).toBe(0);
+
+    // 4th purchase same day rejected
+    const fourth = buyTacticalItem(profile, "fog_of_war", day1);
+    expect(fourth.ok).toBe(false);
+    if (!fourth.ok) expect(fourth.code).toBe("DAILY_LIMIT_REACHED");
+
+    // Buy 2x dayun_truck (1500 each -> 3000 spent, 1000 left)
+    for (let i = 0; i < 2; i += 1) {
+      const res = buyTacticalItem(profile, "dayun_truck", day1);
+      expect(res.ok).toBe(true);
+      if (res.ok) profile = res.profile;
+    }
+    expect(profile.chips).toBe(1000);
+    expect(getInventory(profile).dayun_truck).toBe(2);
+
+    // Insufficient chips for zhang_xuefeng (2000)
+    const poor = buyTacticalItem(profile, "zhang_xuefeng", day1);
+    expect(poor.ok).toBe(false);
+    if (!poor.ok) expect(poor.code).toBe("INSUFFICIENT_CHIPS");
+
+    // Next day resets daily quota to 3
+    expect(getDailyRemainingQuota(profile, "fog_of_war", day2)).toBe(3);
+    profile = { ...profile, chips: 5000 };
+    const nextDayBuy = buyTacticalItem(profile, "fog_of_war", day2);
+    expect(nextDayBuy.ok).toBe(true);
+    if (nextDayBuy.ok) {
+      profile = nextDayBuy.profile;
+      expect(getInventory(profile).fog_of_war).toBe(4);
+      expect(getDailyRemainingQuota(profile, "fog_of_war", day2)).toBe(2);
+    }
+
+    // Consuming decrements cleanly and clamps at 0
+    profile = consumeTacticalItem(profile, "dayun_truck");
+    expect(getInventory(profile).dayun_truck).toBe(1);
+    profile = consumeTacticalItem(profile, "troublemaker");
+    expect(getInventory(profile).troublemaker).toBe(0);
   });
 });

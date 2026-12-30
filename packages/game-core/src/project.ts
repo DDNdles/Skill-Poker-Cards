@@ -5,13 +5,16 @@ import {
   sortCardsDesc,
 } from "./cards.js";
 import type {
+  Card,
   CharacterSkillState,
   GameEvent,
   GameState,
   PlayerViewState,
   PublicPendingResolveView,
+  PublicSeatStatusEffectsView,
   PublicSeatView,
   SeatIndex,
+  SeatState,
 } from "./types.js";
 
 function computeViewerMultiplier(state: GameState, _viewerSeat: SeatIndex): number {
@@ -52,6 +55,66 @@ function cloneSkillState(skill: CharacterSkillState, isOwner: boolean): Characte
   }
 }
 
+function cloneStatusEffectsView(seat: SeatState, isOwner: boolean): PublicSeatStatusEffectsView {
+  const fx = seat.statusEffects;
+  const handIdSet = new Set(seat.hand.map((c) => c.id));
+  return {
+    fogOfWar: fx.fogOfWar
+      ? {
+          turnsLeft: fx.fogOfWar.turnsLeft,
+          hintLocked: fx.fogOfWar.hintLocked,
+          revealedCardIds: isOwner
+            ? fx.fogOfWar.revealedCardIds.filter((id) => handIdSet.has(id))
+            : [],
+        }
+      : null,
+    dayunTruck: fx.dayunTruck
+      ? {
+          turnsLeft: fx.dayunTruck.turnsLeft,
+          dyingCount: fx.dayunTruck.dyingCardIds.filter((id) => handIdSet.has(id)).length,
+          dyingCardIds: isOwner
+            ? fx.dayunTruck.dyingCardIds.filter((id) => handIdSet.has(id))
+            : [],
+        }
+      : null,
+    zhangXuefeng: fx.zhangXuefeng
+      ? {
+          turnsLeft: fx.zhangXuefeng.turnsLeft,
+          turnDurationMs: fx.zhangXuefeng.turnDurationMs,
+        }
+      : null,
+    troublemaker: fx.troublemaker
+      ? {
+          turnsLeft: fx.troublemaker.turnsLeft,
+        }
+      : null,
+  };
+}
+
+function projectViewerHandOrder(seat: SeatState): Card[] {
+  const tm = seat.statusEffects.troublemaker;
+  if (!tm || tm.turnsLeft <= 0) {
+    return sortCardsDesc(seat.hand);
+  }
+  const byId = new Map(seat.hand.map((c) => [c.id, c]));
+  const ordered: Card[] = [];
+  const placed = new Set<string>();
+  for (const id of tm.shuffledOrder) {
+    const card = byId.get(id);
+    if (card && !placed.has(id)) {
+      ordered.push(card);
+      placed.add(id);
+    }
+  }
+  for (const card of sortCardsDesc(seat.hand)) {
+    if (!placed.has(card.id)) {
+      ordered.push(card);
+      placed.add(card.id);
+    }
+  }
+  return ordered;
+}
+
 /**
  * Anti-cheat perspective projector.
  * Strictly strips all opponent hand card IDs, hidden traps, unrevealed bluff cards,
@@ -76,6 +139,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
           ? "landlord"
           : "farmer",
     skillState: cloneSkillState(seat.skillState, seat.seat === viewerSeat),
+    statusEffects: cloneStatusEffectsView(seat, seat.seat === viewerSeat),
   })) as [PublicSeatView, PublicSeatView, PublicSeatView];
 
   let pendingResolve: PublicPendingResolveView | null = null;
@@ -171,7 +235,16 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     bidTieRound: state.bidTieRound,
     bidTieFloor: state.bidTieFloor,
     doubleChoices: [state.doubleChoices[0], state.doubleChoices[1], state.doubleChoices[2]],
-    myHand: sortCardsDesc(viewer.hand),
+    myHand: projectViewerHandOrder(viewer),
+    myItemInventory: { ...viewer.itemInventory },
+    myHintLocked: Boolean(
+      viewer.statusEffects.fogOfWar?.hintLocked ||
+        viewer.statusEffects.zhangXuefeng !== null ||
+        viewer.statusEffects.troublemaker !== null,
+    ),
+    myTurnDurationMs: viewer.statusEffects.zhangXuefeng
+      ? viewer.statusEffects.zhangXuefeng.turnDurationMs
+      : null,
     myReactionMode: viewer.reactionMode,
     myMatchResponseMuted: viewer.matchResponseMuted,
     myLastLeadKind: viewer.lastLeadKind,
@@ -263,6 +336,12 @@ export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: 
     }
     if (ev.type === "BID_PLACED" && ev.sealed && ev.seat !== viewerSeat) {
       return { ...ev, bid: 0 };
+    }
+    if (ev.type === "TACTICAL_ITEM_USED" && ev.targetSeat !== viewerSeat) {
+      return { ...ev, affectedCardIds: null };
+    }
+    if (ev.type === "FOG_NEIGHBORS_REVEALED" && ev.seat !== viewerSeat) {
+      return { ...ev, revealedCardIds: null };
     }
     return ev;
   });

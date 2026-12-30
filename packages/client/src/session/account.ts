@@ -1,11 +1,28 @@
-import { DEFAULT_MATCH_CONFIG, type CharacterId, type PlayerViewState, type RoundLimit } from "@skill-poker/game-core";
+import {
+  DEFAULT_MATCH_CONFIG,
+  TACTICAL_ITEM_DEFINITIONS,
+  TACTICAL_ITEM_IDS,
+  normalizeItemInventory,
+  type CharacterId,
+  type PlayerViewState,
+  type RoundLimit,
+  type TacticalItemId,
+  type TacticalItemInventory,
+} from "@skill-poker/game-core";
 
 export const DAILY_CHIPS = 1000;
+
+export interface DailyShopPurchases {
+  readonly day: string;
+  readonly counts: Readonly<Partial<Record<TacticalItemId, number>>>;
+}
 
 export interface Profile {
   readonly id: string;
   readonly chips: number;
   readonly lastCheckIn: string | null;
+  readonly inventory?: Readonly<Partial<Record<TacticalItemId, number>>>;
+  readonly shopPurchases?: DailyShopPurchases;
 }
 
 export interface RoundRecord {
@@ -28,6 +45,79 @@ export function localDay(date = new Date()): string {
 export function checkIn(profile: Profile, day = localDay()): Profile {
   if (profile.lastCheckIn && profile.lastCheckIn >= day) return profile;
   return { ...profile, lastCheckIn: day, chips: profile.chips + DAILY_CHIPS };
+}
+
+export function getInventory(profile: Profile): TacticalItemInventory {
+  return normalizeItemInventory(profile.inventory);
+}
+
+export function getTotalInventoryCount(profile: Profile): number {
+  const inv = getInventory(profile);
+  return TACTICAL_ITEM_IDS.reduce((sum, id) => sum + inv[id], 0);
+}
+
+export function getDailyBoughtCount(profile: Profile, item: TacticalItemId, day = localDay()): number {
+  if (!profile.shopPurchases || profile.shopPurchases.day !== day) return 0;
+  const raw = profile.shopPurchases.counts[item];
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+export function getDailyRemainingQuota(profile: Profile, item: TacticalItemId, day = localDay()): number {
+  const limit = TACTICAL_ITEM_DEFINITIONS[item].dailyLimit;
+  return Math.max(0, limit - getDailyBoughtCount(profile, item, day));
+}
+
+export type BuyTacticalItemResult =
+  | { readonly ok: true; readonly profile: Profile }
+  | { readonly ok: false; readonly code: "INSUFFICIENT_CHIPS" | "DAILY_LIMIT_REACHED"; readonly message: string };
+
+export function buyTacticalItem(profile: Profile, item: TacticalItemId, day = localDay()): BuyTacticalItemResult {
+  const def = TACTICAL_ITEM_DEFINITIONS[item];
+  const boughtToday = getDailyBoughtCount(profile, item, day);
+  if (boughtToday >= def.dailyLimit) {
+    return {
+      ok: false,
+      code: "DAILY_LIMIT_REACHED",
+      message: `【${def.nameZh}】今日限购 ${def.dailyLimit} 个，明天再来吧`,
+    };
+  }
+  if (profile.chips < def.price) {
+    return {
+      ok: false,
+      code: "INSUFFICIENT_CHIPS",
+      message: `筹码不足（购买【${def.nameZh}】需要 ${def.price.toLocaleString("zh-CN")} 筹码）`,
+    };
+  }
+  const currentInv = getInventory(profile);
+  const prevCounts = profile.shopPurchases?.day === day ? profile.shopPurchases.counts : {};
+  const nextProfile: Profile = {
+    ...profile,
+    chips: profile.chips - def.price,
+    inventory: {
+      ...currentInv,
+      [item]: Math.min(99, currentInv[item] + 1),
+    },
+    shopPurchases: {
+      day,
+      counts: {
+        ...prevCounts,
+        [item]: boughtToday + 1,
+      },
+    },
+  };
+  return { ok: true, profile: nextProfile };
+}
+
+export function consumeTacticalItem(profile: Profile, item: TacticalItemId): Profile {
+  const currentInv = getInventory(profile);
+  if (currentInv[item] <= 0) return profile;
+  return {
+    ...profile,
+    inventory: {
+      ...currentInv,
+      [item]: currentInv[item] - 1,
+    },
+  };
 }
 
 export function tally(rounds: readonly RoundRecord[]) {

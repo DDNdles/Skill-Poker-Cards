@@ -75,7 +75,15 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       seed,
       config: { roundLimit: standardRoundLimit(options?.roundLimit) },
       seats: [
-        { name: options?.playerName ?? "我方", characterId: hero, score: options?.startingChips, isAI: false, connected: true, ready: true },
+        {
+          name: options?.playerName ?? "我方",
+          characterId: hero,
+          score: options?.startingChips,
+          itemInventory: options?.startingInventory,
+          isAI: false,
+          connected: true,
+          ready: true,
+        },
         { name: `${rightDef.cardCode} ${rightDef.nameZh}`, characterId: rightHero, isAI: true, connected: true, ready: true },
         { name: `${leftDef.cardCode} ${leftDef.nameZh}`, characterId: leftHero, isAI: true, connected: true, ready: true },
       ],
@@ -252,6 +260,32 @@ export class LocalSessionAdapter implements GameSessionAdapter {
         for (const listener of this.listeners) {
           if (propRes.events.length > 0) {
             listener.onEvents(sanitizeEventsForSeat(propRes.events, 0));
+          }
+          listener.onSnapshot(view, roomInfo);
+        }
+        return { ok: true };
+      }
+      case "use_tactical_item": {
+        const itemRes = engineDispatch(this.state, {
+          type: "use_tactical_item",
+          seat: 0,
+          targetSeat: action.targetSeat,
+          item: action.item,
+        });
+        if (!itemRes.ok) {
+          const code = itemRes.error?.code ?? "REJECTED";
+          const message = itemRes.error?.message ?? "战术道具使用失败";
+          for (const listener of this.listeners) {
+            listener.onError?.(code, message);
+          }
+          return { ok: false, code, error: message };
+        }
+        this.state = itemRes.state;
+        const view = projectStateForSeat(this.state, 0);
+        const roomInfo = this.buildRoomInfo();
+        for (const listener of this.listeners) {
+          if (itemRes.events.length > 0) {
+            listener.onEvents(sanitizeEventsForSeat(itemRes.events, 0));
           }
           listener.onSnapshot(view, roomInfo);
         }
@@ -652,15 +686,25 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           }
         }, delay);
       } else {
+        const zxf = st.seats[0].statusEffects.zhangXuefeng;
+        const turnMs = zxf ? zxf.turnDurationMs : LOCAL_ACTION_TIMEOUT_MS;
         this.activeTimer = {
           kind: "turn",
           seat: 0,
           startedAt: Date.now(),
-          durationMs: LOCAL_ACTION_TIMEOUT_MS,
+          durationMs: turnMs,
           bufferMs: 0,
         };
         this.humanTimer = setTimeout(() => {
           if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== 0) return;
+          if (this.state.seats[0].statusEffects.zhangXuefeng !== null) {
+            const timeoutRes = engineDispatch(this.state, { type: "turn_timeout", seat: 0 });
+            if (timeoutRes.ok) {
+              this.state = timeoutRes.state;
+              this.scheduleAndEmit(timeoutRes.events);
+            }
+            return;
+          }
           const view = projectStateForSeat(this.state, 0);
           const mySkill = view.seats[0].skillState;
           let res: ReturnType<typeof engineDispatch>;
@@ -683,7 +727,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             this.state = res.state;
             this.scheduleAndEmit(res.events);
           }
-        }, LOCAL_ACTION_TIMEOUT_MS);
+        }, turnMs);
       }
       return;
     }

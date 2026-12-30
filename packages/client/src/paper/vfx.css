@@ -1783,6 +1783,177 @@
 }
 
 /* ============================================================================
+   10b. Tactical Shop Items VFX (战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼)
+   ============================================================================ */
+.vfx-tactical-fog {
+  position: absolute;
+  left: var(--ax);
+  top: var(--ay);
+  width: clamp(220px, 24vw, 340px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 8px 16px rgba(16, 24, 41, 0.32));
+  animation: vfx-fog-billow 1.9s cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+.vfx-tactical-fog.is-out {
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.vfx-tactical-truck {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: clamp(220px, 26vw, 330px);
+  pointer-events: none;
+  filter: drop-shadow(0 10px 14px rgba(16, 24, 41, 0.42));
+}
+
+.vfx-tactical-crash {
+  position: absolute;
+  left: var(--ax);
+  top: var(--ay);
+  width: clamp(140px, 16vw, 220px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(16, 24, 41, 0.35));
+  animation: vfx-crash-burst 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.vfx-tactical-crash.is-out {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.vfx-tactical-zxf {
+  position: absolute;
+  left: var(--ax);
+  top: var(--ay);
+  width: clamp(160px, 18vw, 240px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 8px 16px rgba(16, 24, 41, 0.4));
+  animation: vfx-zxf-shout 1.5s cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+.vfx-tactical-zxf.is-out {
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.vfx-tactical-imp {
+  width: 78px;
+  height: 78px;
+}
+
+.vfx-tactical-swirl {
+  position: absolute;
+  left: var(--ax);
+  top: var(--ay);
+  width: clamp(150px, 17vw, 220px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 8px 14px rgba(16, 24, 41, 0.34));
+  animation: vfx-swirl-spin 1.3s cubic-bezier(0.22, 0.85, 0.32, 1) forwards;
+}
+.vfx-tactical-swirl.is-out {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.vfx-prop-tag.is-fog {
+  background: #3d556e;
+  color: #fdfdfb;
+  border-color: #a8cbbf;
+}
+.vfx-prop-tag.is-fog-miss {
+  background: #516881;
+  color: #ffe8a3;
+  border-color: #1b1c1e;
+}
+.vfx-prop-tag.is-dayun {
+  background: #e14e3b;
+  color: #fdfdfb;
+  border-color: #ffe066;
+}
+.vfx-prop-tag.is-zxf {
+  background: #b91c1c;
+  color: #ffe066;
+  border-color: #1b1c1e;
+}
+.vfx-prop-tag.is-troublemaker {
+  background: #294e8f;
+  color: #ffe066;
+  border-color: #e14e3b;
+}
+
+.vfx-zxf-verdict {
+  position: absolute;
+  left: var(--ax);
+  top: var(--ay);
+  transform: translate(-50%, -50%) rotate(-3deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 34px;
+  background: #b91c1c;
+  color: #fdfdfb;
+  border: 4px solid #1b1c1e;
+  box-shadow: 8px 10px 0 #1b1c1e, 0 18px 40px rgba(16, 24, 41, 0.45);
+  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
+  pointer-events: none;
+  animation: vfx-verdict-slam 0.42s cubic-bezier(0.18, 1.28, 0.32, 1) forwards;
+}
+.vfx-zxf-verdict.is-out {
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+.vfx-zxf-verdict-kicker {
+  font: 900 13px/1 var(--mono);
+  letter-spacing: 0.14em;
+  color: #ffe066;
+}
+.vfx-zxf-verdict strong {
+  font: 1000 clamp(22px, 3vw, 36px)/1.15 var(--display);
+  white-space: nowrap;
+}
+
+@keyframes vfx-fog-billow {
+  0% { opacity: 0; transform: translate(-50%, -35%) scale(0.45); }
+  22% { opacity: 0.98; transform: translate(-50%, -52%) scale(1.08); }
+  72% { opacity: 0.94; transform: translate(-50%, -56%) scale(1.16); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1.24); }
+}
+
+@keyframes vfx-crash-burst {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.35) rotate(-18deg); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.18) rotate(5deg); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-3deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1) rotate(2deg); }
+}
+
+@keyframes vfx-zxf-shout {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(-12deg); }
+  20% { opacity: 1; transform: translate(-50%, -50%) scale(1.12) rotate(4deg); }
+  36% { transform: translate(-50%, -50%) scale(0.98) rotate(-4deg); }
+  52% { transform: translate(-50%, -50%) scale(1.06) rotate(3deg); }
+  85% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(-50%, -56%) scale(0.95); }
+}
+
+@keyframes vfx-swirl-spin {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4) rotate(-120deg); }
+  28% { opacity: 1; transform: translate(-50%, -50%) scale(1.1) rotate(12deg); }
+  78% { opacity: 0.96; transform: translate(-50%, -50%) scale(1) rotate(185deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.12) rotate(250deg); }
+}
+
+@keyframes vfx-verdict-slam {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.85) rotate(-9deg); }
+  65% { opacity: 1; transform: translate(-50%, -50%) scale(0.95) rotate(-2deg); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(-3deg); }
+}
+
+/* ============================================================================
    11. Accessibility: prefers-reduced-motion: reduce
    Clean static paper badges, zero flashing Impact Frames, zero violent shakes
    ============================================================================ */

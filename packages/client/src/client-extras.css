@@ -1434,6 +1434,89 @@ html[data-compact-landscape="1"] .inspector-prop-btn strong {
   clip-path: polygon(0 15%, 100% 0, 82% 100%, 8% 85%);
 }
 
+/* Hector Burned-Card & Red-Joker Wild-Morph card-level showcases */
+.hector-burn-stage {
+  position: absolute;
+  z-index: 640;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.hector-burn-card-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 120px;
+  height: 172px;
+  transform-origin: center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 10px 18px rgb(16 24 41 / 0.34));
+}
+
+.hector-burn-card {
+  width: 120px;
+  height: 172px;
+  pointer-events: none !important;
+}
+
+.hector-burn-flames {
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  bottom: -10px;
+  height: 98px;
+  pointer-events: none;
+  transform-origin: bottom center;
+  filter: drop-shadow(0 4px 0 rgb(27 28 30 / 0.4));
+}
+
+.hector-burn-flames svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hector-burn-tag {
+  position: absolute;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  border: 2.5px solid var(--card);
+  box-shadow: 4px 5px 0 var(--red);
+  font: 900 17px/1.2 var(--sans);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.hector-burn-tag.is-wild {
+  background: var(--red);
+  box-shadow: 4px 5px 0 var(--ink);
+}
+
+.hector-burn-ember {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  clip-path: polygon(50% 0, 100% 38%, 74% 100%, 16% 86%, 0 36%);
+}
+
+.wild-morph-arrow {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--card);
+  border: 3px solid var(--card);
+  box-shadow: 3px 4px 0 var(--red);
+  display: grid;
+  place-items: center;
+  font: 1000 24px/1 var(--mono);
+}
+
 .result-breakdown {
   margin-top: .45em;
   color: var(--blue);
@@ -3320,3 +3403,356 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
 }
 .paper-dialog button[value="leave"] { background: var(--red); }
 html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360px, 90vh); }
+
+/* ============================================================================
+   Tactical Shop Items In-Game UI & Card Debuff Visual States
+   ============================================================================ */
+.paper-pill.item-bag-pill {
+  background: var(--card);
+  color: var(--blue);
+  border: 1.5px solid var(--blue);
+  gap: .3em;
+  cursor: pointer;
+}
+.paper-pill.item-bag-pill:hover,
+.paper-pill.item-bag-pill.is-open {
+  background: var(--blue);
+  color: var(--card);
+  translate: 0 -2px;
+  filter: var(--raised);
+}
+.paper-pill.item-bag-pill .pill-svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex-shrink: 0;
+}
+.paper-pill.item-bag-pill strong {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.45em;
+  padding: .06em .32em;
+  background: var(--red);
+  color: var(--card);
+  font: 900 .9em/1 var(--mono);
+  clip-path: polygon(6% 0, 100% 4%, 94% 100%, 0 96%);
+}
+
+/* Floating In-Game Tactical Warehouse Bag */
+.table-item-bag {
+  position: absolute;
+  top: clamp(54px, calc(9.5 * var(--sh)), 84px);
+  left: max(2.2%, var(--safe-left));
+  z-index: 620;
+  width: min(340px, calc(var(--stage-w) - 24px));
+  pointer-events: auto;
+}
+.table-item-bag-leaf {
+  position: relative;
+  padding: 12px 14px 14px;
+  background: var(--card);
+  border: 2px solid var(--blue);
+  box-shadow: 5px 6px 0 var(--mint), 0 14px 30px rgba(16, 24, 41, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.table-item-bag-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1.5px dashed var(--mint);
+}
+.table-item-bag-head strong {
+  font: 1000 16px/1.1 var(--display);
+  color: var(--blue);
+}
+.table-item-bag-hint {
+  margin: 0;
+  font: 700 11.5px/1.35 var(--sans);
+  color: #516075;
+}
+.table-item-bag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: min(calc(54 * var(--sh)), 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bag-item-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  background: var(--paper);
+  border: 1.5px solid #cbd7e6;
+}
+.bag-item-row.is-empty {
+  opacity: .56;
+}
+.bag-item-icon {
+  width: 34px;
+  height: 34px;
+}
+.bag-item-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bag-item-info strong {
+  font: 900 13px/1.15 var(--sans);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.bag-item-info strong em {
+  font-style: normal;
+  font: 900 11px/1 var(--mono);
+  padding: 2px 5px;
+  background: var(--red);
+  color: var(--card);
+}
+.bag-item-info strong em.is-zero {
+  background: #8d99a8;
+}
+.bag-item-info small {
+  font: 600 11px/1.25 var(--sans);
+  color: #4f5e71;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bag-item-targets {
+  display: flex;
+  gap: 4px;
+}
+.bag-target-btn {
+  padding: 4px 8px;
+  font: 900 11px/1.1 var(--sans);
+  background: var(--blue);
+  color: var(--card);
+  border: 0;
+  cursor: pointer;
+  clip-path: polygon(4% 0, 100% 3%, 96% 100%, 0 97%);
+  transition: background .14s ease, translate .14s ease;
+}
+.bag-target-btn:hover:enabled {
+  background: var(--red);
+  translate: 0 -1px;
+}
+.bag-target-btn:disabled {
+  background: #b5c0ce;
+  cursor: not-allowed;
+}
+
+/* Inspector Tactical Items 2x2 Grid */
+.inspector-tactical-title {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1.5px dashed var(--mint);
+}
+.inspector-tactical-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 5px;
+}
+.inspector-tactical-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  background: var(--paper);
+  border: 1.5px solid var(--blue);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background .15s ease, translate .15s var(--spring);
+}
+.inspector-tactical-btn:hover:enabled {
+  background: #eef4fc;
+  border-color: var(--red);
+  translate: 0 -2px;
+}
+.inspector-tactical-btn:disabled {
+  opacity: .46;
+  cursor: not-allowed;
+}
+.inspector-tactical-btn svg {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+.inspector-tactical-btn span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.inspector-tactical-btn strong {
+  font: 900 12px/1.15 var(--sans);
+  color: var(--ink);
+}
+.inspector-tactical-btn small {
+  font: 800 10.5px/1.1 var(--mono);
+  color: var(--red);
+}
+.inspector-tactical-btn:disabled small {
+  color: #6b7888;
+}
+
+/* Per-Seat Active Tactical Debuff Badges */
+.seat-debuffs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+.seat-debuff-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  font: 900 10.5px/1.1 var(--mono);
+  color: var(--card);
+  background: var(--blue);
+  clip-path: polygon(3% 0, 100% 4%, 97% 100%, 0 96%);
+  filter: var(--object);
+  white-space: nowrap;
+}
+.seat-debuff-pill.is-fog { background: #4a627a; }
+.seat-debuff-pill.is-dayun { background: var(--red); }
+.seat-debuff-pill.is-zxf { background: #b91c1c; color: #ffe066; }
+.seat-debuff-pill.is-troublemaker { background: #294e8f; color: #ffe066; }
+
+/* Opponent Portrait Visual Auras while Debuffed */
+.seat.has-fog .opponent-stack,
+.seat.has-fog .bust {
+  filter: saturate(0.75) drop-shadow(0 0 10px rgba(81, 104, 129, 0.72));
+}
+.seat.has-dayun .bust {
+  filter: drop-shadow(0 0 10px rgba(225, 78, 59, 0.75));
+}
+.seat.has-zxf .bust {
+  filter: drop-shadow(0 0 12px rgba(185, 28, 28, 0.85));
+}
+.seat.has-troublemaker .opponent-stack {
+  animation: seat-scramble-wobble 1.6s ease-in-out infinite;
+}
+@keyframes seat-scramble-wobble {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-3.5deg); }
+  75% { transform: rotate(3.5deg); }
+}
+
+/* Card States: 战争迷雾 (Fogged Back & Revealed Neighbor), 大运 (濒死), 捣蛋鬼 (Scrambled) */
+.card .dying-seal {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  rotate: -18deg;
+  z-index: 9;
+  padding: 3px 8px;
+  background: #b91c1c;
+  color: #fdfdfb;
+  border: 2px solid #1b1c1e;
+  box-shadow: 2px 3px 0 #1b1c1e;
+  font: 1000 clamp(12px, 1.55vw, 17px)/1 var(--display);
+  letter-spacing: .08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.card.is-dying .face {
+  filter: grayscale(0.88) contrast(0.92) brightness(0.86);
+  background: repeating-linear-gradient(
+    -35deg,
+    #f2efeb,
+    #f2efeb 10px,
+    #e2dad5 10px,
+    #e2dad5 18px
+  );
+}
+.card.is-dying .dying-seal {
+  display: block;
+}
+.card.is-dying {
+  cursor: not-allowed !important;
+}
+
+.card .fog-back-veil {
+  display: none;
+  position: absolute;
+  inset: 5px;
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 35% 30%, rgba(168, 203, 191, 0.92), rgba(61, 85, 110, 0.96) 72%),
+    #3d556e;
+  border: 2.5px dashed rgba(253, 253, 251, 0.72);
+  color: #fdfdfb;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.card .fog-back-veil em {
+  font-style: normal;
+  font: 1000 clamp(24px, 3vw, 40px)/1 var(--display);
+  text-shadow: 2px 3px 0 #1b1c1e;
+}
+.card .fog-back-veil small {
+  font: 900 clamp(10px, 1.1vw, 13px)/1 var(--sans);
+  letter-spacing: .16em;
+  color: #e4f1ec;
+}
+.card.is-fogged .fog-back-veil {
+  display: flex;
+}
+.card.is-fog-revealed .face {
+  box-shadow: inset 0 0 0 3px #2b7a62, 0 0 12px rgba(43, 122, 98, 0.55);
+}
+
+.card.is-scrambled .face {
+  box-shadow: inset 0 0 0 2px rgba(41, 78, 143, 0.35);
+}
+
+/* Locked Hint Button (战争迷雾首出后 / 张雪峰 / 捣蛋鬼) */
+.action-hint.is-locked-out {
+  opacity: .52;
+  filter: grayscale(0.9);
+  position: relative;
+}
+.action-hint.is-locked-out::after {
+  content: "已扣";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  rotate: -12deg;
+  padding: 2px 10px;
+  background: #b91c1c;
+  color: #fdfdfb;
+  border: 2px solid #1b1c1e;
+  font: 1000 13px/1.1 var(--display);
+  letter-spacing: .1em;
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* Zhang Xuefeng 10s Pressure Clock & Pass Danger */
+#turn-clock.is-zxf-pressure {
+  filter: drop-shadow(0 0 8px rgba(185, 28, 28, 0.65));
+}
+#turn-clock.is-zxf-pressure .turn-clock-sec {
+  color: #b91c1c !important;
+}
+.action-pass.is-zxf-danger {
+  filter: drop-shadow(0 0 8px rgba(185, 28, 28, 0.55));
+}

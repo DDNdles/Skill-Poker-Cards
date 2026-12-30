@@ -46,7 +46,15 @@ export type PaperSoundName =
   | "prop_egg_throw"
   | "prop_egg_splat"
   | "prop_cappuccino_throw"
-  | "prop_cappuccino_pour";
+  | "prop_cappuccino_pour"
+  | "shop_buy"
+  | "item_fog"
+  | "item_fog_miss"
+  | "item_fog_reveal"
+  | "item_dayun"
+  | "item_zhang_xuefeng"
+  | "item_zxf_eliminate"
+  | "item_troublemaker";
 
 export type AudioAssetKey =
   // Kenney CC0 tabletop cards, chips, impacts & foley

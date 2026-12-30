@@ -1,6 +1,48 @@
-import { getCharacterDefinition, standardRoundLimit, type RoundLimit } from "@skill-poker/game-core";
-import { checkIn, DAILY_CHIPS, DeviceAccount, localDay, tally, type MatchRecord } from "../session/account.js";
+import {
+  TACTICAL_ITEM_DEFINITIONS,
+  TACTICAL_ITEM_IDS,
+  getCharacterDefinition,
+  standardRoundLimit,
+  type RoundLimit,
+  type TacticalItemId,
+  type TacticalItemInventory,
+} from "@skill-poker/game-core";
+import {
+  DAILY_CHIPS,
+  DeviceAccount,
+  buyTacticalItem,
+  checkIn,
+  consumeTacticalItem,
+  getDailyRemainingQuota,
+  getInventory,
+  getTotalInventoryCount,
+  localDay,
+  tally,
+  type MatchRecord,
+} from "../session/account.js";
 import { PaperSound } from "../paper/sound.js";
+
+const ITEM_ICON_SYMBOL: Readonly<Record<TacticalItemId, string>> = {
+  fog_of_war: "#item-fog",
+  dayun_truck: "#item-dayun",
+  zhang_xuefeng: "#item-zxf",
+  troublemaker: "#item-troublemaker",
+};
+
+function bindLightDismissFallback(dialog: HTMLDialogElement): void {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  let pressedOutside = false;
+  const isOutside = (e: PointerEvent): boolean => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  dialog.addEventListener("pointerdown", (e) => {
+    pressedOutside = isOutside(e);
+  });
+  dialog.addEventListener("pointerup", (e) => {
+    if (pressedOutside && isOutside(e)) dialog.close();
+  });
+}
 
 const number = new Intl.NumberFormat("zh-CN");
 export const signedChips = (value: number) => (value > 0 ? "+" : "") + number.format(value);
@@ -38,17 +80,24 @@ export class HomeMenu {
   private readonly start = document.querySelector<HTMLButtonElement>("#start-match")!;
   private readonly daily = document.querySelector<HTMLButtonElement>("#home-check-in")!;
   private readonly modeDialog = document.querySelector<HTMLDialogElement>("#mode-dialog")!;
+  private readonly shopDialog = document.querySelector<HTMLDialogElement>("#shop-dialog")!;
+  private readonly warehouseDialog = document.querySelector<HTMLDialogElement>("#warehouse-dialog")!;
   private readonly history = document.querySelector<HTMLDialogElement>("#history-dialog")!;
   private readonly exit = document.querySelector<HTMLDialogElement>("#exit-dialog")!;
   private readonly gallery = document.querySelector<HTMLButtonElement>("#home-gallery")!;
   private readonly back = document.querySelector<HTMLButtonElement>("#gallery-back")!;
   private readonly home = document.querySelector<HTMLElement>(".home-screen")!;
   private readonly stopped = document.querySelector<HTMLElement>(".exit-screen")!;
+  private readonly warehouseBadge = document.querySelector<HTMLElement>("#home-warehouse-badge")!;
   private midnight?: number;
 
   roundLimit: RoundLimit = 5;
   playMode: MatchRecord["mode"] = "local";
   balance = this.account.profile.chips;
+
+  get inventory(): TacticalItemInventory {
+    return getInventory(this.account.profile);
+  }
 
   constructor(private readonly stage: HTMLElement, online: boolean) {
     this.home.hidden = false;
@@ -83,7 +132,22 @@ export class HomeMenu {
       });
     }
 
+    bindLightDismissFallback(this.shopDialog);
+    bindLightDismissFallback(this.warehouseDialog);
+    bindLightDismissFallback(this.modeDialog);
+    bindLightDismissFallback(this.history);
+
     stage.querySelector("#choose-mode")!.addEventListener("click", () => this.open(this.modeDialog));
+    stage.querySelector("#home-shop")!.addEventListener("click", () => this.openShop());
+    stage.querySelector("#home-warehouse")!.addEventListener("click", () => this.openWarehouse());
+    this.shopDialog.querySelector("#shop-open-warehouse")!.addEventListener("click", () => {
+      this.shopDialog.close();
+      this.openWarehouse();
+    });
+    this.warehouseDialog.querySelector("#warehouse-open-shop")!.addEventListener("click", () => {
+      this.warehouseDialog.close();
+      this.openShop();
+    });
     this.gallery.addEventListener("click", () => {
       PaperSound.play("ui_tap");
       this.stage.dataset.menu = "gallery";
@@ -132,6 +196,10 @@ export class HomeMenu {
     void this.account.update(p => ({ ...p, chips: Math.max(0, p.chips - cost) })).then(() => this.renderAccount());
   }
 
+  consumeItem(item: TacticalItemId): void {
+    void this.account.update(p => consumeTacticalItem(p, item)).then(() => this.renderAccount());
+  }
+
   async refresh(): Promise<void> {
     await this.account.update();
     this.renderAccount();
@@ -142,14 +210,139 @@ export class HomeMenu {
     this.balance = profile.chips;
     this.stage.querySelector("#device-id")!.textContent = "ID " + profile.id;
     this.stage.querySelector("#home-chips")!.textContent = number.format(profile.chips);
+    const totalOwned = getTotalInventoryCount(profile);
+    this.warehouseBadge.hidden = totalOwned <= 0;
+    this.warehouseBadge.textContent = String(totalOwned);
     this.stage.querySelector<HTMLElement>("#account-warning")!.hidden = !this.account.temporary;
     this.daily.disabled = !!profile.lastCheckIn && profile.lastCheckIn >= localDay();
     this.stage.querySelector("#check-in-label")!.innerHTML = this.daily.disabled
       ? "已签到<small>明日再来</small>" : `每日签到<small>${signedChips(DAILY_CHIPS)}</small>`;
+    if (this.shopDialog.open) this.renderShop();
+    if (this.warehouseDialog.open) this.renderWarehouse();
     clearTimeout(this.midnight);
     const next = new Date();
     next.setHours(24, 0, 0, 0);
     this.midnight = window.setTimeout(() => void this.refresh(), next.getTime() - Date.now() + 50);
+  }
+
+  private openShop(): void {
+    this.renderShop();
+    this.open(this.shopDialog);
+  }
+
+  private openWarehouse(): void {
+    this.renderWarehouse();
+    this.open(this.warehouseDialog);
+  }
+
+  private setShopFeedback(message: string, isError = false): void {
+    const el = this.shopDialog.querySelector<HTMLElement>("#shop-feedback")!;
+    el.textContent = message;
+    el.classList.toggle("is-error", isError);
+    el.hidden = !message;
+  }
+
+  private renderShop(): void {
+    const profile = this.account.profile;
+    const inv = getInventory(profile);
+    const day = localDay();
+    this.shopDialog.querySelector("#shop-balance")!.textContent = number.format(profile.chips);
+    const grid = this.shopDialog.querySelector<HTMLElement>("#shop-grid")!;
+    const cards: HTMLElement[] = [];
+
+    for (const id of TACTICAL_ITEM_IDS) {
+      const def = TACTICAL_ITEM_DEFINITIONS[id];
+      const remaining = getDailyRemainingQuota(profile, id, day);
+      const owned = inv[id];
+      const canBuy = remaining > 0 && profile.chips >= def.price;
+
+      const card = document.createElement("article");
+      card.className = `item-card item-card-${id}`;
+      card.innerHTML = `
+        <div class="item-card-head">
+          <div class="item-card-icon">
+            <svg class="paper" aria-hidden="true"><use href="${ITEM_ICON_SYMBOL[id]}"/></svg>
+          </div>
+          <div class="item-card-titles">
+            <strong>${def.nameZh}</strong>
+            <div class="item-card-badges">
+              <span class="item-pill is-turn">持续 ${def.durationTurns} 回合</span>
+              <span class="item-pill is-stock">仓库 ${owned}</span>
+            </div>
+          </div>
+          <div class="item-card-price">
+            <svg class="paper" aria-hidden="true"><use href="#chips"/></svg>
+            <span>${number.format(def.price)}</span>
+          </div>
+        </div>
+        <p class="item-card-desc">${def.summary}</p>
+        <div class="item-card-foot">
+          <span class="item-quota${remaining === 0 ? " is-empty" : ""}">今日限购 ${def.dailyLimit - remaining}/${def.dailyLimit}（剩 ${remaining}）</span>
+          <button type="button" class="paper-btn ${canBuy ? "primary" : "ghost"} item-buy-btn"${canBuy ? "" : " disabled"}>
+            ${remaining === 0 ? "今日已达上限" : profile.chips < def.price ? "筹码不足" : "购买"}
+          </button>
+        </div>
+      `;
+      const btn = card.querySelector<HTMLButtonElement>(".item-buy-btn")!;
+      btn.addEventListener("click", () => void this.handlePurchase(id));
+      cards.push(card);
+    }
+
+    grid.replaceChildren(...cards);
+  }
+
+  private async handlePurchase(item: TacticalItemId): Promise<void> {
+    let outcome: ReturnType<typeof buyTacticalItem> | null = null;
+    await this.account.update((current) => {
+      outcome = buyTacticalItem(current, item);
+      return outcome.ok ? outcome.profile : current;
+    });
+    this.renderAccount();
+    if (!outcome) return;
+    const res = outcome as ReturnType<typeof buyTacticalItem>;
+    if (!res.ok) {
+      PaperSound.play("ui_invalid");
+      this.setShopFeedback(res.message, true);
+      return;
+    }
+    const def = TACTICAL_ITEM_DEFINITIONS[item];
+    PaperSound.play("shop_buy");
+    this.setShopFeedback(`已购入【${def.nameZh}】×1，已存入仓库！`, false);
+  }
+
+  private renderWarehouse(): void {
+    const profile = this.account.profile;
+    const inv = getInventory(profile);
+    const total = getTotalInventoryCount(profile);
+    this.warehouseDialog.querySelector("#warehouse-total")!.textContent = `共 ${total} 件道具`;
+    const grid = this.warehouseDialog.querySelector<HTMLElement>("#warehouse-grid")!;
+    const cards: HTMLElement[] = [];
+
+    for (const id of TACTICAL_ITEM_IDS) {
+      const def = TACTICAL_ITEM_DEFINITIONS[id];
+      const count = inv[id];
+      const card = document.createElement("article");
+      card.className = `item-card item-card-${id}${count === 0 ? " is-zero" : ""}`;
+      card.innerHTML = `
+        <div class="item-card-head">
+          <div class="item-card-icon">
+            <svg class="paper" aria-hidden="true"><use href="${ITEM_ICON_SYMBOL[id]}"/></svg>
+          </div>
+          <div class="item-card-titles">
+            <strong>${def.nameZh}</strong>
+            <div class="item-card-badges">
+              <span class="item-pill is-turn">持续 ${def.durationTurns} 回合</span>
+              <span class="item-pill">${def.tagline}</span>
+            </div>
+          </div>
+          <div class="warehouse-qty${count > 0 ? " has-stock" : ""}">×${count}</div>
+        </div>
+        <p class="item-card-desc">${def.summary}</p>
+      `;
+      cards.push(card);
+    }
+
+    grid.replaceChildren(...cards);
   }
 
   private open(dialog: HTMLDialogElement): void {

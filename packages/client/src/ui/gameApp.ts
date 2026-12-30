@@ -2,6 +2,8 @@ import {
   CHARACTER_REGISTRY,
   CHARLES_DECREES,
   TABLE_PROP_COSTS,
+  TACTICAL_ITEM_DEFINITIONS,
+  TACTICAL_ITEM_IDS,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
   boostRankInOrder,
@@ -18,6 +20,7 @@ import {
   getActiveBeatTarget,
   getCharacterDefinition,
   getCharlesDecreeInfo,
+  getPlayableHandCards,
   getRelativeSeats,
   hasAnyBeatingMove,
   isPlayableCharacterId,
@@ -35,6 +38,7 @@ import {
   type NormalCardRank,
   type PlayableCharacterId,
   type TablePropKind,
+  type TacticalItemId,
   type PlayerViewState,
   type ReactionMode,
   type SeatIndex,
@@ -115,6 +119,13 @@ interface BluffDraftState {
   kindIdx: number;
   mainRank: number;
 }
+
+const TACTICAL_ITEM_ICON_SYMBOL: Readonly<Record<TacticalItemId, string>> = {
+  fog_of_war: "#item-fog",
+  dayun_truck: "#item-dayun",
+  zhang_xuefeng: "#item-zxf",
+  troublemaker: "#item-troublemaker",
+};
 
 const ZONE_DEPTHS: Record<CardZone, number> = {
   discard: 1,
@@ -223,6 +234,12 @@ export class SkillPokerApp {
 
   private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
   private readonly hintButton = queryRequired<HTMLButtonElement>("#btn-hint");
+  private readonly itemBagBtn = queryRequired<HTMLButtonElement>("#btn-item-bag");
+  private readonly tableBagCountEl = queryRequired<HTMLElement>("#table-bag-count");
+  private readonly tableItemBagEl = queryRequired<HTMLElement>("#table-item-bag");
+  private readonly tableItemBagListEl = queryRequired<HTMLElement>("#table-item-bag-list");
+  private readonly tableItemBagHintEl = queryRequired<HTMLElement>("#table-item-bag-hint");
+  private readonly inspectorTacticalGridEl = queryRequired<HTMLElement>("#inspector-tactical-grid");
   private readonly surrenderBtn = queryRequired<HTMLButtonElement>("#btn-surrender");
   private readonly heroInspectorEl = queryRequired<HTMLElement>("#hero-inspector");
   private readonly scissorsEl = queryRequired<HTMLElement>(".scissors");
@@ -326,6 +343,8 @@ export class SkillPokerApp {
     left: 1000,
     right: 1000,
   };
+  private hasInitializedScores = false;
+  private silentSync = false;
   private dealingAnimationActive = false;
   private pendingPlayFly: { seat: SeatIndex; cardIds: Set<string>; comboKind: ComboKind } | null = null;
   private lastKnownAwakened = false;
@@ -390,6 +409,15 @@ export class SkillPokerApp {
     this.vfx.interrupt();
     this.pendingPlayFly = null;
     this.dealingAnimationActive = false;
+  }
+
+  public setSilentSync(silent: boolean): void {
+    this.silentSync = silent;
+  }
+
+  public snapLayout(): void {
+    this.layout(undefined, true);
+    this.syncZoneZIndices();
   }
 
   public setAudioEnabled(enabled: boolean): void {
@@ -682,6 +710,8 @@ export class SkillPokerApp {
       "fill-ai-start": () => void this.dispatchAction({ type: "fill_ai_and_start" }),
       "leave-room": () => this.onlineDialog.close(),
       "back-to-select": () => this.requestLeave(),
+      "toggle-item-bag": () => this.toggleTableItemBag(),
+      "close-item-bag": () => this.closeTableItemBag(),
       surrender: () => this.onSurrenderClick(),
       "close-inspector": () => this.closeHeroInspector(),
       "throw-egg": () => this.throwPropAtInspected("egg"),
@@ -804,7 +834,7 @@ export class SkillPokerApp {
     this.attachSession(adapter);
     await adapter.connect({
       characterId: this.selectedHero, playerName: "我方",
-      startingChips: this.home.balance, roundLimit: this.home.roundLimit,
+      startingChips: this.home.balance, startingInventory: this.home.inventory, roundLimit: this.home.roundLimit,
     });
   }
 
@@ -825,6 +855,7 @@ export class SkillPokerApp {
         action,
         roundLimit: this.home.roundLimit,
         startingChips: this.home.balance,
+        startingInventory: this.home.inventory,
         roomCode: action === "join" ? code : undefined,
         characterId: this.selectedHero,
         playerName: action === "create" ? "房主" : "牌友",
@@ -920,6 +951,8 @@ export class SkillPokerApp {
     this.app.append(this.toastEl);
     this.reactionToggle.hidden = true;
     this.roomHud.hidden = true;
+    this.itemBagBtn.hidden = true;
+    this.closeTableItemBag();
     this.app.classList.remove("cut-mode");
     this.app.dataset.screen = "select";
     this.app.dataset.mode = "select";
@@ -1244,9 +1277,24 @@ export class SkillPokerApp {
           }
           break;
         case "PALLAS_TRAPS_PLACED": {
-          PaperSound.play("ui_tap", { seat: this.getRelativeSeatKey(event.seat) });
+          const side = this.getRelativeSeatKey(event.seat);
+          PaperSound.play("ui_tap", { seat: side });
           if (event.placedCount > 0) {
-            this.showSeatBubbleByAbsoluteSeat(event.seat, `伏兵 ×${event.placedCount}`, 1200);
+            this.vfx.playHeroCutIn({
+              characterId: "s_q_pallas",
+              tier: "snap",
+              tone: "blue",
+              kicker: "PALLAS · HIDDEN AMBUSH",
+              titleTokens: [
+                { text: "伏兵", tone: "card", tilt: -4 },
+                { text: "布阵", tone: "red", tilt: 4 },
+                { text: `×${event.placedCount}`, tone: "mint", tilt: -5, mono: true },
+              ],
+              subtitle: `暗中埋伏 ${event.placedCount} 张陷阱牌`,
+              side,
+              holdMs: 680,
+            });
+            this.showSeatBubbleByAbsoluteSeat(event.seat, `伏兵 ×${event.placedCount}`, 1500, true);
           }
           break;
         }
@@ -1336,12 +1384,14 @@ export class SkillPokerApp {
           break;
         case "HECTOR_BURNED": {
           const toLabel = VALUE_TO_RANK_LABEL[event.boostedRank] ?? String(event.boostedRank);
+          const side = this.getRelativeSeatKey(event.seat);
+          this.burnCardsAnimation(event.burnedCards, side, toLabel);
           this.vfx.playHectorBurned(
-            this.getRelativeSeatKey(event.seat),
+            side,
             event.burnedCards.map((c) => c.label),
             toLabel,
           );
-          this.showSeatBubbleByAbsoluteSeat(event.seat, `焚稿→${toLabel}`, 1400, true);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, `焚稿→${toLabel}`, 1600, true);
           break;
         }
         case "DIRECTION_REVERSED": {
@@ -1423,6 +1473,7 @@ export class SkillPokerApp {
         case "JOKER_RED_WILD_PLAYED": {
           const label = this.getRelativeLabelForSeat(event.seat);
           const side = this.getRelativeSeatKey(event.seat);
+          this.wildMorphCardAnimation(event.originalCard, event.disguisedCard, side);
           this.vfx.playHeroCutIn({
             characterId: "joker_red",
             tier: "ultimate",
@@ -1468,6 +1519,91 @@ export class SkillPokerApp {
           }
           break;
         }
+        case "TACTICAL_ITEM_USED": {
+          const viewerSeat = this.snapshot?.viewerSeat ?? 0;
+          const fromSide = this.getRelativeSeatKey(event.fromSeat);
+          const toSide = this.getRelativeSeatKey(event.targetSeat);
+          const fromLabel = this.getRelativeLabelForSeat(event.fromSeat);
+          const toLabel = this.getRelativeLabelForSeat(event.targetSeat);
+          const def = TACTICAL_ITEM_DEFINITIONS[event.item];
+          if (event.fromSeat === viewerSeat && this.home) {
+            this.home.consumeItem(event.item);
+          }
+          this.vfx.playTacticalItem(event.item, fromSide, toSide, {
+            affectedCount: event.affectedCount,
+            durationTurns: event.durationTurns,
+          });
+          const targetBust = document.querySelector<HTMLElement>(`[data-seat="${toSide}"] .bust`);
+          if (targetBust) {
+            setTimeout(() => {
+              targetBust.animate(
+                [
+                  { transform: "scale(1) rotate(0deg)" },
+                  { transform: "scale(0.88) rotate(-10deg) translateY(6px)", offset: 0.28 },
+                  { transform: "scale(1.08) rotate(7deg) translateY(-4px)", offset: 0.62 },
+                  { transform: "scale(1) rotate(0deg)" },
+                ],
+                { duration: 440, easing: "cubic-bezier(0.22, 1.35, 0.36, 1)" },
+              );
+            }, 340);
+          }
+          const detail =
+            event.item === "fog_of_war"
+              ? `手牌蒙雾 ${event.durationTurns} 回合`
+              : event.item === "dayun_truck"
+                ? `${event.affectedCount ?? 0} 张手牌撞至濒死（${event.durationTurns} 回合）`
+                : event.item === "zhang_xuefeng"
+                  ? `10 秒必接 · 扣提示（${event.durationTurns} 回合）`
+                  : `手牌随机打乱 · 扣提示（${event.durationTurns} 回合）`;
+          this.showSeatBubbleByAbsoluteSeat(event.targetSeat, `中了【${def.nameZh}】！`, 2400, true);
+          this.showToast(`${fromLabel}对${toLabel}释放【${def.nameZh}】：${detail}`, 3200);
+          break;
+        }
+        case "FOG_PLAY_FAILED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const label = this.getRelativeLabelForSeat(event.seat);
+          this.vfx.playFogPlayFailed(side);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, "迷雾失手！", 2000, true);
+          this.showToast(
+            `${label}在战争迷雾中盲出 ${event.attemptedCount} 张失败（${event.reason}），浪费本回合！`,
+            2800,
+          );
+          break;
+        }
+        case "FOG_NEIGHBORS_REVEALED": {
+          const viewerSeat = this.snapshot?.viewerSeat ?? 0;
+          if (event.seat === viewerSeat) {
+            PaperSound.play("item_fog_reveal", { seat: "player" });
+            const suffix = event.hintLockedNow ? "，提示键已扣除！" : "";
+            this.showToast(
+              event.revealedCount > 0
+                ? `迷雾出牌成功！左右相邻 ${event.revealedCount} 张手牌解除迷雾${suffix}`
+                : `迷雾出牌成功${suffix}`,
+              2800,
+            );
+          }
+          break;
+        }
+        case "SEAT_ELIMINATED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const victimLabel = this.getRelativeLabelForSeat(event.seat);
+          this.vfx.playZhangXuefengElimination(side, victimLabel);
+          const causeText =
+            event.cause === "timeout_with_legal_move"
+              ? "10 秒超时未出"
+              : event.cause === "fog_miss_with_legal_move"
+                ? "迷雾盲出失手"
+                : "能出却选择过牌";
+          this.showToast(`${victimLabel}触发【张雪峰】裁决（${causeText}），直接淘汰！`, 3800);
+          break;
+        }
+        case "TACTICAL_EFFECT_EXPIRED": {
+          const viewerSeat = this.snapshot?.viewerSeat ?? 0;
+          if (event.seat === viewerSeat) {
+            this.showToast(`【${TACTICAL_ITEM_DEFINITIONS[event.item].nameZh}】效果已解除`, 2000);
+          }
+          break;
+        }
         case "ROUND_SETTLED": {
           this.clearAlexandreHold();
           this.dismissHeroIntro();
@@ -1485,6 +1621,15 @@ export class SkillPokerApp {
     const prevScreen = this.screen;
     this.snapshot = snapshot;
     this.roomInfo = roomInfo;
+    if (snapshot.phase !== "character_select" && !this.hasInitializedScores) {
+      const seats = getRelativeSeats(snapshot.viewerSeat);
+      this.displayedScores = {
+        player: this.home ? this.home.balance : snapshot.seats[seats.self].score,
+        left: snapshot.seats[seats.left].score,
+        right: snapshot.seats[seats.right].score,
+      };
+      this.hasInitializedScores = true;
+    }
     if (this.home && snapshot.phase !== "character_select") {
       if (this.onlineDialog.open) this.onlineDialog.close();
       if (!this.match) {
@@ -1551,16 +1696,17 @@ export class SkillPokerApp {
       this.measure();
     }
 
-    // Prune stale local selections/drafts
+    // Prune stale local selections/drafts (and dying cards struck by Dayun Truck)
     const myHandIdSet = new Set(snapshot.myHand.map((c) => c.id));
+    const myDyingIdSet = new Set(snapshot.seats[snapshot.viewerSeat].statusEffects.dayunTruck?.dyingCardIds ?? []);
     for (const id of [...this.selectedIds]) {
-      if (!myHandIdSet.has(id)) this.selectedIds.delete(id);
+      if (!myHandIdSet.has(id) || myDyingIdSet.has(id)) this.selectedIds.delete(id);
     }
     for (const id of [...this.trapDraftIds]) {
       if (!myHandIdSet.has(id)) this.trapDraftIds.delete(id);
     }
     for (const id of [...this.hectorBurnIds]) {
-      if (!myHandIdSet.has(id)) this.hectorBurnIds.delete(id);
+      if (!myHandIdSet.has(id) || myDyingIdSet.has(id)) this.hectorBurnIds.delete(id);
     }
     if (!this.isMyTrapSetup()) this.trapDraftIds.clear();
     if (snapshot.phase !== "turn_play" || snapshot.currentSeat !== snapshot.viewerSeat) {
@@ -1970,27 +2116,32 @@ export class SkillPokerApp {
         : Math.min(height * 0.139, width * 0.087);
       const spread = Math.max(size, handEnd - handStart - size);
       const step = Math.min(size * 0.84, spread / Math.max(1, columns - 1));
-      const focus = this.hovered === card && !this.drag;
+      const myFx = !this.spectateMode ? this.snapshot?.seats[this.snapshot.viewerSeat]?.statusEffects : null;
+      const isDying = Boolean(myFx?.dayunTruck?.dyingCardIds.includes(card.id));
+      const isFogged = Boolean(myFx?.fogOfWar && !myFx.fogOfWar.revealedCardIds.includes(card.id));
+      const focus = !isDying && this.hovered === card && !this.drag;
       const isWildTarget = this.wildDraft?.cardId === card.id;
       const raised =
-        this.selectedIds.has(card.id) ||
-        this.trapDraftIds.has(card.id) ||
-        this.hectorBurnIds.has(card.id) ||
-        (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id);
+        !isDying &&
+        (this.selectedIds.has(card.id) ||
+          this.trapDraftIds.has(card.id) ||
+          this.hectorBurnIds.has(card.id) ||
+          (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id));
       const lift = raised
         ? size * (compact ? 0.24 : 0.275) + (isWildTarget ? size * 0.075 : 0)
         : focus
           ? size * 0.115
           : 0;
       const x = (handStart + handEnd) / 2 + position * step;
-      const y = height * (compact ? 0.825 : 0.83);
+      const y = height * (compact ? 0.825 : 0.83) + (isDying ? size * 0.1 : 0);
+      const dyingTilt = isDying ? (index % 2 === 0 ? -9 : 9) : 0;
       return createPose(
         x,
         y + size * (compact ? 0.095 : 0.138) * arc * arc - lift,
         size,
-        arc * (compact ? 5.2 : 7) + (focus ? -1.5 : 0),
-        0,
-        5 + lift * 0.65,
+        arc * (compact ? 5.2 : 7) + (focus ? -1.5 : 0) + dyingTilt,
+        isFogged ? 180 : 0,
+        isDying ? 1 : 5 + lift * 0.65,
         this.screen === "select" ? 0 : 1,
       );
     }
@@ -2092,10 +2243,16 @@ export class SkillPokerApp {
 
   private layout(
     motions?: Map<AnimatedCard, (item: AnimatedCard, goal: CardPose, index: number) => void>,
+    instant = false,
   ): void {
     const canCutTable = !this.spectateMode && this.isMyCaesarWindow();
     const canTouchHand = !this.spectateMode && this.screen === "table";
     const mySkill = this.snapshot?.seats[this.snapshot.viewerSeat]?.skillState;
+    const myFx = !this.spectateMode ? this.snapshot?.seats[this.snapshot.viewerSeat]?.statusEffects : null;
+    const myFog = myFx?.fogOfWar ?? null;
+    const fogRevealedSet = new Set<string>(myFog?.revealedCardIds ?? []);
+    const dyingSet = new Set<string>(myFx?.dayunTruck?.dyingCardIds ?? []);
+    const isScrambledHand = Boolean(myFx?.troublemaker);
     const confirmedTraps = new Set<string>([
       ...(mySkill?.kind === "pallas" ? mySkill.trappedCardIds : []),
       ...(this.roomInfo?.openTrappedCardIds ?? []),
@@ -2130,9 +2287,13 @@ export class SkillPokerApp {
         const isGiveTarget = zone === "hand" && judithGiveId === card.id;
         const isCutSelectable = canCutTable && zone === "played";
         const isCutTarget = this.cutTargetIds.has(card.id);
+        const isFogged = zone === "hand" && myFog !== null && !fogRevealedSet.has(card.id);
+        const isFogRevealed = zone === "hand" && myFog !== null && fogRevealedSet.has(card.id);
+        const isDying = zone === "hand" && dyingSet.has(card.id);
+        const isScrambled = zone === "hand" && isScrambledHand;
         const zStr = String(ZONE_DEPTHS[zone] + index);
         const peStr = interactive ? "auto" : "none";
-        const tabIdx = interactive ? 0 : -1;
+        const tabIdx = interactive && !isDying ? 0 : -1;
         const ahStr = String(zone !== "hand" && !(zone === "played" && this.screen === "table"));
         const apStr = String(isSelected || isCutTarget);
         const flags =
@@ -2143,7 +2304,11 @@ export class SkillPokerApp {
           (isWildTarget ? 16 : 0) |
           (isGiveTarget ? 32 : 0) |
           (isCutSelectable ? 64 : 0) |
-          (isCutTarget ? 128 : 0);
+          (isCutTarget ? 128 : 0) |
+          (isFogged ? 256 : 0) |
+          (isFogRevealed ? 512 : 0) |
+          (isDying ? 1024 : 0) |
+          (isScrambled ? 2048 : 0);
 
         const prevUi = this.cardUiCache.get(card);
         if (!prevUi || prevUi.zone !== zone) card.element.dataset.zone = zone;
@@ -2155,7 +2320,7 @@ export class SkillPokerApp {
         if (!prevUi || prevUi.ah !== ahStr) card.element.setAttribute("aria-hidden", ahStr);
         if (!prevUi || prevUi.ap !== apStr) card.element.setAttribute("aria-pressed", apStr);
         if (!prevUi || prevUi.flags !== flags) {
-          const diff = prevUi ? prevUi.flags ^ flags : 0xff;
+          const diff = prevUi ? prevUi.flags ^ flags : 0xfff;
           const cl = card.element.classList;
           if (diff & 1) cl.toggle("selected", isSelected);
           if (diff & 2) cl.toggle("is-trapped", isTrapped);
@@ -2165,6 +2330,13 @@ export class SkillPokerApp {
           if (diff & 32) cl.toggle("give-target", isGiveTarget);
           if (diff & 64) cl.toggle("cut-selectable", isCutSelectable);
           if (diff & 128) cl.toggle("cut-target", isCutTarget);
+          if (diff & 256) {
+            cl.toggle("is-fogged", isFogged);
+            card.element.setAttribute("aria-label", isFogged ? "迷雾遮蔽牌" : card.card.label);
+          }
+          if (diff & 512) cl.toggle("is-fog-revealed", isFogRevealed);
+          if (diff & 1024) cl.toggle("is-dying", isDying);
+          if (diff & 2048) cl.toggle("is-scrambled", isScrambled);
         }
         if (prevUi) {
           prevUi.zone = zone;
@@ -2180,7 +2352,8 @@ export class SkillPokerApp {
         card.zone = zone;
 
         const custom = motions?.get(card);
-        if (custom) custom(card, goal, index);
+        if (instant) Motion.snap(card, goal);
+        else if (custom) custom(card, goal, index);
         else Motion.aim(card, goal);
       });
     }
@@ -2212,6 +2385,15 @@ export class SkillPokerApp {
     exit.textContent = "离开牌桌";
     this.surrenderBtn.hidden = !canSurrender;
     if (!canSurrender) this.resetSurrenderConfirm();
+    const showItemBag = !this.spectateMode && this.screen === "table";
+    this.itemBagBtn.hidden = !showItemBag;
+    if (showItemBag) {
+      const totalItems = TACTICAL_ITEM_IDS.reduce((sum, id) => sum + (snapshot.myItemInventory[id] ?? 0), 0);
+      this.tableBagCountEl.textContent = String(totalItems);
+      if (!this.tableItemBagEl.hidden) this.renderTableItemBag();
+    } else {
+      this.closeTableItemBag();
+    }
     if (this.spectateMode) {
       this.roomCodePill.hidden = !roomInfo.roomCode;
       if (roomInfo.roomCode) {
@@ -2291,6 +2473,7 @@ export class SkillPokerApp {
     ];
     for (const [key, absSeat] of seatPairs) {
       const el = queryRequired<HTMLElement>(`[data-seat="${key}"]`);
+      const seatObj = snapshot.seats[absSeat];
       el.classList.toggle("landlord", snapshot.landlordSeat === absSeat);
       const isTurn =
         ((snapshot.phase === "turn_play" ||
@@ -2299,7 +2482,13 @@ export class SkillPokerApp {
           snapshot.currentSeat === absSeat) ||
         (snapshot.phase === "pending_resolve" && snapshot.pendingResolve?.responderSeat === absSeat);
       el.classList.toggle("is-turn", isTurn);
-      this.updateSeatScore(key, key === "player" && this.home ? this.home.balance : snapshot.seats[absSeat].score);
+      const fx = seatObj.statusEffects;
+      el.classList.toggle("has-fog", fx.fogOfWar !== null);
+      el.classList.toggle("has-dayun", fx.dayunTruck !== null);
+      el.classList.toggle("has-zxf", fx.zhangXuefeng !== null);
+      el.classList.toggle("has-troublemaker", fx.troublemaker !== null);
+      this.syncSeatDebuffBadges(key, seatObj);
+      this.updateSeatScore(key, key === "player" && this.home ? this.home.balance : seatObj.score);
     }
 
     const multEl = queryRequired<HTMLElement>("#multiplier-value");
@@ -2310,7 +2499,7 @@ export class SkillPokerApp {
         snapshot.multiplier >= 100
           ? `min(calc(${6 / multText.length} * var(--sw)), calc(${10 / multText.length} * var(--sh)))`
           : "";
-      if (multEl.parentElement) this.popElement(multEl.parentElement);
+      if (!this.silentSync && multEl.parentElement) this.popElement(multEl.parentElement);
     }
 
     queryRequired<HTMLElement>("#played").hidden = snapshot.tableCards.length > 0;
@@ -2440,6 +2629,8 @@ export class SkillPokerApp {
       const parts = [`抢倍 ${s.bid}×`];
       if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
         parts.unshift(`${this.getRelativeLabelForSeat(s.surrenderedBy)}投降`);
+      } else if (s.eliminatedBy !== null && s.eliminatedBy !== undefined && s.eliminationReason === "zhang_xuefeng") {
+        parts.unshift(`${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰`);
       }
       const totalBombs = s.bombCount + s.rocketCount;
       if (totalBombs > 0) parts.push(`炸弹/王炸 ×${2 ** totalBombs}`);
@@ -2470,7 +2661,12 @@ export class SkillPokerApp {
       const outcome = same
         ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 筹码`
         : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 筹码`).join("，");
-      const reason = s.surrenderedBy != null ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · ` : "";
+      const reason =
+        s.surrenderedBy != null
+          ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · `
+          : s.eliminatedBy != null && s.eliminationReason === "zhang_xuefeng"
+            ? `${this.getRelativeLabelForSeat(s.eliminatedBy)}触发【张雪峰】能出未出被淘汰 · `
+            : "";
       queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
       const landlordSummary = landlordWon
         ? `地主合计 ${signedChips(s.deltas[landlord])} 筹码`
@@ -2686,6 +2882,31 @@ export class SkillPokerApp {
       const realText = snapshot.tableBluff.ownerRealCards.map((c) => c.label).join(" ");
       pills.push({
         text: `明牌伪装中：${formatComboLabel(snapshot.tableBluff.claimedCombo)}（真实：${realText}）`,
+        tone: "ink",
+      });
+    }
+    const myFx = selfSeat.statusEffects;
+    if (myFx.fogOfWar) {
+      pills.push({
+        text: `战争迷雾（剩 ${myFx.fogOfWar.turnsLeft} 回合）：可盲出，成功出牌揭露左右邻牌${myFx.fogOfWar.hintLocked ? " · 提示已扣" : " · 首次可点提示"}`,
+        tone: "ink",
+      });
+    }
+    if (myFx.dayunTruck) {
+      pills.push({
+        text: `大运撞击（剩 ${myFx.dayunTruck.turnsLeft} 回合）：${myFx.dayunTruck.dyingCount} 张手牌濒死禁出`,
+        tone: "alert",
+      });
+    }
+    if (myFx.zhangXuefeng) {
+      pills.push({
+        text: `张雪峰（剩 ${myFx.zhangXuefeng.turnsLeft} 回合）：10 秒必接 · 提示已扣 · 能出不出直接淘汰`,
+        tone: "alert",
+      });
+    }
+    if (myFx.troublemaker) {
+      pills.push({
+        text: `捣蛋鬼（剩 ${myFx.troublemaker.turnsLeft} 回合）：手牌随机打乱 · 提示已扣`,
         tone: "ink",
       });
     }
@@ -3115,6 +3336,12 @@ export class SkillPokerApp {
       this.doubleLabel.textContent = preview.message;
     }
 
+    const myFx = mySeat.statusEffects;
+    const playableHand = getPlayableHandCards(snapshot.myHand, myFx.dayunTruck?.dyingCardIds);
+    const allCardsDying = playableHand.length === 0 && snapshot.myHand.length > 0;
+    const hintLocked = snapshot.myHintLocked;
+    const isZxfActive = myFx.zhangXuefeng !== null;
+
     let mustContinueDoubleReceive = false;
     if (
       isMyTurn &&
@@ -3122,7 +3349,7 @@ export class SkillPokerApp {
       snapshot.doubleReceive.targetSeat === snapshot.viewerSeat &&
       snapshot.doubleReceive.completed === 1
     ) {
-      mustContinueDoubleReceive = hasAnyBeatingMove(snapshot.myHand, snapshot.doubleReceive.baseCombo, ruleCtx);
+      mustContinueDoubleReceive = hasAnyBeatingMove(playableHand, snapshot.doubleReceive.baseCombo, ruleCtx);
     }
 
     const blockedByInlineBar =
@@ -3132,13 +3359,24 @@ export class SkillPokerApp {
       this.charlesSwitchMode ||
       this.wildDraft !== null;
     playBtn.disabled = blockedByInlineBar || !preview?.ok;
-    this.hintButton.disabled = !isMyTurn || blockedByInlineBar;
-    passBtn.disabled = !isMyTurn || isLead || mustContinueDoubleReceive || blockedByInlineBar;
-    passBtn.title = isLead
-      ? "先手必须出牌"
-      : mustContinueDoubleReceive
-        ? "双接第 2 手必须继续压制"
-        : "过牌";
+    this.hintButton.disabled = !isMyTurn || blockedByInlineBar || hintLocked || allCardsDying;
+    this.hintButton.classList.toggle("is-locked-out", hintLocked);
+    this.hintButton.title = hintLocked
+      ? "提示键已被道具扣除"
+      : myFx.fogOfWar
+        ? "迷雾首次提示（成功出牌 1 次后提示键将被扣除）"
+        : "自动抬起一组可出合法牌（不出牌）";
+    passBtn.disabled = !isMyTurn || (isLead && !allCardsDying) || mustContinueDoubleReceive || blockedByInlineBar;
+    passBtn.classList.toggle("is-zxf-danger", isMyTurn && isZxfActive && !isLead && !allCardsDying);
+    passBtn.title = allCardsDying
+      ? "当前所有手牌濒死，点击跳过本回合"
+      : isLead
+        ? "先手必须出牌"
+        : isZxfActive
+          ? "张雪峰生效中：有牌必接！能出却过牌将直接淘汰！"
+          : mustContinueDoubleReceive
+            ? "双接第 2 手必须继续压制"
+            : "过牌";
 
     const isOgierAnytime =
       mySeat.skillState.kind === "ogier" &&
@@ -3226,6 +3464,7 @@ export class SkillPokerApp {
       }
       this.turnClockEl.hidden = true;
       this.turnClockEl.classList.remove("is-urgent");
+    this.turnClockEl.classList.remove("is-zxf-pressure");
       this.countdownTimerKey = "";
       this.lastCountdownSecond = -1;
       return;
@@ -3299,6 +3538,9 @@ export class SkillPokerApp {
       host.classList.add("has-inline-clock");
     }
     if (this.turnClockEl.dataset.seat !== seatKey) this.turnClockEl.dataset.seat = seatKey;
+    const activeSeatZxf =
+      timer.kind === "turn" && Boolean(this.snapshot?.seats[timer.seat]?.statusEffects.zhangXuefeng);
+    this.turnClockEl.classList.toggle("is-zxf-pressure", activeSeatZxf);
     if (this.turnClockLabelEl.textContent !== kindTag) this.turnClockLabelEl.textContent = kindTag;
     this.turnClockEl.hidden = false;
 
@@ -3364,6 +3606,7 @@ export class SkillPokerApp {
       this.countdownInterval = null;
     }
     this.turnClockEl.classList.remove("is-urgent");
+    this.turnClockEl.classList.remove("is-zxf-pressure");
     this.caesarTimerRing.hidden = true;
     this.challengeTimerRing.hidden = true;
     this.judithTimerRing.hidden = true;
@@ -4104,6 +4347,15 @@ export class SkillPokerApp {
   private previewPlay(snapshot: PlayerViewState): { ok: boolean; message: string } | null {
     const cards = this.getSelectedCards(snapshot);
     if (!cards.length) return null;
+    const myFx = snapshot.seats[snapshot.viewerSeat].statusEffects;
+    const dyingSet = new Set(myFx.dayunTruck?.dyingCardIds ?? []);
+    if (cards.some((c) => dyingSet.has(c.id))) {
+      return { ok: false, message: "濒死手牌无法打出" };
+    }
+    // Under Fog of War: allow blind-clicking & playing ANY selected cards without leaking combo validity!
+    if (myFx.fogOfWar !== null) {
+      return { ok: true, message: `迷雾盲出 · 已选 ${cards.length} 张（不合法将浪费本回合）` };
+    }
     const ctx = buildComboRuleContextFromView(snapshot);
     const rule = this.ogierRevolutionArmed ? { ...ctx, revolutionActive: !ctx.revolutionActive } : ctx;
     if (rule.mandatoryCardIds?.some(id => !this.selectedIds.has(id))) {
@@ -4112,6 +4364,7 @@ export class SkillPokerApp {
     const combo = analyzeCombo(cards, rule);
     if (!combo) return { ok: false, message: cards.length === 2 ? "这两张不能一起出" : "这些牌不能一起出" };
     const target = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
+    const playableHand = getPlayableHandCards(snapshot.myHand, myFx.dayunTruck?.dyingCardIds);
     if (target) {
       if (!canBeat(combo, target, rule)) return { ok: false, message: `要大过${formatComboLabel(target)}` };
       const check = checkTableRuleConstraints(cards, combo, false, rule);
@@ -4120,13 +4373,13 @@ export class SkillPokerApp {
       const skill = snapshot.seats[snapshot.viewerSeat].skillState;
       if (dr?.completed === 0 && dr.targetSeat === snapshot.viewerSeat && !combo.bombTier &&
           !(skill.kind === "alexandre" && skill.triggersLeft > 0 && checkAlexandreSacredCut(cards) !== null)) {
-        const rest = snapshot.myHand.filter(card => !this.selectedIds.has(card.id));
+        const rest = playableHand.filter(card => !this.selectedIds.has(card.id));
         if (rest.length && !hasAnyBeatingMove(rest, dr.baseCombo, rule)) {
           return { ok: false, message: "双接还需留一手能压过的牌" };
         }
       }
     } else if (rule.forbidSingleLead && combo.kind === "single" &&
-        generateLegalMoves(snapshot.myHand, null, { ruleCtx: { ...rule, forbidSingleLead: false }, maxMoves: 60 })
+        generateLegalMoves(playableHand, null, { ruleCtx: { ...rule, forbidSingleLead: false }, maxMoves: 60 })
           .some(move => move.length > 1)) {
       return { ok: false, message: "圣数斩墩后不能先出单张" };
     }
@@ -4169,6 +4422,19 @@ export class SkillPokerApp {
   private onHintClick(): void {
     if (!this.snapshot || this.snapshot.phase !== "turn_play") return;
     if (this.snapshot.currentSeat !== this.snapshot.viewerSeat) return;
+    if (this.snapshot.myHintLocked) {
+      PaperSound.play("ui_invalid");
+      this.showToast("提示键已被道具扣除，本回合无法使用提示！", 2000);
+      return;
+    }
+
+    const myFx = this.snapshot.seats[this.snapshot.viewerSeat].statusEffects;
+    const playableHand = getPlayableHandCards(this.snapshot.myHand, myFx.dayunTruck?.dyingCardIds);
+    if (playableHand.length === 0) {
+      PaperSound.play("ui_invalid");
+      this.showToast("当前所有手牌均处于濒死状态，请点击过牌跳过", 2200);
+      return;
+    }
 
     const baseCtx = buildComboRuleContextFromView(this.snapshot);
     const ruleCtx = {
@@ -4180,7 +4446,7 @@ export class SkillPokerApp {
 
     const beatTarget = getActiveBeatTarget(this.snapshot, this.snapshot.viewerSeat);
     const stateKey = [
-      this.snapshot.myHand.map((c) => c.id).join(","),
+      playableHand.map((c) => c.id).join(","),
       this.snapshot.tableCards.map((c) => c.id).join(","),
       beatTarget ? `${beatTarget.kind}:${beatTarget.mainRank}:${beatTarget.length}` : "LEAD",
       ruleCtx.revolutionActive ? "R1" : "R0",
@@ -4197,7 +4463,7 @@ export class SkillPokerApp {
       dr !== null && dr.targetSeat === this.snapshot.viewerSeat && dr.completed === 0;
     const mySkill = this.snapshot.seats[this.snapshot.viewerSeat].skillState;
 
-    const rawMoves = generateLegalMoves(this.snapshot.myHand, beatTarget, {
+    const rawMoves = generateLegalMoves(playableHand, beatTarget, {
       maxMoves: 96,
       ruleCtx,
     });
@@ -4210,7 +4476,7 @@ export class SkillPokerApp {
         if (x.combo === null) return false;
         if (!isDoubleReceiveFirst || !dr || x.combo.bombTier >= 1) return true;
         const moveSet = new Set(x.move.map((c) => c.id));
-        const rem = this.snapshot!.myHand.filter((c) => !moveSet.has(c.id));
+        const rem = playableHand.filter((c) => !moveSet.has(c.id));
         if (rem.length === 0) return true;
         if (mySkill.kind === "alexandre" && mySkill.triggersLeft > 0 && checkAlexandreSacredCut(x.move) !== null) {
           return true;
@@ -4247,9 +4513,14 @@ export class SkillPokerApp {
       return a.move.length - b.move.length;
     });
 
-    const chosen = scored[this.hintCursor % scored.length];
+    // Under Fog of War (before 1st successful play), only highlight 1 suggested combo without cycling through all cards
+    const chosen = myFx.fogOfWar ? scored[0] : scored[this.hintCursor % scored.length];
     if (!chosen) return;
-    this.hintCursor = (this.hintCursor + 1) % scored.length;
+    if (!myFx.fogOfWar) {
+      this.hintCursor = (this.hintCursor + 1) % scored.length;
+    } else {
+      this.showToast("迷雾首次提示已选中一组可出牌，成功出牌后提示键将被扣除！", 2600);
+    }
 
     this.selectedIds = new Set(chosen.move.map((c) => c.id));
     PaperSound.play("card_select", { selectedCount: this.selectedIds.size });
@@ -4317,6 +4588,139 @@ export class SkillPokerApp {
     this.lastPropThrowAt = now;
     this.closeHeroInspector();
     void this.dispatchAction({ type: "throw_prop", targetSeat, prop });
+  }
+
+  private useTacticalItemAtSeat(targetSeat: SeatIndex, item: TacticalItemId): void {
+    if (this.spectateMode || !this.snapshot) return;
+    if (this.snapshot.phase !== "turn_play" && this.snapshot.phase !== "pending_resolve") {
+      PaperSound.play("ui_invalid");
+      this.showToast("出牌阶段开始后才能释放战术道具", 2000);
+      return;
+    }
+    const now = Date.now();
+    if (now - this.lastPropThrowAt < 650) return;
+
+    const count = this.snapshot.myItemInventory[item] ?? 0;
+    const def = TACTICAL_ITEM_DEFINITIONS[item];
+    if (count <= 0) {
+      PaperSound.play("ui_invalid");
+      this.showToast(`仓库中没有【${def.nameZh}】，请先在首页商店购买`, 2200);
+      return;
+    }
+
+    this.lastPropThrowAt = now;
+    this.closeHeroInspector();
+    this.closeTableItemBag();
+    void this.dispatchAction({ type: "use_tactical_item", targetSeat, item });
+  }
+
+  private toggleTableItemBag(): void {
+    if (this.spectateMode || !this.snapshot || this.screen !== "table") return;
+    if (!this.tableItemBagEl.hidden) {
+      this.closeTableItemBag();
+      return;
+    }
+    this.closeHeroInspector();
+    this.renderTableItemBag();
+    this.tableItemBagEl.hidden = false;
+    this.itemBagBtn.classList.add("is-open");
+    PaperSound.play("ui_tap");
+  }
+
+  private closeTableItemBag(): void {
+    this.tableItemBagEl.hidden = true;
+    this.itemBagBtn.classList.remove("is-open");
+  }
+
+  private renderTableItemBag(): void {
+    if (!this.snapshot) return;
+    const rel = getRelativeSeats(this.snapshot.viewerSeat);
+    const inPlay = this.snapshot.phase === "turn_play" || this.snapshot.phase === "pending_resolve";
+    this.tableItemBagHintEl.textContent = inPlay
+      ? "点击「左家」或「右家」立即向对应对手释放道具"
+      : "待发牌进入出牌阶段后即可向对手释放仓库道具";
+
+    const rows: HTMLElement[] = [];
+    for (const id of TACTICAL_ITEM_IDS) {
+      const def = TACTICAL_ITEM_DEFINITIONS[id];
+      const count = this.snapshot.myItemInventory[id] ?? 0;
+      const canUse = inPlay && count > 0;
+      const row = document.createElement("div");
+      row.className = `bag-item-row${count === 0 ? " is-empty" : ""}`;
+      row.innerHTML = `
+        <svg class="bag-item-icon paper" aria-hidden="true"><use href="${TACTICAL_ITEM_ICON_SYMBOL[id]}"/></svg>
+        <div class="bag-item-info">
+          <strong>${def.nameZh}<em class="${count === 0 ? "is-zero" : ""}">×${count}</em></strong>
+          <small title="${def.summary}">${def.tagline}</small>
+        </div>
+        <div class="bag-item-targets">
+          <button type="button" class="bag-target-btn" data-bag-target="left"${canUse ? "" : " disabled"}>左家</button>
+          <button type="button" class="bag-target-btn" data-bag-target="right"${canUse ? "" : " disabled"}>右家</button>
+        </div>
+      `;
+      row.querySelector<HTMLButtonElement>('[data-bag-target="left"]')?.addEventListener("click", () => {
+        this.useTacticalItemAtSeat(rel.left, id);
+      });
+      row.querySelector<HTMLButtonElement>('[data-bag-target="right"]')?.addEventListener("click", () => {
+        this.useTacticalItemAtSeat(rel.right, id);
+      });
+      rows.push(row);
+    }
+    this.tableItemBagListEl.replaceChildren(...rows);
+  }
+
+  private syncSeatDebuffBadges(side: RelativeSeatKey, seat: PlayerViewState["seats"][number]): void {
+    const host = document.querySelector<HTMLElement>(`#${side}-debuffs`);
+    if (!host) return;
+    const fx = seat.statusEffects;
+    const pills: Array<{ text: string; cls: string; title: string }> = [];
+    if (fx.fogOfWar) {
+      pills.push({
+        text: `迷雾 ${fx.fogOfWar.turnsLeft}`,
+        cls: "is-fog",
+        title: `战争迷雾：剩余 ${fx.fogOfWar.turnsLeft} 回合`,
+      });
+    }
+    if (fx.dayunTruck) {
+      pills.push({
+        text: `大运 ${fx.dayunTruck.turnsLeft}·${fx.dayunTruck.dyingCount}濒死`,
+        cls: "is-dayun",
+        title: `大运撞击：${fx.dayunTruck.dyingCount} 张手牌濒死，剩余 ${fx.dayunTruck.turnsLeft} 回合`,
+      });
+    }
+    if (fx.zhangXuefeng) {
+      pills.push({
+        text: `张雪峰 ${fx.zhangXuefeng.turnsLeft}·10s`,
+        cls: "is-zxf",
+        title: `张雪峰：剩余 ${fx.zhangXuefeng.turnsLeft} 回合，10 秒必接，漏出即淘汰`,
+      });
+    }
+    if (fx.troublemaker) {
+      pills.push({
+        text: `捣蛋 ${fx.troublemaker.turnsLeft}`,
+        cls: "is-troublemaker",
+        title: `捣蛋鬼：手牌随机打乱，剩余 ${fx.troublemaker.turnsLeft} 回合`,
+      });
+    }
+    if (pills.length === 0) {
+      host.hidden = true;
+      if (host.childElementCount > 0) host.replaceChildren();
+      return;
+    }
+    const key = pills.map((p) => p.text).join("|");
+    if (host.dataset.key !== key) {
+      host.dataset.key = key;
+      host.replaceChildren(
+        ...pills.map((p) => {
+          const el = document.createElement("span");
+          el.className = `seat-debuff-pill ${p.cls}`;
+          el.textContent = p.text;
+          el.title = p.title;
+          return el;
+        }),
+      );
+    }
+    host.hidden = false;
   }
 
   private describeLiveSkillState(seat: PlayerViewState["seats"][number]): string {
@@ -4401,6 +4805,34 @@ export class SkillPokerApp {
       const canAffordCap = availableScore >= capCost;
       capBtn.disabled = !canAffordCap;
       capBtn.title = canAffordCap ? `消耗 ${capCost} 积分请对方喝卡布奇诺` : `积分不足（需要 ${capCost} 积分）`;
+
+      const inPlay = this.snapshot.phase === "turn_play" || this.snapshot.phase === "pending_resolve";
+      const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
+      const btns: HTMLElement[] = [];
+      for (const id of TACTICAL_ITEM_IDS) {
+        const itemDef = TACTICAL_ITEM_DEFINITIONS[id];
+        const qty = this.snapshot.myItemInventory[id] ?? 0;
+        const canCast = inPlay && qty > 0;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "inspector-tactical-btn";
+        btn.disabled = !canCast;
+        btn.title = !inPlay
+          ? "进入出牌阶段后方可使用"
+          : qty <= 0
+            ? `仓库库存不足，请前往首页商店购买（${itemDef.price} 筹码）`
+            : itemDef.summary;
+        btn.innerHTML = `
+          <svg class="paper" aria-hidden="true"><use href="${TACTICAL_ITEM_ICON_SYMBOL[id]}"/></svg>
+          <span>
+            <strong>${itemDef.nameZh}</strong>
+            <small>库存 ×${qty}</small>
+          </span>
+        `;
+        btn.addEventListener("click", () => this.useTacticalItemAtSeat(targetSeat, id));
+        btns.push(btn);
+      }
+      this.inspectorTacticalGridEl.replaceChildren(...btns);
     }
 
     this.heroInspectorEl.hidden = false;
@@ -4629,8 +5061,15 @@ export class SkillPokerApp {
     }
   }
 
+  private isCardDying(id: string): boolean {
+    if (!this.snapshot) return false;
+    const dying = this.snapshot.seats[this.snapshot.viewerSeat].statusEffects.dayunTruck?.dyingCardIds;
+    return Boolean(dying && dying.includes(id));
+  }
+
   private toggleHandCardSelection(id: string, force?: boolean): void {
     const next = force ?? !this.selectedIds.has(id);
+    if (next && this.isCardDying(id)) return;
     if (this.selectedIds.has(id) === next) return;
     const countBefore = this.selectedIds.size;
     if (next) this.selectedIds.add(id);
@@ -4684,6 +5123,12 @@ export class SkillPokerApp {
       return;
     }
     if (this.bluffDraft) {
+      return;
+    }
+    if (this.isCardDying(card.id)) {
+      const turnsLeft = this.snapshot?.seats[this.snapshot.viewerSeat].statusEffects.dayunTruck?.turnsLeft ?? 1;
+      PaperSound.play("ui_invalid");
+      this.showToast(`该牌已被【大运】撞击濒死，还剩 ${turnsLeft} 回合恢复，无法打出！`, 2200);
       return;
     }
     const pt = toStagePoint(this.app, event.clientX, event.clientY);
@@ -4921,6 +5366,231 @@ export class SkillPokerApp {
     );
   }
 
+  private burnCardsAnimation(burnedCards: readonly Card[], side: RelativeSeatKey, boostedLabel: string): void {
+    if (burnedCards.length === 0) return;
+    const { mat, center, seats, width, height } = this.desk;
+    const targetY = Math.min(height * 0.69, mat.top + mat.height * 0.8);
+    const cardScale = Math.max(0.72, Math.min(0.92, (mat.height * 0.26) / 120));
+    const cardSpacing = Math.round(128 * cardScale);
+
+    const originX =
+      side === "left" ? seats.left.x + 80 : side === "right" ? seats.right.x - 80 : center;
+    const originY =
+      side === "player" ? height * 0.82 : seats[side].y + 40;
+
+    const stage = document.createElement("div");
+    stage.className = "hector-burn-stage";
+    stage.style.left = "0";
+    stage.style.top = "0";
+    stage.style.width = `${width}px`;
+    stage.style.height = `${height}px`;
+    this.app.append(stage);
+
+    const items = burnedCards.map((card, idx) => {
+      const existing = this.cardById.get(card.id);
+      const startX = existing && existing.pose.alpha > 0.2 ? existing.pose.x : originX;
+      const startY = existing && existing.pose.alpha > 0.2 ? existing.pose.y : originY;
+      const endX = center + (idx - (burnedCards.length - 1) / 2) * cardSpacing;
+      const endTilt = (idx - (burnedCards.length - 1) / 2) * 8 - 3;
+
+      const wrap = document.createElement("div");
+      wrap.className = "hector-burn-card-wrap";
+      const cardEl = createCardElement(card, false);
+      cardEl.classList.add("burn-target", "hector-burn-card");
+      cardEl.disabled = true;
+      cardEl.style.position = "relative";
+      cardEl.style.left = "0";
+      cardEl.style.top = "0";
+      cardEl.style.transform = "none";
+      const back = cardEl.querySelector<HTMLElement>(".back");
+      if (back) back.style.visibility = "hidden";
+
+      const flames = document.createElement("div");
+      flames.className = "hector-burn-flames";
+      flames.innerHTML = `<svg viewBox="0 0 120 96" preserveAspectRatio="none" aria-hidden="true">
+        <polygon points="0,96 14,34 32,62 52,14 70,54 90,20 108,58 120,30 120,96" fill="#E14E3B" stroke="#FDFDFB" stroke-width="3"/>
+        <polygon points="10,96 28,50 48,72 64,34 84,68 102,44 114,96" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2.2"/>
+        <polygon points="24,96 44,66 62,52 80,68 98,96" fill="#1B1C1E"/>
+      </svg>`;
+
+      wrap.append(cardEl, flames);
+      stage.append(wrap);
+      return { wrap, cardEl, flames, startX, startY, endX, endTilt };
+    });
+
+    const tag = document.createElement("div");
+    tag.className = "hector-burn-tag";
+    tag.textContent = `焚稿明弃 ${burnedCards.map((c) => c.label).join(" ")}  → 升阶 ${boostedLabel}`;
+    tag.style.left = `${center}px`;
+    tag.style.top = `${targetY + Math.round(92 * cardScale)}px`;
+    stage.append(tag);
+
+    const emberColors = ["#E14E3B", "#1B1C1E", "#FDFDFB", "#E14E3B", "#294E8F"];
+    const embers = Array.from({ length: 14 }, (_, idx) => {
+      const el = document.createElement("span");
+      el.className = "hector-burn-ember";
+      el.style.background = emberColors[idx % emberColors.length]!;
+      stage.append(el);
+      const lane = items[idx % items.length]!;
+      return {
+        el,
+        baseX: lane.endX + ((idx % 5) - 2) * 22,
+        baseY: targetY + 18,
+        driftX: ((idx % 2 === 0 ? 1 : -1) * (14 + (idx % 4) * 11)),
+        rise: 72 + (idx % 5) * 24,
+        rot: (idx % 2 === 0 ? 1 : -1) * (120 + idx * 18),
+        delay: (idx % 4) * 0.06,
+      };
+    });
+
+    Motion.effect(
+      1480,
+      (p) => {
+        const flyP = Math.min(1, p / 0.18);
+        const flyEase = 1 - (1 - flyP) ** 3;
+        const burnP = Math.max(0, Math.min(1, (p - 0.54) / 0.46));
+        const shake = p > 0.18 && p < 0.78 ? Math.sin(p * 62) * (1.8 + burnP * 3.2) : 0;
+
+        for (const it of items) {
+          const cx = it.startX + (it.endX - it.startX) * flyEase + shake;
+          const cy = it.startY + (targetY - it.startY) * flyEase - burnP * 26;
+          const s = (0.52 + (cardScale - 0.52) * flyEase) * (1 - burnP * 0.14);
+          const rot = it.endTilt * flyEase + shake * 0.7;
+          const fadeOut = burnP > 0.55 ? Math.max(0, 1 - (burnP - 0.55) / 0.45) : 1;
+          it.wrap.style.transform = `translate(${(cx - 60).toFixed(1)}px, ${(cy - 86).toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${s.toFixed(4)})`;
+          it.wrap.style.opacity = String(Math.min(1, flyP * 2.2) * fadeOut);
+
+          // Scorch & dissolve card face from bottom up during burnP
+          const cutPct = Math.min(100, Math.round(burnP * 118));
+          if (burnP > 0.02) {
+            const topY = Math.max(0, 100 - cutPct);
+            const jagA = Math.max(0, topY - 6);
+            const jagB = Math.min(100, topY + 5);
+            it.cardEl.style.clipPath = `polygon(0 0, 100% 0, 100% ${topY}%, 78% ${jagA}%, 52% ${jagB}%, 26% ${jagA}%, 0 ${topY}%)`;
+            it.cardEl.style.filter = `contrast(${1 + burnP * 0.35}) brightness(${1 - burnP * 0.32})`;
+          } else {
+            it.cardEl.style.clipPath = "";
+            it.cardEl.style.filter = "";
+          }
+
+          const flameRise = p < 0.18 ? 0 : Math.min(1, (p - 0.18) / 0.32);
+          const flameFade = burnP > 0.62 ? Math.max(0, 1 - (burnP - 0.62) / 0.38) : 1;
+          const flameY = (1 - burnP) * 28 - burnP * 42;
+          it.flames.style.opacity = String(flameRise * flameFade);
+          it.flames.style.transform = `translateY(${flameY.toFixed(1)}px) scaleY(${(0.55 + flameRise * 0.55 + Math.sin(p * 48) * 0.08).toFixed(3)})`;
+        }
+
+        const tagIn = Math.min(1, Math.max(0, (p - 0.1) / 0.14));
+        const tagOut = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+        tag.style.opacity = String(tagIn * tagOut);
+        tag.style.transform = `translate(-50%, 0) scale(${(0.86 + tagIn * 0.14).toFixed(3)})`;
+
+        for (const em of embers) {
+          const ep = Math.max(0, Math.min(1, (p - 0.24 - em.delay) / 0.68));
+          if (ep <= 0 || ep >= 1) {
+            em.el.style.opacity = "0";
+          } else {
+            const ex = em.baseX + em.driftX * ep;
+            const ey = em.baseY - em.rise * (1 - (1 - ep) ** 2);
+            em.el.style.transform = `translate(${ex.toFixed(1)}px, ${ey.toFixed(1)}px) rotate(${(em.rot * ep).toFixed(1)}deg) scale(${(1 - ep * 0.55).toFixed(3)})`;
+            em.el.style.opacity = String(ep < 0.2 ? ep / 0.2 : Math.max(0, 1 - (ep - 0.2) / 0.8));
+          }
+        }
+
+        if (p === 1) stage.remove();
+      },
+      () => {
+        stage.remove();
+      },
+    );
+  }
+
+  private wildMorphCardAnimation(originalCard: Card, disguisedCard: Card, side: RelativeSeatKey): void {
+    const { mat, center, seats, width, height } = this.desk;
+    const targetY = Math.min(height * 0.69, mat.top + mat.height * 0.8);
+    const cardScale = Math.max(0.7, Math.min(0.88, (mat.height * 0.24) / 120));
+    const offset = Math.round(84 * cardScale);
+
+    const originX =
+      side === "left" ? seats.left.x + 80 : side === "right" ? seats.right.x - 80 : center;
+    const originY = side === "player" ? height * 0.82 : seats[side].y + 40;
+
+    const stage = document.createElement("div");
+    stage.className = "hector-burn-stage";
+    stage.style.left = "0";
+    stage.style.top = "0";
+    stage.style.width = `${width}px`;
+    stage.style.height = `${height}px`;
+    this.app.append(stage);
+
+    const makeCardWrap = (card: Card, extraClass: string) => {
+      const wrap = document.createElement("div");
+      wrap.className = "hector-burn-card-wrap";
+      const el = createCardElement(card, false);
+      el.classList.add(extraClass, "hector-burn-card");
+      el.disabled = true;
+      el.style.position = "relative";
+      el.style.left = "0";
+      el.style.top = "0";
+      el.style.transform = "none";
+      const back = el.querySelector<HTMLElement>(".back");
+      if (back) back.style.visibility = "hidden";
+      wrap.append(el);
+      stage.append(wrap);
+      return wrap;
+    };
+
+    const leftWrap = makeCardWrap(originalCard, "wild-target");
+    const rightWrap = makeCardWrap(disguisedCard, "wild-disguised-card");
+
+    const arrow = document.createElement("div");
+    arrow.className = "wild-morph-arrow";
+    arrow.textContent = "→";
+    arrow.style.left = `${center}px`;
+    arrow.style.top = `${targetY}px`;
+    stage.append(arrow);
+
+    const tag = document.createElement("div");
+    tag.className = "hector-burn-tag is-wild";
+    tag.textContent = `百变伪装 ${originalCard.label} → ${disguisedCard.label}`;
+    tag.style.left = `${center}px`;
+    tag.style.top = `${targetY + Math.round(90 * cardScale)}px`;
+    stage.append(tag);
+
+    Motion.effect(
+      1380,
+      (p) => {
+        const flyP = Math.min(1, p / 0.18);
+        const flyEase = 1 - (1 - flyP) ** 3;
+        const morphP = Math.max(0, Math.min(1, (p - 0.22) / 0.22));
+        const morphEase = 1 - (1 - morphP) ** 3;
+        const fadeOut = p > 0.78 ? Math.max(0, 1 - (p - 0.78) / 0.22) : 1;
+
+        const lx = originX + (center - offset - originX) * flyEase;
+        const ly = originY + (targetY - originY) * flyEase;
+        const rx = center + offset * morphEase;
+        const s = 0.55 + (cardScale - 0.55) * flyEase;
+
+        leftWrap.style.transform = `translate(${(lx - 60).toFixed(1)}px, ${(ly - 86).toFixed(1)}px) rotate(-6deg) scale(${s.toFixed(4)})`;
+        leftWrap.style.opacity = String(Math.min(1, flyP * 2.2) * fadeOut * (1 - morphEase * 0.22));
+
+        rightWrap.style.transform = `translate(${(rx - 60).toFixed(1)}px, ${(targetY - 86).toFixed(1)}px) rotate(${(6 * morphEase).toFixed(2)}deg) scale(${(s * (0.76 + morphEase * 0.28)).toFixed(4)})`;
+        rightWrap.style.opacity = String(morphEase * fadeOut);
+
+        arrow.style.opacity = String(morphEase * fadeOut);
+        arrow.style.transform = `translate(-50%, -50%) scale(${(0.7 + morphEase * 0.3).toFixed(3)})`;
+
+        tag.style.opacity = String(Math.min(1, flyP * 2) * fadeOut);
+        tag.style.transform = `translate(-50%, 0) scale(${(0.88 + flyEase * 0.12).toFixed(3)})`;
+
+        if (p === 1) stage.remove();
+      },
+      () => {
+        stage.remove();
+      },
+    );
+  }
+
   private updateSeatScore(key: RelativeSeatKey, nextScore: number): void {
     const prev = this.displayedScores[key];
     const scoreEl = queryRequired<HTMLElement>(`#score-${key}`);
@@ -4931,6 +5601,7 @@ export class SkillPokerApp {
     const diff = nextScore - prev;
     this.displayedScores[key] = nextScore;
     scoreEl.textContent = nextScore.toLocaleString("en-US");
+    if (this.silentSync) return;
     const deltaEl = scoreEl.nextElementSibling;
     if (deltaEl instanceof HTMLElement) {
       deltaEl.textContent = `${diff > 0 ? "+" : ""}${diff}`;

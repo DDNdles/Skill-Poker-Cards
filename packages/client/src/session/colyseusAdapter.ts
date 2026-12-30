@@ -122,6 +122,7 @@ export class ColyseusSessionAdapter implements GameSessionAdapter {
       playerName: options?.playerName,
       roundLimit: options?.roundLimit ?? 5,
       startingChips: options?.startingChips,
+      startingInventory: options?.startingInventory,
     };
 
     if (action === "reconnect") {

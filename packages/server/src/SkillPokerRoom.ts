@@ -17,6 +17,7 @@ import {
   dispatch,
   getCharacterDefinition,
   isPlayableCharacterId,
+  normalizeItemInventory,
   projectStateForSeat,
   sanitizeEventsForSeat,
   setSeatMatchResponseMuted,
@@ -28,6 +29,7 @@ import {
   type PlayableCharacterId,
   type RoundLimit,
   type SeatIndex,
+  type TacticalItemInventory,
 } from "@skill-poker/game-core";
 import { defaultRoomRegistry, type RoomCodeRegistry } from "./roomRegistry.js";
 
@@ -70,6 +72,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
 export interface SkillPokerJoinOptions {
   readonly roundLimit?: RoundLimit;
   readonly startingChips?: number;
+  readonly startingInventory?: Readonly<Partial<TacticalItemInventory>>;
   readonly mode?: "create" | "quick";
   readonly roomCode?: string;
   readonly playerName?: string;
@@ -356,6 +359,35 @@ export class SkillPokerRoom extends Room {
       this.broadcastState(res.events);
     });
 
+    bind("use_tactical_item", (client, seat, payload) => {
+      const now = Date.now();
+      if (now - this.lastPropThrownAt[seat] < 650) {
+        return;
+      }
+      const res = dispatch(this.gameState, {
+        type: "use_tactical_item",
+        seat,
+        targetSeat: payload.targetSeat,
+        item: payload.item,
+      });
+      if (!res.ok) {
+        this.sendError(client, res.error?.code ?? "ITEM_FAILED", res.error?.message ?? "战术道具使用失败");
+        return;
+      }
+      this.lastPropThrownAt[seat] = now;
+      this.gameState = res.state;
+      if (
+        payload.item === "zhang_xuefeng" &&
+        this.gameState.phase === "turn_play" &&
+        this.gameState.currentSeat === payload.targetSeat &&
+        !this.isSeatAutomated(payload.targetSeat)
+      ) {
+        this.scheduleNextAction(res.events);
+        return;
+      }
+      this.broadcastState(res.events);
+    });
+
     bind("rematch", (client, seat) => {
       if (this.gameState.phase !== "round_end") {
         this.sendError(client, "INVALID_PHASE", "当前不在结算阶段");
@@ -389,6 +421,7 @@ export class SkillPokerRoom extends Room {
     const chips = options?.startingChips;
     seatState.score = typeof chips === "number" && Number.isSafeInteger(chips)
       ? chips : this.gameState.config.startingScore;
+    seatState.itemInventory = normalizeItemInventory(options?.startingInventory);
     seatState.name = options?.playerName?.trim() || `玩家 ${seat + 1}`;
 
     if (options?.characterId && isPlayableCharacterId(options.characterId)) {
@@ -914,7 +947,12 @@ export class SkillPokerRoom extends Room {
       const seat = this.gameState.currentSeat;
       const automated = this.isSeatAutomated(seat);
       const conservative = this.seatMeta[seat].autoPlay;
-      const durationMs = automated ? this.roomConfig.aiThinkDelayMs : this.roomConfig.turnTimeoutMs;
+      const zxf = this.gameState.seats[seat].statusEffects.zhangXuefeng;
+      const durationMs = automated
+        ? this.roomConfig.aiThinkDelayMs
+        : zxf
+          ? zxf.turnDurationMs
+          : this.roomConfig.turnTimeoutMs;
       this.activeTimerInfo = {
         kind: "turn",
         seat,
@@ -925,6 +963,10 @@ export class SkillPokerRoom extends Room {
       this.broadcastState(pendingEvents);
       this.activeTimer = setTimeout(() => {
         if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
+        if (!automated && this.gameState.seats[seat].statusEffects.zhangXuefeng !== null) {
+          this.applyGameCommand(null, { type: "turn_timeout", seat });
+          return;
+        }
         const view = projectStateForSeat(this.gameState, seat);
         const mySkill = view.seats[seat].skillState;
         if (mySkill.kind === "rachel" && mySkill.draftPool.length > 0) {

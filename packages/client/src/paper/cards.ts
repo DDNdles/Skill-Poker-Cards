@@ -155,14 +155,14 @@ export function createCardElement(card: Card, preview = false): HTMLButtonElemen
       card.wildFromRank ? `<span class="wild-stamp" aria-hidden="true">变·原${card.wildFromRank}</span>` : ""
     }${
       !preview
-        ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span><span class="cut-seal" aria-hidden="true">裁</span><span class="wild-pick-seal" aria-hidden="true">变</span><span class="give-seal" aria-hidden="true">塞</span>`
+        ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span><span class="cut-seal" aria-hidden="true">裁</span><span class="wild-pick-seal" aria-hidden="true">变</span><span class="give-seal" aria-hidden="true">塞</span><span class="dying-seal" aria-hidden="true">濒死</span>`
         : ""
     }</span>`;
 
   if (!preview) {
     element.insertAdjacentHTML(
       "beforeend",
-      `<span class="back"><svg viewBox="0 0 120 172"><use href="#back"/></svg></span>`,
+      `<span class="back"><svg viewBox="0 0 120 172"><use href="#back"/></svg><span class="fog-back-veil" aria-hidden="true"><em>?</em><small>迷雾</small></span></span>`,
     );
   }
 

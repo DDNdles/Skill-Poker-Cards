@@ -43,8 +43,12 @@ import {
 } from "./skills.js";
 import {
   TABLE_PROP_COSTS,
+  TACTICAL_ITEM_DEFINITIONS,
+  createEmptySeatStatusEffects,
+  normalizeItemInventory,
   type BidValue,
   Card,
+  CardId,
   CharacterId,
   CharacterSkillState,
   CharlesDecreeId,
@@ -60,7 +64,10 @@ import {
   RoundSettlement,
   SeatIndex,
   SeatState,
+  SeatStatusEffects,
   TableRuleState,
+  TacticalItemId,
+  TacticalItemInventory,
   TeamSide,
 } from "./types.js";
 
@@ -81,6 +88,7 @@ export interface CreateSeatInit {
   readonly connected?: boolean;
   readonly ready?: boolean;
   readonly score?: number;
+  readonly itemInventory?: Readonly<Partial<TacticalItemInventory>>;
 }
 
 export interface CreateGameOptions {
@@ -111,6 +119,8 @@ function createSeatState(seat: SeatIndex, init: CreateSeatInit | undefined, star
     hand: [],
     score: init?.score ?? startingScore,
     skillState: createInitialSkillState(characterId),
+    itemInventory: normalizeItemInventory(init?.itemInventory),
+    statusEffects: createEmptySeatStatusEffects(),
     reactionMode: "AUTO",
     playedHandsCount: 0,
     turnResponseCount: 0,
@@ -204,6 +214,30 @@ function cloneSkillStateDeep(skill: CharacterSkillState): CharacterSkillState {
   }
 }
 
+function cloneStatusEffectsDeep(fx: SeatStatusEffects): SeatStatusEffects {
+  return {
+    fogOfWar: fx.fogOfWar
+      ? {
+          ...fx.fogOfWar,
+          revealedCardIds: fx.fogOfWar.revealedCardIds.slice(),
+        }
+      : null,
+    dayunTruck: fx.dayunTruck
+      ? {
+          ...fx.dayunTruck,
+          dyingCardIds: fx.dayunTruck.dyingCardIds.slice(),
+        }
+      : null,
+    zhangXuefeng: fx.zhangXuefeng ? { ...fx.zhangXuefeng } : null,
+    troublemaker: fx.troublemaker
+      ? {
+          ...fx.troublemaker,
+          shuffledOrder: fx.troublemaker.shuffledOrder.slice(),
+        }
+      : null,
+  };
+}
+
 function cloneState(state: GameState): GameState {
   return {
     config: { ...state.config },
@@ -232,6 +266,8 @@ function cloneState(state: GameState): GameState {
       ...seat,
       hand: seat.hand.slice(),
       skillState: cloneSkillStateDeep(seat.skillState),
+      itemInventory: { ...seat.itemInventory },
+      statusEffects: cloneStatusEffectsDeep(seat.statusEffects),
     })) as [SeatState, SeatState, SeatState],
     bottomCards: state.bottomCards.slice(),
     revealedBottomCards: state.revealedBottomCards.slice(),
@@ -487,6 +523,7 @@ function enterHeroDraftInternal(
 
   for (const seat of state.seats) {
     seat.hand = [];
+    seat.statusEffects = createEmptySeatStatusEffects();
     seat.playedHandsCount = 0;
     seat.turnResponseCount = 0;
     seat.matchResponseMuted = false;
@@ -606,6 +643,7 @@ function dealRoundInternal(
 
   for (const seat of state.seats) {
     seat.skillState = createInitialSkillState(seat.characterId);
+    seat.statusEffects = createEmptySeatStatusEffects();
     seat.playedHandsCount = 0;
     seat.turnResponseCount = 0;
     seat.matchResponseMuted = false;
@@ -706,11 +744,335 @@ function capMultiplier(raw: number, maxMultiplier: number | null): number {
   return maxMultiplier !== null && raw > maxMultiplier ? maxMultiplier : raw;
 }
 
+export function getPlayableHandCards(
+  hand: readonly Card[],
+  dyingCardIds?: readonly CardId[] | null,
+): Card[] {
+  if (!dyingCardIds || dyingCardIds.length === 0) {
+    return hand.slice();
+  }
+  const dyingSet = new Set(dyingCardIds);
+  return hand.filter((c) => !dyingSet.has(c.id));
+}
+
+function getSeatPlayableHand(seatState: SeatState): Card[] {
+  return getPlayableHandCards(seatState.hand, seatState.statusEffects.dayunTruck?.dyingCardIds);
+}
+
+function getSeatOrderedHand(seatState: SeatState): Card[] {
+  const tm = seatState.statusEffects.troublemaker;
+  if (!tm || tm.turnsLeft <= 0) {
+    return sortCardsDesc(seatState.hand);
+  }
+  const byId = new Map(seatState.hand.map((c) => [c.id, c]));
+  const ordered: Card[] = [];
+  const seen = new Set<string>();
+  for (const id of tm.shuffledOrder) {
+    const card = byId.get(id);
+    if (card && !seen.has(id)) {
+      ordered.push(card);
+      seen.add(id);
+    }
+  }
+  for (const card of sortCardsDesc(seatState.hand)) {
+    if (!seen.has(card.id)) {
+      ordered.push(card);
+      seen.add(card.id);
+    }
+  }
+  return ordered;
+}
+
+function syncSeatStatusEffectsWithHand(seatState: SeatState): void {
+  const handIds = new Set(seatState.hand.map((c) => c.id));
+  const fx = seatState.statusEffects;
+  if (fx.fogOfWar) {
+    fx.fogOfWar.revealedCardIds = fx.fogOfWar.revealedCardIds.filter((id) => handIds.has(id));
+  }
+  if (fx.dayunTruck) {
+    fx.dayunTruck.dyingCardIds = fx.dayunTruck.dyingCardIds.filter((id) => handIds.has(id));
+  }
+  if (fx.troublemaker) {
+    const nextOrder = fx.troublemaker.shuffledOrder.filter((id) => handIds.has(id));
+    const existing = new Set(nextOrder);
+    for (const card of sortCardsDesc(seatState.hand)) {
+      if (!existing.has(card.id)) {
+        nextOrder.push(card.id);
+        existing.add(card.id);
+      }
+    }
+    fx.troublemaker.shuffledOrder = nextOrder;
+  }
+}
+
+function tickSeatStatusEffectsAfterTurn(state: GameState, seat: SeatIndex, events: GameEvent[]): void {
+  const fx = state.seats[seat].statusEffects;
+  if (fx.fogOfWar) {
+    fx.fogOfWar.turnsLeft -= 1;
+    if (fx.fogOfWar.turnsLeft <= 0) {
+      fx.fogOfWar = null;
+      events.push({ type: "TACTICAL_EFFECT_EXPIRED", seat, item: "fog_of_war" });
+    }
+  }
+  if (fx.dayunTruck) {
+    fx.dayunTruck.turnsLeft -= 1;
+    if (fx.dayunTruck.turnsLeft <= 0) {
+      fx.dayunTruck = null;
+      events.push({ type: "TACTICAL_EFFECT_EXPIRED", seat, item: "dayun_truck" });
+    }
+  }
+  if (fx.zhangXuefeng) {
+    fx.zhangXuefeng.turnsLeft -= 1;
+    if (fx.zhangXuefeng.turnsLeft <= 0) {
+      fx.zhangXuefeng = null;
+      events.push({ type: "TACTICAL_EFFECT_EXPIRED", seat, item: "zhang_xuefeng" });
+    }
+  }
+  if (fx.troublemaker) {
+    fx.troublemaker.turnsLeft -= 1;
+    if (fx.troublemaker.turnsLeft <= 0) {
+      fx.troublemaker = null;
+      events.push({ type: "TACTICAL_EFFECT_EXPIRED", seat, item: "troublemaker" });
+    }
+  }
+}
+
+export function hasAnyLegalTurnPlay(state: GameState, seat: SeatIndex): boolean {
+  const seatState = state.seats[seat];
+  const playable = getSeatPlayableHand(seatState);
+  if (playable.length === 0) return false;
+
+  const isLead = state.tableCombo === null;
+  if (!isLead && state.tableRuleState.lockedOutSeats.includes(seat)) {
+    return false;
+  }
+
+  const ruleCtx = buildComboRuleContext(state, seat, isLead);
+  const beatTarget = getActiveBeatTarget(state, seat);
+
+  if (seatState.skillState.kind === "rachel" && seatState.skillState.mandatoryCardIds.length > 0) {
+    const playableIdSet = new Set(playable.map((c) => c.id));
+    if (seatState.skillState.mandatoryCardIds.some((id) => !playableIdSet.has(id))) {
+      return false;
+    }
+    const candidates = findMovesContainingAllCards(
+      playable,
+      seatState.skillState.mandatoryCardIds,
+      ruleCtx,
+      32,
+    );
+    if (isLead || !beatTarget) {
+      return candidates.length > 0;
+    }
+    return candidates.some((move) => {
+      const combo = analyzeCombo(move, ruleCtx);
+      return (
+        combo !== null &&
+        canBeat(combo, beatTarget, ruleCtx) &&
+        checkTableRuleConstraints(move, combo, false, ruleCtx).ok
+      );
+    });
+  }
+
+  if (isLead || !beatTarget) {
+    return generateLegalMoves(playable, null, {
+      maxMoves: 1,
+      ruleCtx: { ...ruleCtx, forbidSingleLead: false },
+    }).length > 0;
+  }
+
+  const dr = state.doubleReceive;
+  if (dr !== null && dr.targetSeat === seat && dr.completed === 0) {
+    const candidates = generateLegalMoves(playable, beatTarget, { maxMoves: 64, ruleCtx });
+    for (const move of candidates) {
+      const combo = analyzeCombo(move, ruleCtx);
+      if (!combo) continue;
+      if (combo.bombTier >= 1) return true;
+      const moveIds = new Set(move.map((c) => c.id));
+      const remPlayable = playable.filter((c) => !moveIds.has(c.id));
+      if (remPlayable.length === 0) return true;
+      if (
+        seatState.skillState.kind === "alexandre" &&
+        seatState.skillState.triggersLeft > 0 &&
+        checkAlexandreSacredCut(move) !== null
+      ) {
+        return true;
+      }
+      if (hasAnyBeatingMove(remPlayable, dr.baseCombo, ruleCtx)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  return hasAnyBeatingMove(playable, beatTarget, ruleCtx);
+}
+
+function applyFogPlaySuccess(
+  seatState: SeatState,
+  orderedHandBefore: readonly Card[],
+  playedIdSet: ReadonlySet<string>,
+  events: GameEvent[],
+): void {
+  const fog = seatState.statusEffects.fogOfWar;
+  if (!fog) return;
+  const remainingIdSet = new Set(seatState.hand.map((c) => c.id));
+  const newlyRevealed: CardId[] = [];
+  for (let i = 0; i < orderedHandBefore.length; i += 1) {
+    if (!playedIdSet.has(orderedHandBefore[i]!.id)) continue;
+    const leftCard = i > 0 ? orderedHandBefore[i - 1] : undefined;
+    if (
+      leftCard &&
+      remainingIdSet.has(leftCard.id) &&
+      !playedIdSet.has(leftCard.id) &&
+      !fog.revealedCardIds.includes(leftCard.id)
+    ) {
+      fog.revealedCardIds.push(leftCard.id);
+      newlyRevealed.push(leftCard.id);
+    }
+    const rightCard = i + 1 < orderedHandBefore.length ? orderedHandBefore[i + 1] : undefined;
+    if (
+      rightCard &&
+      remainingIdSet.has(rightCard.id) &&
+      !playedIdSet.has(rightCard.id) &&
+      !fog.revealedCardIds.includes(rightCard.id)
+    ) {
+      fog.revealedCardIds.push(rightCard.id);
+      newlyRevealed.push(rightCard.id);
+    }
+  }
+  const hintLockedNow = !fog.hintLocked;
+  fog.hintLocked = true;
+  events.push({
+    type: "FOG_NEIGHBORS_REVEALED",
+    seat: seatState.seat,
+    revealedCardIds: newlyRevealed,
+    revealedCount: newlyRevealed.length,
+    hintLockedNow,
+  });
+}
+
+function eliminateSeatForZhangXuefeng(
+  state: GameState,
+  seat: SeatIndex,
+  cause: "passed_with_legal_move" | "timeout_with_legal_move" | "fog_miss_with_legal_move",
+  events: GameEvent[],
+): void {
+  const landlordSeat = state.landlordSeat ?? 0;
+  const sourceSeat = state.seats[seat].statusEffects.zhangXuefeng?.sourceSeat ?? nextSeat(seat);
+  events.push({
+    type: "SEAT_ELIMINATED",
+    seat,
+    sourceSeat,
+    reason: "zhang_xuefeng",
+    cause,
+  });
+  const winnerSeat: SeatIndex = seat === landlordSeat ? nextSeat(landlordSeat) : landlordSeat;
+  settleRound(state, winnerSeat, events, null, {
+    eliminatedBy: seat,
+    reason: "zhang_xuefeng",
+  });
+}
+
+function handleFogBlindPlayMiss(
+  state: GameState,
+  seat: SeatIndex,
+  attemptedCount: number,
+  isLead: boolean,
+  reason: string,
+  events: GameEvent[],
+): void {
+  const seatState = state.seats[seat];
+  if (seatState.statusEffects.zhangXuefeng !== null && hasAnyLegalTurnPlay(state, seat)) {
+    eliminateSeatForZhangXuefeng(state, seat, "fog_miss_with_legal_move", events);
+    return;
+  }
+
+  let upcomingSeat = stepSeat(seat, state.turnDirection);
+  let trickCleared = false;
+  if (!isLead) {
+    let guard = 0;
+    while (
+      state.lastPlaySeat !== null &&
+      upcomingSeat !== state.lastPlaySeat &&
+      state.tableRuleState.lockedOutSeats.includes(upcomingSeat) &&
+      guard < 3
+    ) {
+      upcomingSeat = stepSeat(upcomingSeat, state.turnDirection);
+      guard += 1;
+    }
+
+    if (state.doubleReceive !== null && state.doubleReceive.targetSeat === seat) {
+      const dr = state.doubleReceive;
+      if (
+        dr.completed === 0 &&
+        upcomingSeat !== dr.sourceSeat &&
+        upcomingSeat !== state.lastPlaySeat
+      ) {
+        state.doubleReceive = {
+          sourceSeat: dr.sourceSeat,
+          targetSeat: upcomingSeat,
+          required: 2,
+          completed: 0,
+          disruptedByCaesar: false,
+          baseCombo: { ...dr.baseCombo },
+          firstPlayCards: null,
+          firstPlayCombo: null,
+        };
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "transferred",
+          sourceSeat: dr.sourceSeat,
+          targetSeat: upcomingSeat,
+          completed: 0,
+          required: 2,
+        });
+      } else {
+        state.doubleReceive = null;
+        events.push({
+          type: "DOUBLE_RECEIVE_UPDATED",
+          status: "cleared_by_pass",
+          sourceSeat: dr.sourceSeat,
+          targetSeat: dr.targetSeat,
+          completed: dr.completed,
+          required: 2,
+        });
+      }
+    }
+
+    state.passCount += 1;
+    triggerSkillHook(state, "onPass", seat, events);
+    trickCleared = state.lastPlaySeat !== null && upcomingSeat === state.lastPlaySeat;
+    if (trickCleared) {
+      clearTrickState(state);
+    }
+  } else {
+    // Blind play failed on lead: turn wasted, lead passes to next seat
+    state.passCount = 0;
+  }
+
+  events.push({
+    type: "FOG_PLAY_FAILED",
+    seat,
+    reason,
+    attemptedCount,
+    wasLead: isLead,
+    trickCleared,
+  });
+
+  tickSeatStatusEffectsAfterTurn(state, seat, events);
+  state.phase = "turn_advance";
+  state.currentSeat = upcomingSeat;
+  state.phase = "turn_play";
+  triggerSkillHook(state, "onTurn", upcomingSeat, events);
+}
+
 function settleRound(
   state: GameState,
   winnerSeat: SeatIndex,
   events: GameEvent[],
   surrenderedBy: SeatIndex | null = null,
+  elimination: { readonly eliminatedBy: SeatIndex; readonly reason: "zhang_xuefeng" } | null = null,
 ): void {
   const landlordSeat = state.landlordSeat ?? 0;
   const winnerSide: TeamSide = winnerSeat === landlordSeat ? "landlord" : "farmers";
@@ -721,11 +1083,13 @@ function settleRound(
 
   const spring =
     surrenderedBy === null &&
+    elimination === null &&
     winnerSide === "landlord" &&
     state.seats[f1].playedHandsCount === 0 &&
     state.seats[f2].playedHandsCount === 0;
   const antiSpring =
     surrenderedBy === null &&
+    elimination === null &&
     winnerSide === "farmers" &&
     state.seats[landlordSeat].playedHandsCount <= 1;
   const springFactor: 1 | 2 = spring || antiSpring ? 2 : 1;
@@ -786,6 +1150,8 @@ function settleRound(
     winnerSide,
     winnerSeat,
     surrenderedBy,
+    eliminatedBy: elimination?.eliminatedBy ?? null,
+    eliminationReason: elimination?.reason ?? null,
     baseScore: state.config.baseScore,
     bid,
     bombCount: state.bombCount,
@@ -1802,6 +2168,9 @@ export function dispatch(
 
       const seatState = state.seats[command.seat];
       const isLead = state.tableCombo === null;
+      const isFogged = seatState.statusEffects.fogOfWar !== null;
+      const orderedHandBefore = getSeatOrderedHand(seatState);
+      const dyingIdSet = new Set(seatState.statusEffects.dayunTruck?.dyingCardIds ?? []);
 
       if (!isLead && state.tableRuleState.lockedOutSeats.includes(command.seat)) {
         return fail(currentState, "SEAT_LOCKED_OUT", "质疑失败，本墩内你已被禁止出牌");
@@ -1831,15 +2200,25 @@ export function dispatch(
             validCard ? `手牌中不包含 ${validCard.label}` : "手牌中不包含所选牌",
           );
         }
+        if (dyingIdSet.has(id)) {
+          return fail(currentState, "CARD_DYING", "濒死手牌无法打出，请等待大运效果结束");
+        }
         playedIdSet.add(id);
         playedCards.push(owned);
       }
 
+      const failOrFogMiss = (code: string, message: string): DispatchResult => {
+        if (!isFogged) {
+          return fail(currentState, code, message);
+        }
+        handleFogBlindPlayMiss(state, command.seat, playedCards.length, isLead, message, events);
+        return { ok: true, state, events };
+      };
+
       if (seatState.skillState.kind === "rachel" && seatState.skillState.mandatoryCardIds.length > 0) {
         for (const reqId of seatState.skillState.mandatoryCardIds) {
           if (!playedIdSet.has(reqId)) {
-            return fail(
-              currentState,
+            return failOrFogMiss(
               "RACHEL_MUST_PLAY_PICKED",
               "♦Q 剪纸拼贴拿走的牌必须在本手全部打出",
             );
@@ -1939,6 +2318,10 @@ export function dispatch(
           chargesLeft: seatState.skillState.charges,
         });
 
+        applyFogPlaySuccess(seatState, orderedHandBefore, playedIdSet, events);
+        syncSeatStatusEffectsWithHand(seatState);
+        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+
         const firstChallenger = stepSeat(command.seat, state.turnDirection);
         const secondChallenger = stepSeat(firstChallenger, state.turnDirection);
         openBluffChallengeForSeat(state, firstChallenger, command.seat, [secondChallenger], nowMs, events);
@@ -1967,6 +2350,9 @@ export function dispatch(
           const owned = handMap.get(id);
           if (!owned) {
             return fail(currentState, "BURN_CARD_NOT_IN_HAND", "手牌中不包含所选焚毁废牌");
+          }
+          if (dyingIdSet.has(id)) {
+            return fail(currentState, "CARD_DYING", "濒死手牌无法作为焚毁废牌");
           }
           burnIdSet.add(id);
           burnedCards.push(owned);
@@ -2005,7 +2391,7 @@ export function dispatch(
 
       const baseCombo = analyzeCombo(effectivePlayedCards, ruleCtx);
       if (!baseCombo) {
-        return fail(currentState, "INVALID_COMBO", "不是合法牌型");
+        return failOrFogMiss("INVALID_COMBO", "不是合法牌型");
       }
       if (wildDisguisedCard && (baseCombo.kind === "bomb" || baseCombo.kind === "rocket")) {
         return fail(currentState, "WILD_CANNOT_FORM_BOMB", "百变小丑不可用来凑炸弹或王炸");
@@ -2047,11 +2433,11 @@ export function dispatch(
 
       if (!isLead) {
         if (!canBeat(combo, beatTarget, ruleCtx)) {
-          return fail(currentState, "CANNOT_BEAT", "无法压过目标牌型");
+          return failOrFogMiss("CANNOT_BEAT", "无法压过目标牌型");
         }
         const ruleCheck = checkTableRuleConstraints(playedCards, combo, false, ruleCtx);
         if (!ruleCheck.ok) {
-          return fail(currentState, ruleCheck.code, ruleCheck.message);
+          return failOrFogMiss(ruleCheck.code, ruleCheck.message);
         }
       } else {
         // Lead soft-constraints with automatic anti-deadlock check
@@ -2060,13 +2446,12 @@ export function dispatch(
           seatState.skillState.noSingleNextLead &&
           combo.kind === "single"
         ) {
-          const allLeads = generateLegalMoves(seatState.hand, null, {
+          const allLeads = generateLegalMoves(getSeatPlayableHand(seatState), null, {
             ruleCtx: { ...ruleCtx, forbidSingleLead: false },
             maxMoves: 60,
           });
           if (allLeads.some((m) => m.length > 1)) {
-            return fail(
-              currentState,
+            return failOrFogMiss(
               "ALEXANDRE_NO_SINGLE_LEAD",
               "亚历山大圣数斩墩后的紧接先手禁止出单张",
             );
@@ -2077,6 +2462,7 @@ export function dispatch(
       const remainingHand = seatState.hand.filter(
         (card) => !playedIdSet.has(card.id) && !burnIdSet.has(card.id),
       );
+      const remainingPlayableHand = remainingHand.filter((card) => !dyingIdSet.has(card.id));
 
       const incomingTrap = !isLead ? state.activeTableTrap : null;
       const trapTriggered =
@@ -2096,9 +2482,8 @@ export function dispatch(
         remainingHand.length > 0 &&
         !willAlexandreClear
       ) {
-        if (!hasAnyBeatingMove(remainingHand, state.doubleReceive.baseCombo, ruleCtx)) {
-          return fail(
-            currentState,
+        if (!hasAnyBeatingMove(remainingPlayableHand, state.doubleReceive.baseCombo, ruleCtx)) {
+          return failOrFogMiss(
             "DOUBLE_RECEIVE_NO_FOLLOWUP",
             "双接第 1 手后无合法第 2 手可压制拉海尔，请重选、出炸弹或过牌",
           );
@@ -2391,6 +2776,17 @@ export function dispatch(
         return { ok: true, state, events };
       }
 
+      // Fog of War: reveal adjacent left & right hand cards and lock Hint after 1st successful play
+      applyFogPlaySuccess(seatState, orderedHandBefore, playedIdSet, events);
+      syncSeatStatusEffectsWithHand(seatState);
+      const continuingDoubleReceiveSameTurn =
+        state.doubleReceive !== null &&
+        state.doubleReceive.targetSeat === command.seat &&
+        state.doubleReceive.completed === 1;
+      if (!continuingDoubleReceiveSameTurn) {
+        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+      }
+
       // Alexandre 【圣数斩墩】 passive: immediately clears trick and grants Alexandre another free lead
       if (
         !trapTriggered &&
@@ -2454,11 +2850,33 @@ export function dispatch(
       if (command.seat !== state.currentSeat) {
         return fail(currentState, "NOT_YOUR_TURN", "尚未轮到你操作");
       }
+      const seatState = state.seats[command.seat];
+      const playableHand = getSeatPlayableHand(seatState);
+
       if (state.tableCombo === null) {
-        return fail(currentState, "CANNOT_PASS_ON_LEAD", "先手回合必须出牌");
+        if (playableHand.length > 0) {
+          return fail(currentState, "CANNOT_PASS_ON_LEAD", "先手回合必须出牌");
+        }
+        // All remaining hand cards are in near-death (濒死) state from Dayun Truck -> allow skipping lead turn
+        const upcomingSeat = stepSeat(command.seat, state.turnDirection);
+        events.push({
+          type: "PASSED",
+          seat: command.seat,
+          trickCleared: false,
+        });
+        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+        state.phase = "turn_advance";
+        state.currentSeat = upcomingSeat;
+        state.phase = "turn_play";
+        triggerSkillHook(state, "onTurn", upcomingSeat, events);
+        return { ok: true, state, events };
       }
 
-      const seatState = state.seats[command.seat];
+      // Zhang Xuefeng 【张雪峰】: must beat if able; passing with a legal beating play kills immediately!
+      if (seatState.statusEffects.zhangXuefeng !== null && hasAnyLegalTurnPlay(state, command.seat)) {
+        eliminateSeatForZhangXuefeng(state, command.seat, "passed_with_legal_move", events);
+        return { ok: true, state, events };
+      }
 
       let upcomingSeat = stepSeat(command.seat, state.turnDirection);
       let guard = 0;
@@ -2475,7 +2893,7 @@ export function dispatch(
       if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
         if (state.doubleReceive.completed === 1) {
           const ctx = buildComboRuleContext(state, command.seat, false);
-          if (hasAnyBeatingMove(seatState.hand, state.doubleReceive.baseCombo, ctx)) {
+          if (hasAnyBeatingMove(playableHand, state.doubleReceive.baseCombo, ctx)) {
             return fail(
               currentState,
               "DOUBLE_RECEIVE_MUST_CONTINUE",
@@ -2535,6 +2953,7 @@ export function dispatch(
         trickCleared,
       });
 
+      tickSeatStatusEffectsAfterTurn(state, command.seat, events);
       state.phase = "turn_advance";
       state.currentSeat = upcomingSeat;
       state.phase = "turn_play";
@@ -2945,6 +3364,137 @@ export function dispatch(
         prop: command.prop,
         cost,
       });
+      return { ok: true, state, events };
+    }
+
+    case "use_tactical_item": {
+      if (state.phase !== "turn_play" && state.phase !== "pending_resolve") {
+        return fail(currentState, "INVALID_PHASE", "出牌阶段开始后才能使用战术道具");
+      }
+      if (command.targetSeat === command.seat) {
+        return fail(currentState, "INVALID_TARGET", "不能对自己使用战术道具");
+      }
+      const sender = state.seats[command.seat];
+      const target = state.seats[command.targetSeat];
+      const itemId: TacticalItemId = command.item;
+      const def = TACTICAL_ITEM_DEFINITIONS[itemId];
+      if ((sender.itemInventory[itemId] ?? 0) <= 0) {
+        return fail(currentState, "ITEM_OUT_OF_STOCK", `仓库中没有【${def.nameZh}】，请先前往商店购买`);
+      }
+      if (target.hand.length === 0) {
+        return fail(currentState, "TARGET_NO_CARDS", "目标已无手牌");
+      }
+
+      sender.itemInventory[itemId] -= 1;
+      let affectedCardIds: CardId[] | null = null;
+      let affectedCount: number | undefined;
+
+      if (itemId === "fog_of_war") {
+        target.statusEffects.fogOfWar = {
+          turnsLeft: def.durationTurns,
+          revealedCardIds: [],
+          hintLocked: false,
+          sourceSeat: command.seat,
+        };
+        affectedCount = target.hand.length;
+      } else if (itemId === "dayun_truck") {
+        const pool = target.hand.map((c) => c.id);
+        let rng = state.rngState;
+        for (let i = pool.length - 1; i > 0; i -= 1) {
+          const [nextRng, randVal] = nextRandom(rng);
+          rng = nextRng;
+          const j = Math.floor(randVal * (i + 1));
+          const tmp = pool[i]!;
+          pool[i] = pool[j]!;
+          pool[j] = tmp;
+        }
+        state.rngState = rng;
+        const strikeCount = Math.max(1, Math.floor(pool.length * 0.5));
+        const dyingIds = pool.slice(0, strikeCount);
+        target.statusEffects.dayunTruck = {
+          turnsLeft: def.durationTurns,
+          dyingCardIds: dyingIds,
+          sourceSeat: command.seat,
+        };
+        affectedCardIds = dyingIds.slice();
+        affectedCount = dyingIds.length;
+      } else if (itemId === "zhang_xuefeng") {
+        target.statusEffects.zhangXuefeng = {
+          turnsLeft: def.durationTurns,
+          turnDurationMs: 10000,
+          sourceSeat: command.seat,
+        };
+      } else if (itemId === "troublemaker") {
+        const baseOrder = sortCardsDesc(target.hand).map((c) => c.id);
+        const shuffled = baseOrder.slice();
+        let rng = state.rngState;
+        for (let i = shuffled.length - 1; i > 0; i -= 1) {
+          const [nextRng, randVal] = nextRandom(rng);
+          rng = nextRng;
+          const j = Math.floor(randVal * (i + 1));
+          const tmp = shuffled[i]!;
+          shuffled[i] = shuffled[j]!;
+          shuffled[j] = tmp;
+        }
+        state.rngState = rng;
+        if (shuffled.length >= 2 && shuffled.every((id, idx) => id === baseOrder[idx])) {
+          const first = shuffled[0]!;
+          shuffled[0] = shuffled[shuffled.length - 1]!;
+          shuffled[shuffled.length - 1] = first;
+        }
+        target.statusEffects.troublemaker = {
+          turnsLeft: def.durationTurns,
+          shuffledOrder: shuffled,
+          sourceSeat: command.seat,
+        };
+        affectedCount = shuffled.length;
+      }
+
+      events.push({
+        type: "TACTICAL_ITEM_USED",
+        fromSeat: command.seat,
+        targetSeat: command.targetSeat,
+        item: itemId,
+        durationTurns: def.durationTurns,
+        affectedCardIds,
+        affectedCount,
+      });
+      return { ok: true, state, events };
+    }
+
+    case "turn_timeout": {
+      if (state.phase !== "turn_play") {
+        return fail(currentState, "INVALID_PHASE", "当前不在出牌阶段");
+      }
+      if (command.seat !== state.currentSeat) {
+        return fail(currentState, "NOT_YOUR_TURN", "当前不由该席位行动");
+      }
+      const seatState = state.seats[command.seat];
+      if (seatState.statusEffects.zhangXuefeng !== null && hasAnyLegalTurnPlay(state, command.seat)) {
+        eliminateSeatForZhangXuefeng(state, command.seat, "timeout_with_legal_move", events);
+        return { ok: true, state, events };
+      }
+      // If no legal play (or cannot beat), safely pass/skip turn
+      const upcomingSeat = stepSeat(command.seat, state.turnDirection);
+      let trickCleared = false;
+      if (state.tableCombo !== null) {
+        state.passCount += 1;
+        triggerSkillHook(state, "onPass", command.seat, events);
+        trickCleared = state.lastPlaySeat !== null && upcomingSeat === state.lastPlaySeat;
+        if (trickCleared) {
+          clearTrickState(state);
+        }
+      }
+      events.push({
+        type: "PASSED",
+        seat: command.seat,
+        trickCleared,
+      });
+      tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+      state.phase = "turn_advance";
+      state.currentSeat = upcomingSeat;
+      state.phase = "turn_play";
+      triggerSkillHook(state, "onTurn", upcomingSeat, events);
       return { ok: true, state, events };
     }
   }

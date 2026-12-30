@@ -14,7 +14,12 @@ import {
   hasAnyBeatingMove,
   type ComboRuleContext,
 } from "../combos.js";
-import { buildCaesarRuleContext, buildComboRuleContextFromView, getActiveBeatTarget } from "../engine.js";
+import {
+  buildCaesarRuleContext,
+  buildComboRuleContextFromView,
+  getActiveBeatTarget,
+  getPlayableHandCards,
+} from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
 import { CHARACTER_AI_POLICIES } from "./character-policies.js";
 import { MEDIUM_AI_POLICY } from "./trained-policy.js";
@@ -951,21 +956,62 @@ function choosePolicyAction(
 export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOptions): TurnDecision {
   const conservative = options?.conservative ?? false;
   const rng = options?.rng ?? Math.random;
-  const hand = view.myHand;
-  if (hand.length === 0) return { type: "pass" };
-
   const mySeat = view.seats[view.viewerSeat];
-  const personality = conservative
-    ? { ambition: 0, risk: 0, teamwork: 0, bombConservation: 0, skillDrive: 0 }
-    : getPersonality(view);
-  const isLead = view.tableCombo === null;
-  const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(view);
-  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : getPolicyForView(view, options);
+  const fx = mySeat.statusEffects;
+  const rawHand = view.myHand;
+  if (rawHand.length === 0) return { type: "pass" };
+
+  // Exclude near-death (濒死) cards struck by Dayun Truck
+  const hand = getPlayableHandCards(rawHand, fx.dayunTruck?.dyingCardIds);
+  if (hand.length === 0) {
+    return { type: "pass" };
+  }
+  const effectiveView: PlayerViewState = hand.length === rawHand.length ? view : { ...view, myHand: hand };
+  const isLead = effectiveView.tableCombo === null;
+  const ruleCtx: ComboRuleContext = buildComboRuleContextFromView(effectiveView);
 
   // Rachel pending draft pick MUST be resolved immediately
   if (mySeat.skillState.kind === "rachel" && mySeat.skillState.draftPool.length > 0) {
-    return { type: "rachel_pick", cardIds: decideRachelPick(view) };
+    return { type: "rachel_pick", cardIds: decideRachelPick(effectiveView) };
   }
+
+  // Fog of War blind play after the 1st free hint has been locked:
+  // AI only clearly sees revealed neighbors; otherwise attempts a realistic blind guess (which may miss!)
+  if (!conservative && options?.samplePolicy !== false && fx.fogOfWar?.hintLocked) {
+    const revealedSet = new Set(fx.fogOfWar.revealedCardIds);
+    const visibleCards = hand.filter((c) => revealedSet.has(c.id));
+    const beatTarget = getActiveBeatTarget(effectiveView, effectiveView.viewerSeat);
+    const visibleMoves =
+      visibleCards.length > 0
+        ? generateLegalMoves(visibleCards, isLead ? null : beatTarget, { maxMoves: 24, ruleCtx })
+        : [];
+    if (visibleMoves.length > 0) {
+      const chosenVisible = visibleMoves[0]!;
+      return { type: "play_cards", cardIds: chosenVisible.map((c) => c.id) };
+    }
+    if (!isLead && !fx.zhangXuefeng && rng() < 0.35) {
+      return { type: "pass" };
+    }
+    // Blind pick from fogged hand
+    const desiredCount = isLead
+      ? Math.min(hand.length, rng() < 0.6 ? 1 : 2)
+      : Math.min(hand.length, Math.max(1, beatTarget?.length ?? 1));
+    const pool = hand.slice();
+    const picked: CardId[] = [];
+    for (let i = 0; i < desiredCount && pool.length > 0; i += 1) {
+      const idx = Math.floor(rng() * pool.length);
+      picked.push(pool.splice(idx, 1)[0]!.id);
+    }
+    if (picked.length > 0) {
+      return { type: "play_cards", cardIds: picked };
+    }
+  }
+
+  const personality = conservative
+    ? { ambition: 0, risk: 0, teamwork: 0, bombConservation: 0, skillDrive: 0 }
+    : getPersonality(effectiveView);
+  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : getPolicyForView(effectiveView, options);
+  const viewForDecision = effectiveView;
 
   // Rachel proactive lead draw when leading with >= 4 cards and charges remaining
   if (
@@ -978,7 +1024,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
   ) {
     const skillFeature = [0, 0, 0, 0, 1, 0] as const;
     const activation = choosePolicyAction(
-      [0, 1.5 + getPersonality(view).skillDrive],
+      [0, 1.5 + getPersonality(viewForDecision).skillDrive],
       [[0, 0, 0, 0, 0, 0], skillFeature],
       options,
       policy,
@@ -1002,10 +1048,11 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     view.doubleReceive.completed === 1;
   const beatTarget = getActiveBeatTarget(view, view.viewerSeat);
 
-  // Teammate cooperation
+  // Teammate cooperation (disabled under Zhang Xuefeng mandatory-beat pressure!)
   if (
     !isLead &&
     !isDoubleReceiveSecond &&
+    !fx.zhangXuefeng &&
     view.lastPlaySeat !== null &&
     isSameTeam(view, view.viewerSeat, view.lastPlaySeat)
   ) {
@@ -1305,7 +1352,7 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
 
   // Black Joker active 【薛定谔的暗牌】: truth traps + smart bluffs (lead or follow, 1-5 cards)
   if (!conservative && !isDoubleReceiveFirst && !isDoubleReceiveSecond) {
-    const bluffDecision = tryBuildBlackJokerBluff(view, candidates, beatTarget, ruleCtx, isLead, rng);
+    const bluffDecision = tryBuildBlackJokerBluff(effectiveView, candidates, beatTarget, ruleCtx, isLead, rng);
     if (bluffDecision) {
       const activation = choosePolicyAction(
         [0, 7],
@@ -1364,20 +1411,25 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
       }
     }
 
-    if (!bestMove || (!conservative && bestScore < -22 && getOpponentMinHandCount(view) > 3)) {
+    if (!bestMove) {
       return { type: "pass" };
     }
-    if (conservative && bestScore < -35) {
+    if (!fx.zhangXuefeng && !conservative && bestScore < -22 && getOpponentMinHandCount(view) > 3) {
+      return { type: "pass" };
+    }
+    if (!fx.zhangXuefeng && conservative && bestScore < -35) {
       return { type: "pass" };
     }
     return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
   }
 
   const scoredMoves: Array<{ move: Card[]; score: number; baseScore: number; features: number[] }> = [];
+  const scrambleJitter = !conservative && options?.samplePolicy !== false && fx.troublemaker !== null;
   for (const move of candidates) {
     const combo = analyzeCombo(move, ruleCtx);
     if (!combo) continue;
-    const baseScore = scoreMove(hand, move, combo, view, isLead, conservative);
+    const rawBaseScore = scoreMove(hand, move, combo, view, isLead, conservative);
+    const baseScore = scrambleJitter ? rawBaseScore + (rng() - 0.5) * 18 : rawBaseScore;
     const features = extractMoveFeatures(hand, move, combo, view);
     scoredMoves.push({
       move,
@@ -1411,6 +1463,17 @@ export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOpti
     const passThreshold = conservative
       ? -12
       : (opponentDanger ? -65 : -24) + personality.risk * 8;
+    if (fx.zhangXuefeng !== null) {
+      // Zhang Xuefeng: must beat if able! Only under high pressure (would have passed + sampling enabled)
+      // does AI occasionally panic under the 10s clock and slip up.
+      if (!conservative && options?.samplePolicy !== false && bestScore < passThreshold) {
+        const panicChance = fx.troublemaker !== null ? 0.28 : 0.14;
+        if (rng() < panicChance) {
+          return { type: "pass" };
+        }
+      }
+      return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
+    }
     if (bestScore < passThreshold) {
       return { type: "pass" };
     }

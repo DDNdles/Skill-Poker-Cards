@@ -7,6 +7,7 @@ import type {
   PlayerViewState,
   RoundLimit,
   SeatIndex,
+  TacticalItemInventory,
 } from "@skill-poker/game-core";
 
 export interface SessionTimerInfo {
@@ -47,6 +48,7 @@ export interface SessionRoomInfo {
 export interface SessionConnectOptions {
   readonly roundLimit?: RoundLimit;
   readonly startingChips?: number;
+  readonly startingInventory?: Readonly<Partial<TacticalItemInventory>>;
   readonly action?: "create" | "join" | "quick" | "reconnect";
   readonly roomCode?: string;
   readonly characterId?: PlayableCharacterId;

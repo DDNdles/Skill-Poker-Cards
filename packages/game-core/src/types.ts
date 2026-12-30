@@ -38,6 +38,169 @@ export interface Card {
 
 export type SeatIndex = 0 | 1 | 2;
 
+export type TacticalItemId =
+  | "fog_of_war"
+  | "dayun_truck"
+  | "zhang_xuefeng"
+  | "troublemaker";
+
+export const TACTICAL_ITEM_IDS: readonly TacticalItemId[] = [
+  "fog_of_war",
+  "dayun_truck",
+  "zhang_xuefeng",
+  "troublemaker",
+] as const;
+
+export interface TacticalItemDefinition {
+  readonly id: TacticalItemId;
+  readonly nameZh: string;
+  readonly shortNameZh: string;
+  readonly price: number;
+  readonly dailyLimit: number;
+  readonly durationTurns: number;
+  readonly tagline: string;
+  readonly summary: string;
+}
+
+export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, TacticalItemDefinition>> = Object.freeze({
+  fog_of_war: {
+    id: "fog_of_war",
+    nameZh: "战争迷雾",
+    shortNameZh: "迷雾",
+    price: 2000,
+    dailyLimit: 3,
+    durationTurns: 3,
+    tagline: "全手牌蒙雾 · 盲出揭邻 · 首出扣提示",
+    summary:
+      "丢向指定对手，持续 3 回合：遮蔽其全部手牌。目标可任意点选盲出，若牌型不合法则浪费本次机会视为不要；首次出牌前可使用提示，成功出牌 1 次后扣除提示键，且每次成功出牌后左右相邻手牌解除迷雾。",
+  },
+  dayun_truck: {
+    id: "dayun_truck",
+    nameZh: "大运",
+    shortNameZh: "大运",
+    price: 1500,
+    dailyLimit: 3,
+    durationTurns: 2,
+    tagline: "随机撞击 50% 手牌濒死 · 禁出 2 回合",
+    summary:
+      "指定一名对手释放大运重卡，随机撞击其 50% 手牌进入濒死状态；濒死手牌无法打出，持续 2 回合后恢复。",
+  },
+  zhang_xuefeng: {
+    id: "zhang_xuefeng",
+    nameZh: "张雪峰",
+    shortNameZh: "张雪峰",
+    price: 2000,
+    dailyLimit: 3,
+    durationTurns: 3,
+    tagline: "跑得快必接 · 扣提示 · 10 秒倒计时 · 漏出即淘汰",
+    summary:
+      "对指定对手使用，持续 3 回合：强制有牌必接（跑得快规则），扣除提示键且出牌倒计时缩短至 10 秒；只要有一次能出却未出（过牌或超时），直接淘汰输掉本局！",
+  },
+  troublemaker: {
+    id: "troublemaker",
+    nameZh: "捣蛋鬼",
+    shortNameZh: "捣蛋鬼",
+    price: 2000,
+    dailyLimit: 3,
+    durationTurns: 4,
+    tagline: "随机打乱手牌顺序 · 扣提示 · 持续 4 回合",
+    summary:
+      "对指定对手使用，持续 4 回合：彻底打乱其已整理的手牌为随机排序，并扣除提示键，结束后自动恢复理牌。",
+  },
+});
+
+export type TacticalItemInventory = Record<TacticalItemId, number>;
+
+export function createEmptyItemInventory(): TacticalItemInventory {
+  return {
+    fog_of_war: 0,
+    dayun_truck: 0,
+    zhang_xuefeng: 0,
+    troublemaker: 0,
+  };
+}
+
+export function normalizeItemInventory(
+  input?: Readonly<Partial<Record<TacticalItemId, number>>> | null,
+): TacticalItemInventory {
+  const out = createEmptyItemInventory();
+  if (!input) return out;
+  for (const id of TACTICAL_ITEM_IDS) {
+    const raw = input[id];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      out[id] = Math.min(99, Math.floor(raw));
+    }
+  }
+  return out;
+}
+
+export interface FogOfWarEffectState {
+  turnsLeft: number;
+  /** Hand card IDs cleared of fog (left & right neighbors of played cards) */
+  revealedCardIds: CardId[];
+  /** True after the victim succeeds in playing at least 1 hand under this fog */
+  hintLocked: boolean;
+  readonly sourceSeat: SeatIndex;
+}
+
+export interface DayunTruckEffectState {
+  turnsLeft: number;
+  /** Card IDs knocked into near-death (濒死) state and unplayable while active */
+  dyingCardIds: CardId[];
+  readonly sourceSeat: SeatIndex;
+}
+
+export interface ZhangXuefengEffectState {
+  turnsLeft: number;
+  readonly turnDurationMs: 10000;
+  readonly sourceSeat: SeatIndex;
+}
+
+export interface TroublemakerEffectState {
+  turnsLeft: number;
+  /** Randomized hand display order */
+  shuffledOrder: CardId[];
+  readonly sourceSeat: SeatIndex;
+}
+
+export interface SeatStatusEffects {
+  fogOfWar: FogOfWarEffectState | null;
+  dayunTruck: DayunTruckEffectState | null;
+  zhangXuefeng: ZhangXuefengEffectState | null;
+  troublemaker: TroublemakerEffectState | null;
+}
+
+export function createEmptySeatStatusEffects(): SeatStatusEffects {
+  return {
+    fogOfWar: null,
+    dayunTruck: null,
+    zhangXuefeng: null,
+    troublemaker: null,
+  };
+}
+
+export interface PublicSeatStatusEffectsView {
+  readonly fogOfWar: {
+    readonly turnsLeft: number;
+    readonly hintLocked: boolean;
+    /** Owner-only list of revealed card IDs; always empty for opponents */
+    readonly revealedCardIds: readonly CardId[];
+  } | null;
+  readonly dayunTruck: {
+    readonly turnsLeft: number;
+    readonly dyingCount: number;
+    /** Owner-only list of near-death card IDs; always empty for opponents */
+    readonly dyingCardIds: readonly CardId[];
+  } | null;
+  readonly zhangXuefeng: {
+    readonly turnsLeft: number;
+    readonly turnDurationMs: 10000;
+  } | null;
+  readonly troublemaker: {
+    readonly turnsLeft: number;
+  } | null;
+}
+
 export type CharacterId =
   | "lahire"
   | "caesar"
@@ -359,6 +522,8 @@ export interface SeatState {
   hand: Card[];
   score: number;
   skillState: CharacterSkillState;
+  itemInventory: TacticalItemInventory;
+  statusEffects: SeatStatusEffects;
   reactionMode: ReactionMode;
   playedHandsCount: number;
   turnResponseCount: number;
@@ -386,6 +551,8 @@ export interface RoundSettlement {
   readonly winnerSide: TeamSide;
   readonly winnerSeat: SeatIndex;
   readonly surrenderedBy?: SeatIndex | null;
+  readonly eliminatedBy?: SeatIndex | null;
+  readonly eliminationReason?: "zhang_xuefeng" | null;
   readonly baseScore: number;
   readonly bid: number;
   readonly bombCount: number;
@@ -743,6 +910,44 @@ export type GameEvent =
       readonly cost: number;
     }
   | {
+      readonly type: "TACTICAL_ITEM_USED";
+      readonly fromSeat: SeatIndex;
+      readonly targetSeat: SeatIndex;
+      readonly item: TacticalItemId;
+      readonly durationTurns: number;
+      /** Exact struck card IDs (for targetSeat only; sanitized to null for other seats) */
+      readonly affectedCardIds?: readonly CardId[] | null;
+      readonly affectedCount?: number;
+    }
+  | {
+      readonly type: "FOG_PLAY_FAILED";
+      readonly seat: SeatIndex;
+      readonly reason: string;
+      readonly attemptedCount: number;
+      readonly wasLead: boolean;
+      readonly trickCleared: boolean;
+    }
+  | {
+      readonly type: "FOG_NEIGHBORS_REVEALED";
+      readonly seat: SeatIndex;
+      /** Owner-only newly revealed card IDs; sanitized to null for other seats */
+      readonly revealedCardIds: readonly CardId[] | null;
+      readonly revealedCount: number;
+      readonly hintLockedNow: boolean;
+    }
+  | {
+      readonly type: "SEAT_ELIMINATED";
+      readonly seat: SeatIndex;
+      readonly sourceSeat: SeatIndex;
+      readonly reason: "zhang_xuefeng";
+      readonly cause: "passed_with_legal_move" | "timeout_with_legal_move" | "fog_miss_with_legal_move";
+    }
+  | {
+      readonly type: "TACTICAL_EFFECT_EXPIRED";
+      readonly seat: SeatIndex;
+      readonly item: TacticalItemId;
+    }
+  | {
       readonly type: "ROUND_SETTLED";
       readonly settlement: RoundSettlement;
     };
@@ -781,6 +986,8 @@ export type GameCommand =
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }
   | { readonly type: "set_reaction_mode"; readonly seat: SeatIndex; readonly mode: ReactionMode }
   | { readonly type: "throw_prop"; readonly seat: SeatIndex; readonly targetSeat: SeatIndex; readonly prop: TablePropKind }
+  | { readonly type: "use_tactical_item"; readonly seat: SeatIndex; readonly targetSeat: SeatIndex; readonly item: TacticalItemId }
+  | { readonly type: "turn_timeout"; readonly seat: SeatIndex }
   | { readonly type: "rematch"; readonly seed?: number; readonly skipDraft?: boolean };
 
 export interface DispatchError {
@@ -806,6 +1013,7 @@ export interface PublicSeatView {
   readonly score: number;
   readonly role: "landlord" | "farmer" | null;
   readonly skillState: CharacterSkillState;
+  readonly statusEffects: PublicSeatStatusEffectsView;
 }
 
 export type PublicPendingResolveView =
@@ -867,6 +1075,9 @@ export interface PlayerViewState {
   readonly bidTieFloor: number;
   readonly doubleChoices: readonly [DoubleFactor | null, DoubleFactor | null, DoubleFactor | null];
   readonly myHand: readonly Card[];
+  readonly myItemInventory: TacticalItemInventory;
+  readonly myHintLocked: boolean;
+  readonly myTurnDurationMs: number | null;
   readonly myReactionMode: ReactionMode;
   readonly myMatchResponseMuted: boolean;
   readonly myLastLeadKind: ComboKind | null;
