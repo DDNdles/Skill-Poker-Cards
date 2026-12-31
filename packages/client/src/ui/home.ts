@@ -1,32 +1,38 @@
 import {
+  SHOP_ITEM_DEFINITIONS,
+  SHOP_ITEM_IDS,
   TACTICAL_ITEM_DEFINITIONS,
-  TACTICAL_ITEM_IDS,
   getCharacterDefinition,
   standardRoundLimit,
   type RoundLimit,
+  type ShopItemId,
   type TacticalItemId,
   type TacticalItemInventory,
 } from "@skill-poker/game-core";
 import {
   DAILY_CHIPS,
   DeviceAccount,
-  buyTacticalItem,
+  buyShopItem,
   checkIn,
-  consumeTacticalItem,
+  consumeItem,
   getDailyRemainingQuota,
   getInventory,
+  getMaxHoldRemaining,
   getTotalInventoryCount,
   localDay,
+  recordDirectBuyAndUse,
   tally,
   type MatchRecord,
 } from "../session/account.js";
 import { PaperSound } from "../paper/sound.js";
 
-const ITEM_ICON_SYMBOL: Readonly<Record<TacticalItemId, string>> = {
+const ITEM_ICON_SYMBOL: Readonly<Record<ShopItemId, string>> = {
   fog_of_war: "#item-fog",
   dayun_truck: "#item-dayun",
   zhang_xuefeng: "#item-zxf",
   troublemaker: "#item-troublemaker",
+  egg: "#item-egg",
+  cappuccino: "#item-cappuccino",
 };
 
 function bindLightDismissFallback(dialog: HTMLDialogElement): void {
@@ -90,6 +96,7 @@ export class HomeMenu {
   private readonly stopped = document.querySelector<HTMLElement>(".exit-screen")!;
   private readonly warehouseBadge = document.querySelector<HTMLElement>("#home-warehouse-badge")!;
   private midnight?: number;
+  private shopFeedbackTimer?: number;
 
   roundLimit: RoundLimit = 5;
   playMode: MatchRecord["mode"] = "local";
@@ -196,8 +203,18 @@ export class HomeMenu {
     void this.account.update(p => ({ ...p, chips: Math.max(0, p.chips - cost) })).then(() => this.renderAccount());
   }
 
-  consumeItem(item: TacticalItemId): void {
-    void this.account.update(p => consumeTacticalItem(p, item)).then(() => this.renderAccount());
+  getDailyRemainingQuota(item: TacticalItemId): number {
+    return getDailyRemainingQuota(this.account.profile, item);
+  }
+
+  consumeItem(item: ShopItemId): void {
+    void this.account.update(p => consumeItem(p, item)).then(() => this.renderAccount());
+  }
+
+  recordDirectBuyAndUse(item: TacticalItemId): void {
+    const cost = TACTICAL_ITEM_DEFINITIONS[item].price;
+    this.balance -= cost;
+    void this.account.update(p => recordDirectBuyAndUse(p, item)).then(() => this.renderAccount());
   }
 
   async refresh(): Promise<void> {
@@ -226,6 +243,7 @@ export class HomeMenu {
   }
 
   private openShop(): void {
+    this.setShopFeedback("");
     this.renderShop();
     this.open(this.shopDialog);
   }
@@ -237,9 +255,15 @@ export class HomeMenu {
 
   private setShopFeedback(message: string, isError = false): void {
     const el = this.shopDialog.querySelector<HTMLElement>("#shop-feedback")!;
+    clearTimeout(this.shopFeedbackTimer);
     el.textContent = message;
     el.classList.toggle("is-error", isError);
     el.hidden = !message;
+    if (message) {
+      this.shopFeedbackTimer = window.setTimeout(() => {
+        el.hidden = true;
+      }, 2200);
+    }
   }
 
   private renderShop(): void {
@@ -250,64 +274,104 @@ export class HomeMenu {
     const grid = this.shopDialog.querySelector<HTMLElement>("#shop-grid")!;
     const cards: HTMLElement[] = [];
 
-    for (const id of TACTICAL_ITEM_IDS) {
-      const def = TACTICAL_ITEM_DEFINITIONS[id];
-      const remaining = getDailyRemainingQuota(profile, id, day);
+    for (const id of SHOP_ITEM_IDS) {
+      const def = SHOP_ITEM_DEFINITIONS[id];
       const owned = inv[id];
-      const canBuy = remaining > 0 && profile.chips >= def.price;
+      const holdRoom = getMaxHoldRemaining(profile, id);
+      const dailyRemaining = def.dailyLimit !== null ? getDailyRemainingQuota(profile, id as TacticalItemId, day) : null;
+      const canAfford = def.price === 0 || profile.chips >= def.price;
+      const canBuy = holdRoom > 0 && (dailyRemaining === null || dailyRemaining > 0) && canAfford;
+
+      const priceHtml =
+        def.price === 0
+          ? `<span class="item-price-free">免费</span>`
+          : `<svg class="paper" aria-hidden="true"><use href="#chips"/></svg><span>${number.format(def.price)}</span>`;
+
+      const typeBadge =
+        def.durationTurns !== null
+          ? `<span class="item-pill is-turn">${def.durationTurns} 回合</span>`
+          : `<span class="item-pill is-prop">互动道具</span>`;
+
+      const stockBadge =
+        def.dailyLimit === null
+          ? `<span class="item-pill is-stock">持有 ${owned}/${def.maxHold}</span>`
+          : `<span class="item-pill is-stock">持有 ${owned}</span>`;
+
+      const quotaText =
+        def.dailyLimit !== null
+          ? `今日 ${def.dailyLimit - (dailyRemaining ?? 0)}/${def.dailyLimit}`
+          : `最大持有 ${def.maxHold}`;
+
+      const quotaEmpty = holdRoom === 0 || dailyRemaining === 0;
+      const buyLabel =
+        holdRoom === 0
+          ? "持有已满"
+          : dailyRemaining === 0
+            ? "今日已满"
+            : !canAfford
+              ? "筹码不足"
+              : "购买";
+
+      const showBulk10 = def.dailyLimit === null;
+      const bulkQty = Math.min(10, holdRoom, def.price > 0 ? Math.floor(Math.max(0, profile.chips) / def.price) : 10);
+      const canBulk = showBulk10 && bulkQty >= 2;
 
       const card = document.createElement("article");
       card.className = `item-card item-card-${id}`;
       card.innerHTML = `
-        <div class="item-card-head">
+        <header class="item-card-head">
           <div class="item-card-icon">
             <svg class="paper" aria-hidden="true"><use href="${ITEM_ICON_SYMBOL[id]}"/></svg>
           </div>
           <div class="item-card-titles">
             <strong>${def.nameZh}</strong>
             <div class="item-card-badges">
-              <span class="item-pill is-turn">持续 ${def.durationTurns} 回合</span>
-              <span class="item-pill is-stock">仓库 ${owned}</span>
+              ${typeBadge}
+              ${stockBadge}
             </div>
           </div>
-          <div class="item-card-price">
-            <svg class="paper" aria-hidden="true"><use href="#chips"/></svg>
-            <span>${number.format(def.price)}</span>
-          </div>
-        </div>
+          <div class="item-card-price">${priceHtml}</div>
+        </header>
         <p class="item-card-desc">${def.summary}</p>
-        <div class="item-card-foot">
-          <span class="item-quota${remaining === 0 ? " is-empty" : ""}">今日限购 ${def.dailyLimit - remaining}/${def.dailyLimit}（剩 ${remaining}）</span>
-          <button type="button" class="paper-btn ${canBuy ? "primary" : "ghost"} item-buy-btn"${canBuy ? "" : " disabled"}>
-            ${remaining === 0 ? "今日已达上限" : profile.chips < def.price ? "筹码不足" : "购买"}
-          </button>
-        </div>
+        <footer class="item-card-foot">
+          <span class="item-quota${quotaEmpty ? " is-empty" : ""}">${quotaText}</span>
+          <div class="item-buy-actions">
+            ${showBulk10 ? `<button type="button" class="paper-btn ghost item-buy-btn item-buy-bulk"${canBulk ? "" : " disabled"}>+${bulkQty >= 2 ? bulkQty : 10}</button>` : ""}
+            <button type="button" class="paper-btn ${canBuy ? "primary" : "ghost"} item-buy-btn item-buy-one"${canBuy ? "" : " disabled"}>
+              ${buyLabel}
+            </button>
+          </div>
+        </footer>
       `;
-      const btn = card.querySelector<HTMLButtonElement>(".item-buy-btn")!;
-      btn.addEventListener("click", () => void this.handlePurchase(id));
+      card.querySelector<HTMLButtonElement>(".item-buy-one")!.addEventListener("click", () => {
+        void this.handlePurchase(id, 1);
+      });
+      card.querySelector<HTMLButtonElement>(".item-buy-bulk")?.addEventListener("click", () => {
+        void this.handlePurchase(id, 10);
+      });
       cards.push(card);
     }
 
     grid.replaceChildren(...cards);
   }
 
-  private async handlePurchase(item: TacticalItemId): Promise<void> {
-    let outcome: ReturnType<typeof buyTacticalItem> | null = null;
+  private async handlePurchase(item: ShopItemId, quantity = 1): Promise<void> {
+    let outcome: ReturnType<typeof buyShopItem> | null = null;
     await this.account.update((current) => {
-      outcome = buyTacticalItem(current, item);
+      outcome = buyShopItem(current, item, quantity);
       return outcome.ok ? outcome.profile : current;
     });
     this.renderAccount();
     if (!outcome) return;
-    const res = outcome as ReturnType<typeof buyTacticalItem>;
+    const res = outcome as ReturnType<typeof buyShopItem>;
     if (!res.ok) {
       PaperSound.play("ui_invalid");
       this.setShopFeedback(res.message, true);
       return;
     }
-    const def = TACTICAL_ITEM_DEFINITIONS[item];
+    const def = SHOP_ITEM_DEFINITIONS[item];
     PaperSound.play("shop_buy");
-    this.setShopFeedback(`已购入【${def.nameZh}】×1，已存入仓库！`, false);
+    this.setShopFeedback(`已购入【${def.nameZh}】×${res.quantity}，已存入仓库`, false);
   }
 
   private renderWarehouse(): void {
@@ -318,25 +382,26 @@ export class HomeMenu {
     const grid = this.warehouseDialog.querySelector<HTMLElement>("#warehouse-grid")!;
     const cards: HTMLElement[] = [];
 
-    for (const id of TACTICAL_ITEM_IDS) {
-      const def = TACTICAL_ITEM_DEFINITIONS[id];
+    for (const id of SHOP_ITEM_IDS) {
+      const def = SHOP_ITEM_DEFINITIONS[id];
       const count = inv[id];
       const card = document.createElement("article");
       card.className = `item-card item-card-${id}${count === 0 ? " is-zero" : ""}`;
+      const badge =
+        def.durationTurns !== null
+          ? `<span class="item-pill is-turn">${def.durationTurns} 回合</span>`
+          : `<span class="item-pill is-prop">最大 ${def.maxHold}</span>`;
       card.innerHTML = `
-        <div class="item-card-head">
+        <header class="item-card-head">
           <div class="item-card-icon">
             <svg class="paper" aria-hidden="true"><use href="${ITEM_ICON_SYMBOL[id]}"/></svg>
           </div>
           <div class="item-card-titles">
             <strong>${def.nameZh}</strong>
-            <div class="item-card-badges">
-              <span class="item-pill is-turn">持续 ${def.durationTurns} 回合</span>
-              <span class="item-pill">${def.tagline}</span>
-            </div>
+            <div class="item-card-badges">${badge}</div>
           </div>
           <div class="warehouse-qty${count > 0 ? " has-stock" : ""}">×${count}</div>
-        </div>
+        </header>
         <p class="item-card-desc">${def.summary}</p>
       `;
       cards.push(card);

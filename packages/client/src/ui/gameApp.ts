@@ -1,6 +1,8 @@
 import {
   CHARACTER_REGISTRY,
   CHARLES_DECREES,
+  SHOP_ITEM_DEFINITIONS,
+  SHOP_ITEM_IDS,
   TABLE_PROP_COSTS,
   TACTICAL_ITEM_DEFINITIONS,
   TACTICAL_ITEM_IDS,
@@ -37,6 +39,7 @@ import {
   type GameEvent,
   type NormalCardRank,
   type PlayableCharacterId,
+  type ShopItemId,
   type TablePropKind,
   type TacticalItemId,
   type PlayerViewState,
@@ -120,11 +123,13 @@ interface BluffDraftState {
   mainRank: number;
 }
 
-const TACTICAL_ITEM_ICON_SYMBOL: Readonly<Record<TacticalItemId, string>> = {
+const SHOP_ITEM_ICON_SYMBOL: Readonly<Record<ShopItemId, string>> = {
   fog_of_war: "#item-fog",
   dayun_truck: "#item-dayun",
   zhang_xuefeng: "#item-zxf",
   troublemaker: "#item-troublemaker",
+  egg: "#item-egg",
+  cappuccino: "#item-cappuccino",
 };
 
 const ZONE_DEPTHS: Record<CardZone, number> = {
@@ -1498,9 +1503,20 @@ export class SkillPokerApp {
           const viewerSeat = this.snapshot?.viewerSeat ?? 0;
           const fromSide = this.getRelativeSeatKey(event.fromSeat);
           const toSide = this.getRelativeSeatKey(event.targetSeat);
-          if (event.fromSeat === viewerSeat && event.cost > 0 && this.home) {
-            this.home.spendChips(event.cost);
-            this.updateSeatScore("player", this.home.balance);
+          if (event.fromSeat === viewerSeat && this.home) {
+            if (event.fromInventory) {
+              this.home.consumeItem(event.prop);
+            } else if (event.cost > 0) {
+              this.home.spendChips(event.cost);
+              this.updateSeatScore("player", this.home.balance);
+            }
+          } else if (event.fromSeat !== viewerSeat) {
+            this.showSeatBubbleByAbsoluteSeat(
+              event.fromSeat,
+              event.prop === "egg" ? "吃我一蛋！" : "请喝卡布奇诺！",
+              1600,
+              event.prop === "cappuccino",
+            );
           }
           this.vfx.playPropThrow(event.prop, fromSide, toSide);
           const targetBust = document.querySelector<HTMLElement>(`[data-seat="${toSide}"] .bust`);
@@ -1527,7 +1543,12 @@ export class SkillPokerApp {
           const toLabel = this.getRelativeLabelForSeat(event.targetSeat);
           const def = TACTICAL_ITEM_DEFINITIONS[event.item];
           if (event.fromSeat === viewerSeat && this.home) {
-            this.home.consumeItem(event.item);
+            if (event.purchased) {
+              this.home.recordDirectBuyAndUse(event.item);
+              this.updateSeatScore("player", this.home.balance);
+            } else {
+              this.home.consumeItem(event.item);
+            }
           }
           this.vfx.playTacticalItem(event.item, fromSide, toSide, {
             affectedCount: event.affectedCount,
@@ -1549,14 +1570,15 @@ export class SkillPokerApp {
           }
           const detail =
             event.item === "fog_of_war"
-              ? `手牌蒙雾 ${event.durationTurns} 回合`
+              ? `蒙雾 ${event.durationTurns} 回合`
               : event.item === "dayun_truck"
-                ? `${event.affectedCount ?? 0} 张手牌撞至濒死（${event.durationTurns} 回合）`
+                ? `${event.affectedCount ?? 0} 张濒死（${event.durationTurns} 回合）`
                 : event.item === "zhang_xuefeng"
-                  ? `10 秒必接 · 扣提示（${event.durationTurns} 回合）`
-                  : `手牌随机打乱 · 扣提示（${event.durationTurns} 回合）`;
+                  ? `10 秒必接（${event.durationTurns} 回合）`
+                  : `打乱手牌（${event.durationTurns} 回合）`;
           this.showSeatBubbleByAbsoluteSeat(event.targetSeat, `中了【${def.nameZh}】！`, 2400, true);
-          this.showToast(`${fromLabel}对${toLabel}释放【${def.nameZh}】：${detail}`, 3200);
+          const spentNote = event.purchased && event.cost ? `花 ${event.cost.toLocaleString("zh-CN")} 筹码` : "";
+          this.showToast(`${fromLabel}${spentNote}对${toLabel}丢【${def.nameZh}】：${detail}`, 3200);
           break;
         }
         case "FOG_PLAY_FAILED": {
@@ -2388,7 +2410,7 @@ export class SkillPokerApp {
     const showItemBag = !this.spectateMode && this.screen === "table";
     this.itemBagBtn.hidden = !showItemBag;
     if (showItemBag) {
-      const totalItems = TACTICAL_ITEM_IDS.reduce((sum, id) => sum + (snapshot.myItemInventory[id] ?? 0), 0);
+      const totalItems = SHOP_ITEM_IDS.reduce((sum, id) => sum + (snapshot.myItemInventory[id] ?? 0), 0);
       this.tableBagCountEl.textContent = String(totalItems);
       if (!this.tableItemBagEl.hidden) this.renderTableItemBag();
     } else {
@@ -2888,25 +2910,25 @@ export class SkillPokerApp {
     const myFx = selfSeat.statusEffects;
     if (myFx.fogOfWar) {
       pills.push({
-        text: `战争迷雾（剩 ${myFx.fogOfWar.turnsLeft} 回合）：可盲出，成功出牌揭露左右邻牌${myFx.fogOfWar.hintLocked ? " · 提示已扣" : " · 首次可点提示"}`,
+        text: `迷雾（剩 ${myFx.fogOfWar.turnsLeft} 回合）：盲出揭邻${myFx.fogOfWar.hintLocked ? " · 提示已扣" : " · 首出可提示"}`,
         tone: "ink",
       });
     }
     if (myFx.dayunTruck) {
       pills.push({
-        text: `大运撞击（剩 ${myFx.dayunTruck.turnsLeft} 回合）：${myFx.dayunTruck.dyingCount} 张手牌濒死禁出`,
+        text: `大运（剩 ${myFx.dayunTruck.turnsLeft} 回合）：${myFx.dayunTruck.dyingCount} 张濒死禁出`,
         tone: "alert",
       });
     }
     if (myFx.zhangXuefeng) {
       pills.push({
-        text: `张雪峰（剩 ${myFx.zhangXuefeng.turnsLeft} 回合）：10 秒必接 · 提示已扣 · 能出不出直接淘汰`,
+        text: `张雪峰（剩 ${myFx.zhangXuefeng.turnsLeft} 回合）：10 秒必接 · 漏出淘汰`,
         tone: "alert",
       });
     }
     if (myFx.troublemaker) {
       pills.push({
-        text: `捣蛋鬼（剩 ${myFx.troublemaker.turnsLeft} 回合）：手牌随机打乱 · 提示已扣`,
+        text: `捣蛋鬼（剩 ${myFx.troublemaker.turnsLeft} 回合）：手牌打乱 · 提示已扣`,
         tone: "ink",
       });
     }
@@ -4570,24 +4592,31 @@ export class SkillPokerApp {
     this.heroInspectorEl.hidden = true;
   }
 
-  private throwPropAtInspected(prop: TablePropKind): void {
-    if (this.spectateMode || !this.snapshot || !this.inspectedSeat || this.inspectedSeat === "player") return;
+  private throwPropAtSeat(targetSeat: SeatIndex, prop: TablePropKind): void {
+    if (this.spectateMode || !this.snapshot || this.snapshot.phase === "character_select") return;
     const now = Date.now();
     if (now - this.lastPropThrowAt < 650) return;
 
-    const rel = getRelativeSeats(this.snapshot.viewerSeat);
-    const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
+    const stock = this.snapshot.myItemInventory[prop] ?? 0;
     const cost = TABLE_PROP_COSTS[prop];
     const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
-    if (cost > 0 && availableScore < cost) {
+    if (stock <= 0 && cost > 0 && availableScore < cost) {
       PaperSound.play("ui_invalid");
-      this.showToast(`积分不足（需要 ${cost} 积分）`, 1800);
+      this.showToast(`筹码不足（需要 ${cost} 筹码）`, 1800);
       return;
     }
 
     this.lastPropThrowAt = now;
     this.closeHeroInspector();
+    this.closeTableItemBag();
     void this.dispatchAction({ type: "throw_prop", targetSeat, prop });
+  }
+
+  private throwPropAtInspected(prop: TablePropKind): void {
+    if (this.spectateMode || !this.snapshot || !this.inspectedSeat || this.inspectedSeat === "player") return;
+    const rel = getRelativeSeats(this.snapshot.viewerSeat);
+    const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
+    this.throwPropAtSeat(targetSeat, prop);
   }
 
   private useTacticalItemAtSeat(targetSeat: SeatIndex, item: TacticalItemId): void {
@@ -4602,16 +4631,31 @@ export class SkillPokerApp {
 
     const count = this.snapshot.myItemInventory[item] ?? 0;
     const def = TACTICAL_ITEM_DEFINITIONS[item];
-    if (count <= 0) {
-      PaperSound.play("ui_invalid");
-      this.showToast(`仓库中没有【${def.nameZh}】，请先在首页商店购买`, 2200);
-      return;
+    const buyIfEmpty = count <= 0;
+    if (buyIfEmpty) {
+      const dailyRemaining = this.home ? this.home.getDailyRemainingQuota(item) : def.dailyLimit;
+      if (dailyRemaining <= 0) {
+        PaperSound.play("ui_invalid");
+        this.showToast(`【${def.nameZh}】今日限购 ${def.dailyLimit} 个`, 2200);
+        return;
+      }
+      const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
+      if (availableScore < def.price) {
+        PaperSound.play("ui_invalid");
+        this.showToast(`筹码不足（直购【${def.nameZh}】需 ${def.price.toLocaleString("zh-CN")} 筹码）`, 2200);
+        return;
+      }
     }
 
     this.lastPropThrowAt = now;
     this.closeHeroInspector();
     this.closeTableItemBag();
-    void this.dispatchAction({ type: "use_tactical_item", targetSeat, item });
+    void this.dispatchAction({
+      type: "use_tactical_item",
+      targetSeat,
+      item,
+      ...(buyIfEmpty ? { buyIfEmpty: true } : {}),
+    });
   }
 
   private toggleTableItemBag(): void {
@@ -4636,21 +4680,45 @@ export class SkillPokerApp {
     if (!this.snapshot) return;
     const rel = getRelativeSeats(this.snapshot.viewerSeat);
     const inPlay = this.snapshot.phase === "turn_play" || this.snapshot.phase === "pending_resolve";
+    const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
     this.tableItemBagHintEl.textContent = inPlay
-      ? "点击「左家」或「右家」立即向对应对手释放道具"
-      : "待发牌进入出牌阶段后即可向对手释放仓库道具";
+      ? "有库存优先消耗库存，无库存也可扣筹码直购丢给对手"
+      : "互动道具随时可用，战术道具在出牌阶段可用";
 
     const rows: HTMLElement[] = [];
-    for (const id of TACTICAL_ITEM_IDS) {
-      const def = TACTICAL_ITEM_DEFINITIONS[id];
+    for (const id of SHOP_ITEM_IDS) {
+      const def = SHOP_ITEM_DEFINITIONS[id];
       const count = this.snapshot.myItemInventory[id] ?? 0;
-      const canUse = inPlay && count > 0;
+      const isTactical = def.category === "tactical";
+      const dailyRemaining = isTactical
+        ? this.home
+          ? this.home.getDailyRemainingQuota(id as TacticalItemId)
+          : (def.dailyLimit ?? 3)
+        : null;
+      const canDirectBuy =
+        count === 0 &&
+        (dailyRemaining === null || dailyRemaining > 0) &&
+        (def.price === 0 || availableScore >= def.price);
+      const canUse = (isTactical ? inPlay : this.snapshot.phase !== "character_select") && (count > 0 || canDirectBuy);
+
+      const badgeText =
+        count > 0
+          ? `×${count}`
+          : dailyRemaining === 0
+            ? "今日已满"
+            : def.price === 0
+              ? "免费直丢"
+              : availableScore >= def.price
+                ? `直购 ${def.price.toLocaleString("zh-CN")}`
+                : `需 ${def.price.toLocaleString("zh-CN")}`;
+      const badgeClass = count > 0 ? "" : canDirectBuy ? "is-direct" : "is-zero";
+
       const row = document.createElement("div");
-      row.className = `bag-item-row${count === 0 ? " is-empty" : ""}`;
+      row.className = `bag-item-row${!canUse ? " is-empty" : ""}`;
       row.innerHTML = `
-        <svg class="bag-item-icon paper" aria-hidden="true"><use href="${TACTICAL_ITEM_ICON_SYMBOL[id]}"/></svg>
+        <svg class="bag-item-icon paper" aria-hidden="true"><use href="${SHOP_ITEM_ICON_SYMBOL[id]}"/></svg>
         <div class="bag-item-info">
-          <strong>${def.nameZh}<em class="${count === 0 ? "is-zero" : ""}">×${count}</em></strong>
+          <strong>${def.nameZh}<em class="${badgeClass}">${badgeText}</em></strong>
           <small title="${def.summary}">${def.tagline}</small>
         </div>
         <div class="bag-item-targets">
@@ -4659,10 +4727,12 @@ export class SkillPokerApp {
         </div>
       `;
       row.querySelector<HTMLButtonElement>('[data-bag-target="left"]')?.addEventListener("click", () => {
-        this.useTacticalItemAtSeat(rel.left, id);
+        if (isTactical) this.useTacticalItemAtSeat(rel.left, id as TacticalItemId);
+        else this.throwPropAtSeat(rel.left, id as TablePropKind);
       });
       row.querySelector<HTMLButtonElement>('[data-bag-target="right"]')?.addEventListener("click", () => {
-        this.useTacticalItemAtSeat(rel.right, id);
+        if (isTactical) this.useTacticalItemAtSeat(rel.right, id as TacticalItemId);
+        else this.throwPropAtSeat(rel.right, id as TablePropKind);
       });
       rows.push(row);
     }
@@ -4799,12 +4869,25 @@ export class SkillPokerApp {
       !this.spectateMode && this.inspectedSeat !== "player" && this.snapshot.phase !== "character_select";
     propsWrap.hidden = !canThrowProps;
     if (canThrowProps) {
-      const capBtn = queryRequired<HTMLButtonElement>("#btn-throw-cappuccino");
       const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
+      const eggQty = this.snapshot.myItemInventory.egg ?? 0;
+      const capQty = this.snapshot.myItemInventory.cappuccino ?? 0;
+      const eggCostEl = queryRequired<HTMLElement>("#inspector-egg-cost");
+      eggCostEl.textContent = eggQty > 0 ? `库存 ×${eggQty}` : "免费直丢";
+
+      const capBtn = queryRequired<HTMLButtonElement>("#btn-throw-cappuccino");
+      const capCostEl = queryRequired<HTMLElement>("#inspector-cap-cost");
       const capCost = TABLE_PROP_COSTS.cappuccino;
-      const canAffordCap = availableScore >= capCost;
-      capBtn.disabled = !canAffordCap;
-      capBtn.title = canAffordCap ? `消耗 ${capCost} 积分请对方喝卡布奇诺` : `积分不足（需要 ${capCost} 积分）`;
+      const canUseCap = capQty > 0 || availableScore >= capCost;
+      capBtn.disabled = !canUseCap;
+      capCostEl.textContent = capQty > 0 ? `库存 ×${capQty}` : `直买 ${capCost}`;
+      capCostEl.classList.toggle("is-free", capQty > 0);
+      capBtn.title =
+        capQty > 0
+          ? `消耗仓库卡布奇诺库存（剩余 ${capQty}）`
+          : canUseCap
+            ? `扣 ${capCost} 筹码直接请喝卡布奇诺`
+            : `筹码不足（需要 ${capCost} 筹码）`;
 
       const inPlay = this.snapshot.phase === "turn_play" || this.snapshot.phase === "pending_resolve";
       const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
@@ -4812,21 +4895,35 @@ export class SkillPokerApp {
       for (const id of TACTICAL_ITEM_IDS) {
         const itemDef = TACTICAL_ITEM_DEFINITIONS[id];
         const qty = this.snapshot.myItemInventory[id] ?? 0;
-        const canCast = inPlay && qty > 0;
+        const dailyRemaining = this.home ? this.home.getDailyRemainingQuota(id) : itemDef.dailyLimit;
+        const canDirectBuy = qty === 0 && dailyRemaining > 0 && availableScore >= itemDef.price;
+        const canCast = inPlay && (qty > 0 || canDirectBuy);
+        const subText =
+          qty > 0
+            ? `库存 ×${qty}`
+            : dailyRemaining <= 0
+              ? "今日已满"
+              : availableScore >= itemDef.price
+                ? `直购 ${itemDef.price.toLocaleString("zh-CN")}`
+                : `需 ${itemDef.price.toLocaleString("zh-CN")}`;
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "inspector-tactical-btn";
+        btn.className = `inspector-tactical-btn${canDirectBuy ? " is-direct-buy" : ""}`;
         btn.disabled = !canCast;
         btn.title = !inPlay
-          ? "进入出牌阶段后方可使用"
-          : qty <= 0
-            ? `仓库库存不足，请前往首页商店购买（${itemDef.price} 筹码）`
-            : itemDef.summary;
+          ? `${itemDef.summary}（出牌阶段可用）`
+          : qty > 0
+            ? `${itemDef.summary}（消耗仓库库存）`
+            : dailyRemaining <= 0
+              ? `今日限购 ${itemDef.dailyLimit} 个已用完`
+              : availableScore >= itemDef.price
+                ? `${itemDef.summary}（扣 ${itemDef.price.toLocaleString("zh-CN")} 筹码直购释放，今日剩 ${dailyRemaining}/${itemDef.dailyLimit}）`
+                : `筹码不足（直购需 ${itemDef.price.toLocaleString("zh-CN")} 筹码）`;
         btn.innerHTML = `
-          <svg class="paper" aria-hidden="true"><use href="${TACTICAL_ITEM_ICON_SYMBOL[id]}"/></svg>
+          <svg class="paper" aria-hidden="true"><use href="${SHOP_ITEM_ICON_SYMBOL[id]}"/></svg>
           <span>
             <strong>${itemDef.nameZh}</strong>
-            <small>库存 ×${qty}</small>
+            <small>${subText}</small>
           </span>
         `;
         btn.addEventListener("click", () => this.useTacticalItemAtSeat(targetSeat, id));

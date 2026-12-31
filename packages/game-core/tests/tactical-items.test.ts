@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  SHOP_ITEM_DEFINITIONS,
   TACTICAL_ITEM_DEFINITIONS,
   createGameState,
+  decideAIItemAction,
   dispatch,
   getPlayableHandCards,
   projectStateForSeat,
@@ -66,27 +68,136 @@ function setupTurnPlay(seed = 20261230): GameState {
 }
 
 describe("tactical shop items (战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼)", () => {
-  it("defines exact shop prices, daily limits, and turn durations", () => {
+  it("defines exact shop prices, daily limits, maxHold caps, and turn durations", () => {
     expect(TACTICAL_ITEM_DEFINITIONS.fog_of_war).toMatchObject({
       price: 2000,
       dailyLimit: 3,
+      maxHold: 99,
       durationTurns: 3,
     });
     expect(TACTICAL_ITEM_DEFINITIONS.dayun_truck).toMatchObject({
       price: 1500,
       dailyLimit: 3,
+      maxHold: 99,
       durationTurns: 2,
     });
     expect(TACTICAL_ITEM_DEFINITIONS.zhang_xuefeng).toMatchObject({
       price: 2000,
       dailyLimit: 3,
+      maxHold: 99,
       durationTurns: 3,
     });
     expect(TACTICAL_ITEM_DEFINITIONS.troublemaker).toMatchObject({
       price: 2000,
       dailyLimit: 3,
+      maxHold: 99,
       durationTurns: 4,
     });
+    expect(SHOP_ITEM_DEFINITIONS.egg).toMatchObject({
+      category: "prop",
+      price: 0,
+      dailyLimit: null,
+      maxHold: 99,
+      durationTurns: null,
+    });
+    expect(SHOP_ITEM_DEFINITIONS.cappuccino).toMatchObject({
+      category: "prop",
+      price: 10,
+      dailyLimit: null,
+      maxHold: 99,
+      durationTurns: null,
+    });
+  });
+
+  it("supports direct buy-and-throw for tactical items and inventory-first throwing for egg/cappuccino", () => {
+    let state = setupTurnPlay(21);
+    state.seats[0].itemInventory.dayun_truck = 0;
+    state.seats[0].score = 1000;
+
+    // Direct buy fails when chips < price
+    const poor = dispatch(state, {
+      type: "use_tactical_item",
+      seat: 0,
+      targetSeat: 1,
+      item: "dayun_truck",
+      buyIfEmpty: true,
+    });
+    expect(poor.ok).toBe(false);
+    expect(poor.error?.code).toBe("INSUFFICIENT_CHIPS");
+
+    // Direct buy succeeds when chips >= price and deducts chips immediately
+    state.seats[0].score = 3000;
+    const bought = mustAct(state, {
+      type: "use_tactical_item",
+      seat: 0,
+      targetSeat: 1,
+      item: "dayun_truck",
+      buyIfEmpty: true,
+    });
+    state = bought.state;
+    expect(state.seats[0].score).toBe(1500);
+    expect(state.seats[1].statusEffects.dayunTruck).not.toBeNull();
+    const usedEv = bought.events.find((e) => e.type === "TACTICAL_ITEM_USED");
+    expect(usedEv && usedEv.type === "TACTICAL_ITEM_USED" && usedEv.purchased).toBe(true);
+    expect(usedEv && usedEv.type === "TACTICAL_ITEM_USED" && usedEv.cost).toBe(1500);
+
+    // Cappuccino consumes inventory stock first (0 chip deduction), then deducts 10 chips when empty
+    state.seats[0].itemInventory.cappuccino = 1;
+    const capFromStock = mustAct(state, {
+      type: "throw_prop",
+      seat: 0,
+      targetSeat: 1,
+      prop: "cappuccino",
+    });
+    state = capFromStock.state;
+    expect(state.seats[0].itemInventory.cappuccino).toBe(0);
+    expect(state.seats[0].score).toBe(1500);
+    const evStock = capFromStock.events.find((e) => e.type === "PROP_THROWN");
+    expect(evStock && evStock.type === "PROP_THROWN" && evStock.fromInventory).toBe(true);
+    expect(evStock && evStock.type === "PROP_THROWN" && evStock.cost).toBe(0);
+
+    const capDirect = mustAct(state, {
+      type: "throw_prop",
+      seat: 0,
+      targetSeat: 1,
+      prop: "cappuccino",
+    });
+    state = capDirect.state;
+    expect(state.seats[0].score).toBe(1490);
+    const evDirect = capDirect.events.find((e) => e.type === "PROP_THROWN");
+    expect(evDirect && evDirect.type === "PROP_THROWN" && !evDirect.fromInventory).toBe(true);
+    expect(evDirect && evDirect.type === "PROP_THROWN" && evDirect.cost).toBe(10);
+  });
+
+  it("decideAIItemAction spends AI chips on tactical items / props against opponents and skips conservative auto-play", () => {
+    const state = setupTurnPlay(31);
+    state.seats[1].score = 4000;
+    state.seats[1].itemInventory = {
+      fog_of_war: 0,
+      dayun_truck: 0,
+      zhang_xuefeng: 0,
+      troublemaker: 0,
+      egg: 0,
+      cappuccino: 0,
+    };
+    const v1 = projectStateForSeat(state, 1);
+
+    // Conservative mode (disconnected human auto-play) never spends chips
+    expect(decideAIItemAction(v1, { conservative: true, rng: () => 0.01 })).toBeNull();
+
+    // With low rng roll, AI farmer chooses a tactical item targeting the landlord (seat 0), never teammate (seat 2)
+    const tacDecision = decideAIItemAction(v1, { rng: () => 0.01 });
+    expect(tacDecision).not.toBeNull();
+    expect(tacDecision?.type).toBe("use_tactical_item");
+    expect(tacDecision?.targetSeat).toBe(0);
+
+    // When AI is out of chips for tactical items (score=20), it falls back to prop (cappuccino/egg)
+    state.seats[1].score = 20;
+    const v1Low = projectStateForSeat(state, 1);
+    const propDecision = decideAIItemAction(v1Low, { rng: () => 0.05 });
+    expect(propDecision).not.toBeNull();
+    expect(propDecision?.type).toBe("throw_prop");
+    expect(propDecision?.targetSeat).toBe(0);
   });
 
   it("rejects using items without stock or targeting self", () => {

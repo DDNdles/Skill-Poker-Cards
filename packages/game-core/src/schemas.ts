@@ -126,6 +126,8 @@ export const TacticalItemInventorySchema = z
     dayun_truck: z.number().int().min(0).max(99).optional(),
     zhang_xuefeng: z.number().int().min(0).max(99).optional(),
     troublemaker: z.number().int().min(0).max(99).optional(),
+    egg: z.number().int().min(0).max(99).optional(),
+    cappuccino: z.number().int().min(0).max(99).optional(),
   })
   .optional();
 
@@ -247,6 +249,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     seat: SeatIndexSchema,
     targetSeat: SeatIndexSchema,
     item: TacticalItemIdSchema,
+    buyIfEmpty: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("turn_timeout"),
@@ -323,6 +326,7 @@ export const ClientMessageSchemas = {
   use_tactical_item: z.object({
     targetSeat: SeatIndexSchema,
     item: TacticalItemIdSchema,
+    buyIfEmpty: z.boolean().optional(),
   }),
   rematch: z.object({}).optional().default({}),
 } as const;
@@ -359,7 +363,12 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reaction_pass") }),
   z.object({ type: z.literal("set_reaction_mode"), mode: ReactionModeSchema }),
   z.object({ type: z.literal("throw_prop"), targetSeat: SeatIndexSchema, prop: TablePropKindSchema }),
-  z.object({ type: z.literal("use_tactical_item"), targetSeat: SeatIndexSchema, item: TacticalItemIdSchema }),
+  z.object({
+    type: z.literal("use_tactical_item"),
+    targetSeat: SeatIndexSchema,
+    item: TacticalItemIdSchema,
+    buyIfEmpty: z.boolean().optional(),
+  }),
   z.object({ type: z.literal("rematch") }),
 ]);
 

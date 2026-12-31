@@ -44,6 +44,10 @@ export type TacticalItemId =
   | "zhang_xuefeng"
   | "troublemaker";
 
+export type TablePropKind = "egg" | "cappuccino";
+
+export type ShopItemId = TacticalItemId | TablePropKind;
+
 export const TACTICAL_ITEM_IDS: readonly TacticalItemId[] = [
   "fog_of_war",
   "dayun_truck",
@@ -51,13 +55,44 @@ export const TACTICAL_ITEM_IDS: readonly TacticalItemId[] = [
   "troublemaker",
 ] as const;
 
+export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
+  "fog_of_war",
+  "dayun_truck",
+  "zhang_xuefeng",
+  "troublemaker",
+  "egg",
+  "cappuccino",
+] as const;
+
+export const TABLE_PROP_COSTS: Readonly<Record<TablePropKind, number>> = {
+  egg: 0,
+  cappuccino: 10,
+};
+
 export interface TacticalItemDefinition {
   readonly id: TacticalItemId;
   readonly nameZh: string;
   readonly shortNameZh: string;
   readonly price: number;
   readonly dailyLimit: number;
+  readonly maxHold: number;
   readonly durationTurns: number;
+  readonly tagline: string;
+  readonly summary: string;
+}
+
+export interface ShopItemDefinition {
+  readonly id: ShopItemId;
+  readonly category: "tactical" | "prop";
+  readonly nameZh: string;
+  readonly shortNameZh: string;
+  readonly price: number;
+  /** Daily purchase cap (`null` = no daily purchase limit, capped only by `maxHold`) */
+  readonly dailyLimit: number | null;
+  /** Maximum quantity a player can hold in warehouse */
+  readonly maxHold: number;
+  /** Turn duration for tactical items (`null` for instant props) */
+  readonly durationTurns: number | null;
   readonly tagline: string;
   readonly summary: string;
 }
@@ -69,10 +104,10 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     shortNameZh: "迷雾",
     price: 2000,
     dailyLimit: 3,
+    maxHold: 99,
     durationTurns: 3,
-    tagline: "全手牌蒙雾 · 盲出揭邻 · 首出扣提示",
-    summary:
-      "丢向指定对手，持续 3 回合：遮蔽其全部手牌。目标可任意点选盲出，若牌型不合法则浪费本次机会视为不要；首次出牌前可使用提示，成功出牌 1 次后扣除提示键，且每次成功出牌后左右相邻手牌解除迷雾。",
+    tagline: "遮蔽手牌 · 盲出揭邻",
+    summary: "遮蔽对手手牌 3 回合，盲出错牌浪费回合；首出后扣提示，出牌揭露左右邻牌。",
   },
   dayun_truck: {
     id: "dayun_truck",
@@ -80,10 +115,10 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     shortNameZh: "大运",
     price: 1500,
     dailyLimit: 3,
+    maxHold: 99,
     durationTurns: 2,
-    tagline: "随机撞击 50% 手牌濒死 · 禁出 2 回合",
-    summary:
-      "指定一名对手释放大运重卡，随机撞击其 50% 手牌进入濒死状态；濒死手牌无法打出，持续 2 回合后恢复。",
+    tagline: "50% 手牌濒死 · 2 回合",
+    summary: "随机撞倒 50% 手牌濒死，2 回合内无法打出。",
   },
   zhang_xuefeng: {
     id: "zhang_xuefeng",
@@ -91,10 +126,10 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     shortNameZh: "张雪峰",
     price: 2000,
     dailyLimit: 3,
+    maxHold: 99,
     durationTurns: 3,
-    tagline: "跑得快必接 · 扣提示 · 10 秒倒计时 · 漏出即淘汰",
-    summary:
-      "对指定对手使用，持续 3 回合：强制有牌必接（跑得快规则），扣除提示键且出牌倒计时缩短至 10 秒；只要有一次能出却未出（过牌或超时），直接淘汰输掉本局！",
+    tagline: "10 秒必接 · 漏出淘汰",
+    summary: "持续 3 回合：扣提示、限时 10 秒，有牌必接，漏出即淘汰。",
   },
   troublemaker: {
     id: "troublemaker",
@@ -102,14 +137,46 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     shortNameZh: "捣蛋鬼",
     price: 2000,
     dailyLimit: 3,
+    maxHold: 99,
     durationTurns: 4,
-    tagline: "随机打乱手牌顺序 · 扣提示 · 持续 4 回合",
-    summary:
-      "对指定对手使用，持续 4 回合：彻底打乱其已整理的手牌为随机排序，并扣除提示键，结束后自动恢复理牌。",
+    tagline: "打乱手牌 · 扣提示 · 4 回合",
+    summary: "随机打乱手牌排序并扣提示，持续 4 回合。",
   },
 });
 
-export type TacticalItemInventory = Record<TacticalItemId, number>;
+export const SHOP_ITEM_DEFINITIONS: Readonly<Record<ShopItemId, ShopItemDefinition>> = Object.freeze({
+  fog_of_war: { ...TACTICAL_ITEM_DEFINITIONS.fog_of_war, category: "tactical" },
+  dayun_truck: { ...TACTICAL_ITEM_DEFINITIONS.dayun_truck, category: "tactical" },
+  zhang_xuefeng: { ...TACTICAL_ITEM_DEFINITIONS.zhang_xuefeng, category: "tactical" },
+  troublemaker: { ...TACTICAL_ITEM_DEFINITIONS.troublemaker, category: "tactical" },
+  egg: {
+    id: "egg",
+    category: "prop",
+    nameZh: "鸡蛋",
+    shortNameZh: "鸡蛋",
+    price: TABLE_PROP_COSTS.egg,
+    dailyLimit: null,
+    maxHold: 99,
+    durationTurns: null,
+    tagline: "免费整活 · 砸向对手",
+    summary: "免费向对手丢鸡蛋，纯整活互动。",
+  },
+  cappuccino: {
+    id: "cappuccino",
+    category: "prop",
+    nameZh: "卡布奇诺",
+    shortNameZh: "卡布奇诺",
+    price: TABLE_PROP_COSTS.cappuccino,
+    dailyLimit: null,
+    maxHold: 99,
+    durationTurns: null,
+    tagline: "10 筹码 · 请喝卡布奇诺",
+    summary: "请对手喝一杯卡布奇诺，尊贵互动。",
+  },
+});
+
+export type ItemInventory = Record<ShopItemId, number>;
+export type TacticalItemInventory = ItemInventory;
 
 export function createEmptyItemInventory(): TacticalItemInventory {
   return {
@@ -117,18 +184,21 @@ export function createEmptyItemInventory(): TacticalItemInventory {
     dayun_truck: 0,
     zhang_xuefeng: 0,
     troublemaker: 0,
+    egg: 0,
+    cappuccino: 0,
   };
 }
 
 export function normalizeItemInventory(
-  input?: Readonly<Partial<Record<TacticalItemId, number>>> | null,
+  input?: Readonly<Partial<Record<ShopItemId, number>>> | null,
 ): TacticalItemInventory {
   const out = createEmptyItemInventory();
   if (!input) return out;
-  for (const id of TACTICAL_ITEM_IDS) {
+  for (const id of SHOP_ITEM_IDS) {
     const raw = input[id];
+    const cap = SHOP_ITEM_DEFINITIONS[id].maxHold;
     if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
-      out[id] = Math.min(99, Math.floor(raw));
+      out[id] = Math.min(cap, Math.floor(raw));
     }
   }
   return out;
@@ -639,13 +709,6 @@ export interface PlayCardsOptions {
   readonly jokerRedWild?: JokerRedWildInput;
 }
 
-export type TablePropKind = "egg" | "cappuccino";
-
-export const TABLE_PROP_COSTS: Readonly<Record<TablePropKind, number>> = {
-  egg: 0,
-  cappuccino: 10,
-};
-
 export type GameEvent =
   | {
       readonly type: "HERO_DRAFT_STARTED";
@@ -908,6 +971,8 @@ export type GameEvent =
       readonly targetSeat: SeatIndex;
       readonly prop: TablePropKind;
       readonly cost: number;
+      /** True when consumed from warehouse inventory instead of direct chip spend */
+      readonly fromInventory?: boolean;
     }
   | {
       readonly type: "TACTICAL_ITEM_USED";
@@ -915,6 +980,10 @@ export type GameEvent =
       readonly targetSeat: SeatIndex;
       readonly item: TacticalItemId;
       readonly durationTurns: number;
+      /** Chips spent when purchased directly in-match (0 when consumed from warehouse) */
+      readonly cost?: number;
+      /** True when bought directly in-match with chips instead of consumed from warehouse */
+      readonly purchased?: boolean;
       /** Exact struck card IDs (for targetSeat only; sanitized to null for other seats) */
       readonly affectedCardIds?: readonly CardId[] | null;
       readonly affectedCount?: number;
@@ -986,7 +1055,14 @@ export type GameCommand =
   | { readonly type: "reaction_pass"; readonly seat: SeatIndex; readonly hesitated?: boolean; readonly timedOut?: boolean }
   | { readonly type: "set_reaction_mode"; readonly seat: SeatIndex; readonly mode: ReactionMode }
   | { readonly type: "throw_prop"; readonly seat: SeatIndex; readonly targetSeat: SeatIndex; readonly prop: TablePropKind }
-  | { readonly type: "use_tactical_item"; readonly seat: SeatIndex; readonly targetSeat: SeatIndex; readonly item: TacticalItemId }
+  | {
+      readonly type: "use_tactical_item";
+      readonly seat: SeatIndex;
+      readonly targetSeat: SeatIndex;
+      readonly item: TacticalItemId;
+      /** When true and warehouse stock is 0, buy directly with seat chips and cast immediately */
+      readonly buyIfEmpty?: boolean;
+    }
   | { readonly type: "turn_timeout"; readonly seat: SeatIndex }
   | { readonly type: "rematch"; readonly seed?: number; readonly skipDraft?: boolean };
 

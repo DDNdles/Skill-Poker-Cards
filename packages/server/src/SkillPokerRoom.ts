@@ -3,6 +3,7 @@ import {
   ClientMessageSchemas,
   PLAYABLE_CHARACTER_IDS,
   createGameState,
+  decideAIItemAction,
   decideBid,
   decideBluffChallenge,
   decideCaesarReaction,
@@ -114,6 +115,9 @@ export class SkillPokerRoom extends Room {
   } | null = null;
   private isDisposed = false;
   private lastPropThrownAt: [number, number, number] = [0, 0, 0];
+  private aiTacticalUsedRound: [number, number, number] = [0, 0, 0];
+  private aiTacticalUsedMatch: [number, number, number] = [0, 0, 0];
+  private aiLastItemAt: [number, number, number] = [0, 0, 0];
 
   override onCreate(options: Partial<SkillPokerJoinOptions> & { config?: Partial<SkillPokerRoomConfig> }): void {
     this.roomConfig = {
@@ -369,6 +373,7 @@ export class SkillPokerRoom extends Room {
         seat,
         targetSeat: payload.targetSeat,
         item: payload.item,
+        buyIfEmpty: payload.buyIfEmpty,
       });
       if (!res.ok) {
         this.sendError(client, res.error?.code ?? "ITEM_FAILED", res.error?.message ?? "战术道具使用失败");
@@ -553,6 +558,7 @@ export class SkillPokerRoom extends Room {
       this.gameState.seats[s].isAI = true;
       this.gameState.seats[s].connected = true;
       this.gameState.seats[s].ready = true;
+      this.gameState.seats[s].score = 4000;
       this.gameState.seats[s].name = `AI · ${def.nameZh}`;
       this.seatMeta[s].autoPlay = false;
     }
@@ -596,6 +602,7 @@ export class SkillPokerRoom extends Room {
   }
 
   private resetRoundBudgets(): void {
+    this.aiTacticalUsedRound = [0, 0, 0];
     for (const meta of this.seatMeta) {
       meta.turnBudgetUsedMs = 0;
       meta.matchBudgetUsedMs = 0;
@@ -961,7 +968,7 @@ export class SkillPokerRoom extends Room {
         bufferMs: 0,
       };
       this.broadcastState(pendingEvents);
-      this.activeTimer = setTimeout(() => {
+      const executeTurnPlay = (): void => {
         if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
         if (!automated && this.gameState.seats[seat].statusEffects.zhangXuefeng !== null) {
           this.applyGameCommand(null, { type: "turn_timeout", seat });
@@ -995,6 +1002,56 @@ export class SkillPokerRoom extends Room {
         } else {
           this.applyGameCommand(null, { type: "pass", seat });
         }
+      };
+
+      this.activeTimer = setTimeout(() => {
+        if (this.isDisposed || this.gameState.phase !== "turn_play" || this.gameState.currentSeat !== seat) return;
+        // Real AI bots (never disconnected human auto-play) may spend chips to throw tactical items or props
+        if (automated && !conservative && this.gameState.seats[seat].isAI) {
+          const now = Date.now();
+          const cooldownMs = Math.min(5000, this.roomConfig.aiThinkDelayMs * 4);
+          if (now - this.aiLastItemAt[seat] >= cooldownMs) {
+            const preView = projectStateForSeat(this.gameState, seat);
+            const itemAction = decideAIItemAction(preView, {
+              conservative: false,
+              tacticalUsedThisRound: this.aiTacticalUsedRound[seat],
+              tacticalUsedThisMatch: this.aiTacticalUsedMatch[seat],
+            });
+            if (itemAction !== null) {
+              const itemRes =
+                itemAction.type === "use_tactical_item"
+                  ? dispatch(this.gameState, {
+                      type: "use_tactical_item",
+                      seat,
+                      targetSeat: itemAction.targetSeat,
+                      item: itemAction.item,
+                      buyIfEmpty: true,
+                    })
+                  : dispatch(this.gameState, {
+                      type: "throw_prop",
+                      seat,
+                      targetSeat: itemAction.targetSeat,
+                      prop: itemAction.prop,
+                    });
+              if (itemRes.ok) {
+                this.gameState = itemRes.state;
+                this.aiLastItemAt[seat] = now;
+                if (itemAction.type === "use_tactical_item") {
+                  this.aiTacticalUsedRound[seat] += 1;
+                  this.aiTacticalUsedMatch[seat] += 1;
+                }
+                this.broadcastState(itemRes.events);
+                const followDelay = Math.min(
+                  itemAction.type === "use_tactical_item" ? 850 : 600,
+                  Math.max(15, this.roomConfig.aiThinkDelayMs),
+                );
+                this.activeTimer = setTimeout(executeTurnPlay, followDelay);
+                return;
+              }
+            }
+          }
+        }
+        executeTurnPlay();
       }, durationMs);
       return;
     }

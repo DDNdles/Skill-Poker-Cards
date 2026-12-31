@@ -1,6 +1,7 @@
 import {
   PLAYABLE_CHARACTER_IDS,
   createGameState,
+  decideAIItemAction,
   decideBid,
   decideBluffChallenge,
   decideCaesarReaction,
@@ -22,6 +23,7 @@ import {
   type GameEvent,
   type GameState,
   type PlayableCharacterId,
+  type SeatIndex,
 } from "@skill-poker/game-core";
 import type {
   GameSessionAdapter,
@@ -33,6 +35,8 @@ import type {
 } from "./types.js";
 
 const LOCAL_ACTION_TIMEOUT_MS = 30_000;
+const LOCAL_AI_STARTING_CHIPS = 4_000;
+const LOCAL_AI_ITEM_COOLDOWN_MS = 5_000;
 
 function pickDistinctOpponents(hero: PlayableCharacterId): readonly [PlayableCharacterId, PlayableCharacterId] {
   const pool = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
@@ -58,12 +62,18 @@ export class LocalSessionAdapter implements GameSessionAdapter {
   private humanTimer: ReturnType<typeof setTimeout> | null = null;
   private activeTimer: SessionTimerInfo | null = null;
   private heroDraftStartedAt: number | null = null;
+  private aiTacticalUsedRound: [number, number, number] = [0, 0, 0];
+  private aiTacticalUsedMatch: [number, number, number] = [0, 0, 0];
+  private aiLastItemAt: [number, number, number] = [0, 0, 0];
   private disposed = false;
 
   async connect(options?: SessionConnectOptions): Promise<void> {
     this.disposed = false;
     this.clearAiTimer();
     this.heroDraftStartedAt = null;
+    this.aiTacticalUsedRound = [0, 0, 0];
+    this.aiTacticalUsedMatch = [0, 0, 0];
+    this.aiLastItemAt = [0, 0, 0];
     const hero: PlayableCharacterId = options?.characterId ?? "lahire";
     const [rightHero, leftHero] = pickDistinctOpponents(hero);
 
@@ -84,8 +94,22 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           connected: true,
           ready: true,
         },
-        { name: `${rightDef.cardCode} ${rightDef.nameZh}`, characterId: rightHero, isAI: true, connected: true, ready: true },
-        { name: `${leftDef.cardCode} ${leftDef.nameZh}`, characterId: leftHero, isAI: true, connected: true, ready: true },
+        {
+          name: `${rightDef.cardCode} ${rightDef.nameZh}`,
+          characterId: rightHero,
+          score: LOCAL_AI_STARTING_CHIPS,
+          isAI: true,
+          connected: true,
+          ready: true,
+        },
+        {
+          name: `${leftDef.cardCode} ${leftDef.nameZh}`,
+          characterId: leftHero,
+          score: LOCAL_AI_STARTING_CHIPS,
+          isAI: true,
+          connected: true,
+          ready: true,
+        },
       ],
     });
 
@@ -271,6 +295,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           seat: 0,
           targetSeat: action.targetSeat,
           item: action.item,
+          buyIfEmpty: action.buyIfEmpty,
         });
         if (!itemRes.ok) {
           const code = itemRes.error?.code ?? "REJECTED";
@@ -293,6 +318,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       }
       case "rematch": {
         this.heroDraftStartedAt = null;
+        this.aiTacticalUsedRound = [0, 0, 0];
         result = engineDispatch(this.state, {
           type: "rematch",
           seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
@@ -316,6 +342,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     this.state = result.state;
     if (result.events.some((ev) => ev.type === "DEALT")) {
       this.syncAISeatNames();
+      this.aiTacticalUsedRound = [0, 0, 0];
     }
     this.scheduleAndEmit(result.events);
     return { ok: true };
@@ -647,6 +674,42 @@ export class LocalSessionAdapter implements GameSessionAdapter {
 
       const seat = st.currentSeat;
       if (seat !== 0) {
+        const executeAiCardTurn = (actingSeat: SeatIndex): void => {
+          if (
+            this.disposed ||
+            !this.state ||
+            this.state.phase !== "turn_play" ||
+            this.state.currentSeat !== actingSeat
+          ) {
+            return;
+          }
+          const view = projectStateForSeat(this.state, actingSeat);
+          const decision = decideTurnAction(view, { samplePolicy: true });
+          let res: ReturnType<typeof engineDispatch>;
+          if (decision.type === "rachel_draw") {
+            res = engineDispatch(this.state, { type: "rachel_draw", seat: actingSeat });
+          } else if (decision.type === "rachel_pick") {
+            res = engineDispatch(this.state, { type: "rachel_pick", seat: actingSeat, cardIds: decision.cardIds });
+          } else if (decision.type === "switch_decree") {
+            res = engineDispatch(this.state, { type: "switch_decree", seat: actingSeat, decreeId: decision.decreeId });
+          } else if (decision.type === "ogier_revolution") {
+            res = engineDispatch(this.state, { type: "ogier_revolution", seat: actingSeat });
+          } else if (decision.type === "play_cards") {
+            res = engineDispatch(this.state, {
+              type: "play_cards",
+              seat: actingSeat,
+              cardIds: decision.cardIds,
+              options: decision.options,
+            });
+          } else {
+            res = engineDispatch(this.state, { type: "pass", seat: actingSeat });
+          }
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        };
+
         const delay = 1400 + Math.round(Math.random() * 600);
         this.activeTimer = {
           kind: "turn",
@@ -659,31 +722,44 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           if (this.disposed || !this.state || this.state.phase !== "turn_play" || this.state.currentSeat !== seat) {
             return;
           }
-          const view = projectStateForSeat(this.state, seat);
-          const decision = decideTurnAction(view, { samplePolicy: true });
-          let res: ReturnType<typeof engineDispatch>;
-          if (decision.type === "rachel_draw") {
-            res = engineDispatch(this.state, { type: "rachel_draw", seat });
-          } else if (decision.type === "rachel_pick") {
-            res = engineDispatch(this.state, { type: "rachel_pick", seat, cardIds: decision.cardIds });
-          } else if (decision.type === "switch_decree") {
-            res = engineDispatch(this.state, { type: "switch_decree", seat, decreeId: decision.decreeId });
-          } else if (decision.type === "ogier_revolution") {
-            res = engineDispatch(this.state, { type: "ogier_revolution", seat });
-          } else if (decision.type === "play_cards") {
-            res = engineDispatch(this.state, {
-              type: "play_cards",
-              seat,
-              cardIds: decision.cardIds,
-              options: decision.options,
+          const now = Date.now();
+          if (now - this.aiLastItemAt[seat] >= LOCAL_AI_ITEM_COOLDOWN_MS) {
+            const preView = projectStateForSeat(this.state, seat);
+            const itemAction = decideAIItemAction(preView, {
+              tacticalUsedThisRound: this.aiTacticalUsedRound[seat],
+              tacticalUsedThisMatch: this.aiTacticalUsedMatch[seat],
             });
-          } else {
-            res = engineDispatch(this.state, { type: "pass", seat });
+            if (itemAction !== null) {
+              const itemRes =
+                itemAction.type === "use_tactical_item"
+                  ? engineDispatch(this.state, {
+                      type: "use_tactical_item",
+                      seat,
+                      targetSeat: itemAction.targetSeat,
+                      item: itemAction.item,
+                      buyIfEmpty: true,
+                    })
+                  : engineDispatch(this.state, {
+                      type: "throw_prop",
+                      seat,
+                      targetSeat: itemAction.targetSeat,
+                      prop: itemAction.prop,
+                    });
+              if (itemRes.ok) {
+                this.state = itemRes.state;
+                this.aiLastItemAt[seat] = now;
+                if (itemAction.type === "use_tactical_item") {
+                  this.aiTacticalUsedRound[seat] += 1;
+                  this.aiTacticalUsedMatch[seat] += 1;
+                }
+                this.emit(itemRes.events);
+                const followDelay = itemAction.type === "use_tactical_item" ? 900 : 650;
+                this.aiTimer = setTimeout(() => executeAiCardTurn(seat), followDelay);
+                return;
+              }
+            }
           }
-          if (res.ok) {
-            this.state = res.state;
-            this.scheduleAndEmit(res.events);
-          }
+          executeAiCardTurn(seat);
         }, delay);
       } else {
         const zxf = st.seats[0].statusEffects.zhangXuefeng;

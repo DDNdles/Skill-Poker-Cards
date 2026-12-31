@@ -3349,20 +3349,29 @@ export function dispatch(
       if (command.targetSeat === command.seat) {
         return fail(currentState, "INVALID_TARGET", "不能对自己使用互动道具");
       }
-      const cost = TABLE_PROP_COSTS[command.prop];
       const sender = state.seats[command.seat];
-      if (cost > 0 && sender.score < cost) {
-        return fail(currentState, "INSUFFICIENT_SCORE", `积分不足（需要 ${cost} 积分）`);
-      }
-      if (cost > 0) {
-        sender.score -= cost;
+      const baseCost = TABLE_PROP_COSTS[command.prop];
+      let chargedCost = 0;
+      let fromInventory = false;
+      if ((sender.itemInventory[command.prop] ?? 0) > 0) {
+        sender.itemInventory[command.prop] -= 1;
+        fromInventory = true;
+      } else {
+        if (baseCost > 0 && sender.score < baseCost) {
+          return fail(currentState, "INSUFFICIENT_SCORE", `筹码不足（需要 ${baseCost} 筹码）`);
+        }
+        if (baseCost > 0) {
+          sender.score -= baseCost;
+          chargedCost = baseCost;
+        }
       }
       events.push({
         type: "PROP_THROWN",
         fromSeat: command.seat,
         targetSeat: command.targetSeat,
         prop: command.prop,
-        cost,
+        cost: chargedCost,
+        ...(fromInventory ? { fromInventory: true } : {}),
       });
       return { ok: true, state, events };
     }
@@ -3378,14 +3387,29 @@ export function dispatch(
       const target = state.seats[command.targetSeat];
       const itemId: TacticalItemId = command.item;
       const def = TACTICAL_ITEM_DEFINITIONS[itemId];
-      if ((sender.itemInventory[itemId] ?? 0) <= 0) {
-        return fail(currentState, "ITEM_OUT_OF_STOCK", `仓库中没有【${def.nameZh}】，请先前往商店购买`);
-      }
       if (target.hand.length === 0) {
         return fail(currentState, "TARGET_NO_CARDS", "目标已无手牌");
       }
 
-      sender.itemInventory[itemId] -= 1;
+      let chargedCost = 0;
+      let purchased = false;
+      if ((sender.itemInventory[itemId] ?? 0) > 0) {
+        sender.itemInventory[itemId] -= 1;
+      } else if (command.buyIfEmpty) {
+        if (sender.score < def.price) {
+          return fail(
+            currentState,
+            "INSUFFICIENT_CHIPS",
+            `筹码不足（直购【${def.nameZh}】需要 ${def.price} 筹码）`,
+          );
+        }
+        sender.score -= def.price;
+        chargedCost = def.price;
+        purchased = true;
+      } else {
+        return fail(currentState, "ITEM_OUT_OF_STOCK", `仓库中没有【${def.nameZh}】，请先购买或选择直购`);
+      }
+
       let affectedCardIds: CardId[] | null = null;
       let affectedCount: number | undefined;
 
@@ -3456,6 +3480,8 @@ export function dispatch(
         targetSeat: command.targetSeat,
         item: itemId,
         durationTurns: def.durationTurns,
+        cost: chargedCost,
+        purchased,
         affectedCardIds,
         affectedCount,
       });

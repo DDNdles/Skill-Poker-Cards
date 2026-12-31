@@ -23,20 +23,24 @@ import {
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
 import { CHARACTER_AI_POLICIES } from "./character-policies.js";
 import { MEDIUM_AI_POLICY } from "./trained-policy.js";
-import type {
-  BidValue,
-  BluffClaimInput,
-  Card,
-  CardId,
-  CharacterId,
-  CharlesDecreeId,
-  Combo,
-  DoubleFactor,
-  NormalCardRank,
-  PlayableCharacterId,
-  PlayCardsOptions,
-  PlayerViewState,
-  SeatIndex,
+import {
+  TABLE_PROP_COSTS,
+  TACTICAL_ITEM_DEFINITIONS,
+  type BidValue,
+  type BluffClaimInput,
+  type Card,
+  type CardId,
+  type CharacterId,
+  type CharlesDecreeId,
+  type Combo,
+  type DoubleFactor,
+  type NormalCardRank,
+  type PlayableCharacterId,
+  type PlayCardsOptions,
+  type PlayerViewState,
+  type SeatIndex,
+  type TablePropKind,
+  type TacticalItemId,
 } from "../types.js";
 
 interface AIPersonality {
@@ -1787,4 +1791,132 @@ export function decideDraftHero(view: PlayerViewState, options?: AIDecisionOptio
   const rng = options?.rng ?? Math.random;
   const idx = Math.floor(rng() * candidates.length);
   return candidates[idx] ?? candidates[0]!;
+}
+
+export type AIItemDecision =
+  | { readonly type: "use_tactical_item"; readonly targetSeat: SeatIndex; readonly item: TacticalItemId }
+  | { readonly type: "throw_prop"; readonly targetSeat: SeatIndex; readonly prop: TablePropKind }
+  | null;
+
+export interface AIItemDecisionOptions extends AIDecisionOptions {
+  readonly tacticalUsedThisRound?: number;
+  readonly tacticalUsedThisMatch?: number;
+  readonly maxTacticalPerRound?: number;
+  readonly maxTacticalPerMatch?: number;
+}
+
+/**
+ * Decides whether an AI bot should spend chips (or warehouse stock) to throw a tactical item
+ * or fun interaction prop (egg / cappuccino) at an opponent during `turn_play`.
+ * Never triggers in `conservative` (disconnected human auto-play) mode and never targets teammates.
+ */
+export function decideAIItemAction(
+  view: PlayerViewState,
+  options?: AIItemDecisionOptions,
+): AIItemDecision {
+  if (options?.conservative) return null;
+  if (view.phase !== "turn_play") return null;
+
+  const mySeat = view.seats[view.viewerSeat];
+  if (!mySeat) return null;
+  const rng = options?.rng ?? Math.random;
+
+  const opponents = view.seats.filter(
+    (s) => s.seat !== view.viewerSeat && !isSameTeam(view, view.viewerSeat, s.seat) && s.handCount > 0,
+  );
+  if (opponents.length === 0) return null;
+
+  // Prefer the opponent closest to winning (fewest cards)
+  opponents.sort((a, b) => a.handCount - b.handCount);
+  const primaryTarget = opponents[0]!;
+  const fx = primaryTarget.statusEffects;
+  const activeDebuffCount =
+    Number(fx.fogOfWar !== null) +
+    Number(fx.dayunTruck !== null) +
+    Number(fx.zhangXuefeng !== null) +
+    Number(fx.troublemaker !== null);
+
+  const usedRound = options?.tacticalUsedThisRound ?? 0;
+  const usedMatch = options?.tacticalUsedThisMatch ?? 0;
+  const maxRound = options?.maxTacticalPerRound ?? 1;
+  const maxMatch = options?.maxTacticalPerMatch ?? 3;
+
+  // 1) Tactical items (consume chips if out of stock, capped per round/match so gameplay stays fun)
+  if (usedRound < maxRound && usedMatch < maxMatch && activeDebuffCount < 2) {
+    const canUse = (item: TacticalItemId): boolean =>
+      (view.myItemInventory[item] ?? 0) > 0 || mySeat.score >= TACTICAL_ITEM_DEFINITIONS[item].price;
+
+    const weighted: Array<{ item: TacticalItemId; weight: number }> = [];
+    if (fx.zhangXuefeng === null && canUse("zhang_xuefeng")) {
+      weighted.push({
+        item: "zhang_xuefeng",
+        weight: primaryTarget.handCount <= 7 ? 3.2 : 1.1,
+      });
+    }
+    if (fx.dayunTruck === null && primaryTarget.handCount >= 3 && canUse("dayun_truck")) {
+      weighted.push({
+        item: "dayun_truck",
+        weight: primaryTarget.handCount <= 10 ? 2.8 : 1.9,
+      });
+    }
+    if (fx.fogOfWar === null && primaryTarget.handCount >= 4 && canUse("fog_of_war")) {
+      weighted.push({
+        item: "fog_of_war",
+        weight: primaryTarget.handCount >= 6 ? 2.2 : 1.2,
+      });
+    }
+    if (fx.troublemaker === null && primaryTarget.handCount >= 5 && canUse("troublemaker")) {
+      weighted.push({
+        item: "troublemaker",
+        weight: primaryTarget.handCount >= 8 ? 2.0 : 1.0,
+      });
+    }
+
+    if (weighted.length > 0) {
+      const personality = getPersonality(view);
+      // Higher chance as the opponent gets closer to winning
+      const baseChance =
+        primaryTarget.handCount <= 5
+          ? 0.42
+          : primaryTarget.handCount <= 10
+            ? 0.28
+            : primaryTarget.handCount <= 15
+              ? 0.18
+              : 0.1;
+      const triggerChance = Math.max(0.06, Math.min(0.65, baseChance + personality.risk * 0.08));
+      if (rng() < triggerChance) {
+        const totalWeight = weighted.reduce((sum, x) => sum + x.weight, 0);
+        let roll = rng() * totalWeight;
+        let chosen = weighted[0]!.item;
+        for (const entry of weighted) {
+          roll -= entry.weight;
+          if (roll <= 0) {
+            chosen = entry.item;
+            break;
+          }
+        }
+        return {
+          type: "use_tactical_item",
+          targetSeat: primaryTarget.seat,
+          item: chosen,
+        };
+      }
+    }
+  }
+
+  // 2) Lighthearted interaction props (egg / cappuccino)
+  const propRoll = rng();
+  if (propRoll < 0.16) {
+    const target = opponents[Math.floor(rng() * opponents.length)] ?? primaryTarget;
+    const canAffordCap =
+      (view.myItemInventory.cappuccino ?? 0) > 0 || mySeat.score >= TABLE_PROP_COSTS.cappuccino;
+    const prop: TablePropKind = canAffordCap && rng() < 0.52 ? "cappuccino" : "egg";
+    return {
+      type: "throw_prop",
+      targetSeat: target.seat,
+      prop,
+    };
+  }
+
+  return null;
 }
