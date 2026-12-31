@@ -3,9 +3,13 @@ import {
   CHARLES_DECREES,
   SHOP_ITEM_DEFINITIONS,
   SHOP_ITEM_IDS,
+  SUIT_SYMBOL,
   TABLE_PROP_COSTS,
   TACTICAL_ITEM_DEFINITIONS,
   TACTICAL_ITEM_IDS,
+  UNO_ACTION_LABEL_ZH,
+  UNO_COLOR_LABEL_ZH,
+  UNO_COLOR_TO_SUIT,
   VALUE_TO_RANK_LABEL,
   analyzeCombo,
   boostRankInOrder,
@@ -16,9 +20,11 @@ import {
   checkAlexandreSacredCut,
   checkTableRuleConstraints,
   effectiveCompareRank,
+  findBombsAndRockets,
   findValidJokerRedWildRanks,
   formatComboLabel,
   generateLegalMoves,
+  generateUnoLegalMoves,
   getActiveBeatTarget,
   getCharacterDefinition,
   getCharlesDecreeInfo,
@@ -26,8 +32,10 @@ import {
   getRelativeSeats,
   hasAnyBeatingMove,
   isPlayableCharacterId,
+  isUnoTableEmpty,
   previewCaesarCut,
   sortCardsAsc,
+  validateUnoPlay,
   type BidValue,
   type BluffClaimInput,
   type Card,
@@ -58,7 +66,7 @@ import { Motion, createPose, type AnimatedCard, type CardPose, type CardZone } f
 import { bindAudioMixer, PaperSound } from "../paper/sound.js";
 import { syncBell } from "../paper/audio/mixer.js";
 import { StandardMatch, tally } from "../session/account.js";
-import { HomeMenu, signedChips } from "./home.js";
+import { HomeMenu, RULE_MODE_LABEL, signedChips } from "./home.js";
 import {
   PaperVfxEngine,
   type ShakeTier,
@@ -236,6 +244,17 @@ export class SkillPokerApp {
   private readonly caesarPassBtn = queryRequired<HTMLButtonElement>("#caesar-pass");
   private readonly caesarTimerRing = queryRequired<HTMLElement>("#caesar-timer-ring");
   private readonly caesarTimerSec = queryRequired<HTMLElement>("#caesar-timer-sec");
+  private readonly unoSkipBar = queryRequired<HTMLElement>("#uno-skip-bar");
+  private readonly unoSkipPreviewEl = queryRequired<HTMLElement>("#uno-skip-preview");
+  private readonly unoSkipActionsEl = queryRequired<HTMLElement>("#uno-skip-actions");
+  private readonly unoSkipTimerRing = queryRequired<HTMLElement>("#uno-skip-timer-ring");
+  private readonly unoSkipTimerSec = queryRequired<HTMLElement>("#uno-skip-timer-sec");
+  private readonly tableDirectionRing = queryRequired<HTMLElement>("#table-direction-ring");
+  private readonly tableDirectionPill = queryRequired<HTMLElement>("#table-direction-pill");
+  private readonly unoPileEl = queryRequired<HTMLElement>("#uno-pile");
+  private readonly unoPileCountEl = queryRequired<HTMLElement>("#uno-pile-count");
+  private readonly unoPenaltyBadgeEl = queryRequired<HTMLElement>("#uno-penalty-badge");
+  private readonly unoAnchorPillEl = queryRequired<HTMLElement>("#uno-anchor-pill");
 
   private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
   private readonly hintButton = queryRequired<HTMLButtonElement>("#btn-hint");
@@ -355,6 +374,7 @@ export class SkillPokerApp {
   private lastKnownAwakened = false;
   private lastRachelPoolKey = "";
   private lastDecreeKey = "";
+  private lastUnoSkipKey = "";
   private readonly vfx: PaperVfxEngine;
   private countdownTimerKey = "";
   private lastCountdownSecond = -1;
@@ -539,13 +559,15 @@ export class SkillPokerApp {
     for (let i = this.cards.length - 1; i >= 0; i -= 1) {
       const item = this.cards[i];
       if (!item) continue;
-      if (!item.card.isGenerated && !item.id.startsWith("BLUFF-MASK-")) continue;
+      if (!item.card.isGenerated && !item.card.isUno && !item.id.startsWith("BLUFF-MASK-")) continue;
       item.element.remove();
       this.cards.splice(i, 1);
       this.cardById.delete(item.id);
     }
     for (const key of ["left", "right", "hand", "stock", "played", "discard"] as const) {
-      this.zones[key] = this.zones[key].filter((c) => !c.card.isGenerated && !c.id.startsWith("BLUFF-MASK-"));
+      this.zones[key] = this.zones[key].filter(
+        (c) => !c.card.isGenerated && !c.card.isUno && !c.id.startsWith("BLUFF-MASK-"),
+      );
     }
     this.pendingGeneratedIds.clear();
   }
@@ -844,7 +866,8 @@ export class SkillPokerApp {
       const nickVal = document.querySelector<HTMLElement>("#online-nickname-value");
       if (nickVal) nickVal.textContent = this.home.displayNickname;
       this.onlineStatus.textContent = "";
-      queryRequired("#online-rounds").textContent = `标准模式 · ${this.home.roundLimit} 轮，加入好友房时以房主设置为准`;
+      queryRequired("#online-rounds").textContent =
+        `${RULE_MODE_LABEL[this.home.ruleMode]} · ${this.home.roundLimit} 轮，加入好友房时以房主设置为准`;
       this.onlineDialog.showModal();
       return;
     }
@@ -852,8 +875,12 @@ export class SkillPokerApp {
     const adapter = new LocalSessionAdapter();
     this.attachSession(adapter);
     await adapter.connect({
-      characterId: this.selectedHero, playerName: this.home.getPlayerName("我方"),
-      startingChips: this.home.balance, startingInventory: this.home.inventory, roundLimit: this.home.roundLimit,
+      characterId: this.selectedHero,
+      playerName: this.home.getPlayerName("我方"),
+      ruleMode: this.home.ruleMode,
+      startingChips: this.home.balance,
+      startingInventory: this.home.inventory,
+      roundLimit: this.home.roundLimit,
     });
   }
 
@@ -873,6 +900,7 @@ export class SkillPokerApp {
       await adapter.connect({
         action,
         roundLimit: this.home.roundLimit,
+        ruleMode: this.home.ruleMode,
         startingChips: this.home.balance,
         startingInventory: this.home.inventory,
         roomCode: action === "join" ? code : undefined,
@@ -961,6 +989,10 @@ export class SkillPokerApp {
     this.heroDraftPanel.hidden = true;
     this.selectedDraftHero = null;
     this.lastDraftKey = "";
+    this.lastUnoSkipKey = "";
+    this.tableDirectionRing.hidden = true;
+    this.unoPileEl.hidden = true;
+    this.unoAnchorPillEl.hidden = true;
     this.rulesStripEl.hidden = true;
     this.doubleEl.hidden = true;
     this.turnClockEl.hidden = true;
@@ -973,6 +1005,7 @@ export class SkillPokerApp {
     this.itemBagBtn.hidden = true;
     this.closeTableItemBag();
     this.app.classList.remove("cut-mode");
+    delete this.app.dataset.ruleMode;
     this.app.dataset.screen = "select";
     this.app.dataset.mode = "select";
     this.updateSelectScreenUI();
@@ -990,6 +1023,7 @@ export class SkillPokerApp {
     this.challengeBar.hidden = true;
     this.judithBar.hidden = true;
     this.caesarBar.hidden = true;
+    this.unoSkipBar.hidden = true;
     this.syncTableUiClasses();
   }
 
@@ -1003,7 +1037,8 @@ export class SkillPokerApp {
       !this.bluffBar.hidden ||
       !this.challengeBar.hidden ||
       !this.judithBar.hidden ||
-      !this.caesarBar.hidden;
+      !this.caesarBar.hidden ||
+      !this.unoSkipBar.hidden;
     this.app.classList.toggle("has-caesar-bar", anyBarOpen);
 
     const toastVisible = !this.toastEl.hidden;
@@ -1640,6 +1675,74 @@ export class SkillPokerApp {
           }
           break;
         }
+        case "UNO_CARDS_DRAWN": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const pileRect = !this.unoPileEl.hidden
+            ? toStageRect(this.app, this.unoPileEl.getBoundingClientRect())
+            : null;
+          this.vfx.playUnoDrawFlight(side, event.count, event.reason, pileRect);
+          if (!this.unoPileEl.hidden) this.popElement(this.unoPileEl);
+          PaperSound.playDealSequence(Math.min(4, event.count), side);
+          if (event.cards) {
+            for (const c of event.cards) this.pendingGeneratedIds.add(c.id);
+          }
+          const bubbleText =
+            event.reason === "bomb_penalty"
+              ? `炸弹吃罚 +${event.count}！`
+              : event.reason === "penalty"
+                ? `领罚 +${event.count}！`
+                : `摸 UNO +${event.count}`;
+          this.showSeatBubbleByAbsoluteSeat(
+            event.seat,
+            bubbleText,
+            event.count >= 2 ? 2000 : 1200,
+            event.count >= 2,
+          );
+          if (event.reshuffled) {
+            this.showToast("UNO 弃牌堆已自动重洗补回摸牌堆", 2200);
+          }
+          break;
+        }
+        case "UNO_ACTION_PLAYED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const color = event.card.unoColor ?? "wild";
+          const colorZh = UNO_COLOR_LABEL_ZH[color];
+          const actionZh = UNO_ACTION_LABEL_ZH[event.action];
+          const cueText =
+            event.action === "draw2"
+              ? `${colorZh}+2！累计 +${event.pendingDraw}`
+              : event.action === "draw4"
+                ? `黑 +4！累计 +${event.pendingDraw}`
+                : event.action === "reverse"
+                  ? `${colorZh}反转 · ${event.direction === -1 ? "逆时针" : "顺时针"}`
+                  : `${colorZh}${actionZh}！`;
+          this.vfx.playUnoActionCue(cueText, side, color, event.action === "draw4" || event.pendingDraw >= 4);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, cueText, 1800, true);
+          break;
+        }
+        case "UNO_SEAT_SKIPPED": {
+          const skippedLabel = this.getRelativeLabelForSeat(event.skippedSeat);
+          this.showSeatBubbleByAbsoluteSeat(event.skippedSeat, "被跳过！", 1700, true);
+          this.showToast(`${skippedLabel}本回合被跳过`, 1800);
+          break;
+        }
+        case "UNO_ACTION_COUNTERED": {
+          const side = this.getRelativeSeatKey(event.seat);
+          const who = this.getRelativeLabelForSeat(event.seat);
+          const text = event.action === "skip" ? "炸破跳过！" : "炸弹取消反转！";
+          this.vfx.playUnoActionCue(`${who}${text}`, side, "wild", true);
+          this.showSeatBubbleByAbsoluteSeat(event.seat, text, 2000, true);
+          break;
+        }
+        case "UNO_PENALTY_PASSED_BY_BOMB": {
+          const side = this.getRelativeSeatKey(event.fromSeat);
+          const targetLabel = this.getRelativeLabelForSeat(event.targetSeat);
+          const text = `炸弹传牌！+${event.pendingDraw} 甩给${targetLabel}`;
+          this.vfx.playUnoActionCue(text, side, "red", true);
+          this.showSeatBubbleByAbsoluteSeat(event.fromSeat, `传 +${event.pendingDraw}！`, 2000, true);
+          this.showToast(text, 2800);
+          break;
+        }
         case "ROUND_SETTLED": {
           this.clearAlexandreHold();
           this.dismissHeroIntro();
@@ -1669,7 +1772,11 @@ export class SkillPokerApp {
     if (this.home && snapshot.phase !== "character_select") {
       if (this.onlineDialog.open) this.onlineDialog.close();
       if (!this.match) {
-        this.match = new StandardMatch(roomInfo.mode, snapshot.roundLimit ?? this.home.roundLimit);
+        this.match = new StandardMatch(
+          roomInfo.mode,
+          snapshot.roundLimit ?? this.home.roundLimit,
+          snapshot.ruleMode,
+        );
         const seats = getRelativeSeats(snapshot.viewerSeat);
         this.displayedScores = {
           player: this.home.balance, left: snapshot.seats[seats.left].score, right: snapshot.seats[seats.right].score,
@@ -1721,6 +1828,7 @@ export class SkillPokerApp {
 
     if (this.app.dataset.screen !== this.screen) this.app.dataset.screen = this.screen;
     if (this.app.dataset.mode !== this.visualMode) this.app.dataset.mode = this.visualMode;
+    if (this.app.dataset.ruleMode !== snapshot.ruleMode) this.app.dataset.ruleMode = snapshot.ruleMode;
 
     const mySeatView = snapshot.seats[snapshot.viewerSeat];
     if (isPlayableCharacterId(mySeatView.characterId)) {
@@ -1821,17 +1929,25 @@ export class SkillPokerApp {
       } else if (
         existing.card.rank !== card.rank ||
         existing.card.suit !== card.suit ||
+        existing.card.isUno !== card.isUno ||
+        existing.card.unoColor !== card.unoColor ||
+        existing.card.unoAction !== card.unoAction ||
         existing.card.wildFromRank !== card.wildFromRank ||
         existing.card.isBluffDisguise !== card.isBluffDisguise
       ) {
         const fresh = createCardElement(card);
         const freshFace = fresh.querySelector<HTMLElement>(".face");
         if (freshFace) existing.face.innerHTML = freshFace.innerHTML;
+        existing.face.classList.toggle("uno-face", Boolean(card.isUno));
         existing.element.classList.toggle("red-card", card.isRed);
         existing.element.classList.toggle("clubs", card.suit === "C");
         existing.element.classList.toggle("generated-card", Boolean(card.isGenerated));
         existing.element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
         existing.element.classList.toggle("bluff-disguise-card", Boolean(card.isBluffDisguise));
+        existing.element.classList.toggle("uno-card", Boolean(card.isUno));
+        existing.element.classList.toggle("uno-action-card", Boolean(card.unoAction));
+        if (card.isUno && card.unoColor) existing.element.dataset.unoColor = card.unoColor;
+        else delete existing.element.dataset.unoColor;
         existing.element.setAttribute("aria-label", fresh.getAttribute("aria-label") ?? card.label);
         existing.card = card;
       }
@@ -2128,6 +2244,7 @@ export class SkillPokerApp {
     const mySkill = this.snapshot.seats[this.snapshot.viewerSeat]?.skillState;
     return (
       this.isMyCaesarWindow() ||
+      this.isMyUnoSkipWindow() ||
       this.isMyChallengeWindow() ||
       this.isMyJudithWindow() ||
       this.isMyTrapSetup() ||
@@ -2211,12 +2328,12 @@ export class SkillPokerApp {
 
     if (zone === "stock") {
       if (this.screen === "select") return { ...stack, alpha: 0, lift: 0 };
-      if (length > 3) return { ...stack, y: stack.y - index * 0.126, alpha: 1 };
+      if (length > 4) return { ...stack, y: stack.y - index * 0.126, alpha: 1 };
       return {
         ...deck,
-        x: deck.x + offset * deck.size * 0.66,
+        x: deck.x + offset * deck.size * (length === 4 ? 0.56 : 0.66),
         y: deck.y + Math.abs(offset) * 3,
-        angle: offset * 9 - 2,
+        angle: offset * (length === 4 ? 7 : 9) - 2,
         lift: card === this.hovered ? 13 : 2,
         alpha: 1,
       };
@@ -2449,7 +2566,7 @@ export class SkillPokerApp {
       const nickBar = document.querySelector<HTMLElement>("#online-nickname-bar");
       if (nickBar) nickBar.hidden = true;
       this.lobbyPanel.hidden = false;
-      queryRequired("#online-rounds").textContent = `标准模式 · ${snapshot.roundLimit ?? this.home?.roundLimit} 轮`;
+      queryRequired("#online-rounds").textContent = `${RULE_MODE_LABEL[snapshot.ruleMode]} · ${snapshot.roundLimit ?? this.home?.roundLimit} 轮`;
       queryRequired<HTMLElement>("#lobby-room-code").textContent = `房号 ${roomInfo.roomCode ?? "------"}`;
       for (const s of [0, 1, 2] as const) {
         const slot = queryRequired<HTMLElement>(`[data-lobby-seat="${s}"]`);
@@ -2490,16 +2607,20 @@ export class SkillPokerApp {
       : `右家 · ${rightSeat.name}`;
     const playerNameEl = document.querySelector<HTMLElement>("#player-name");
     if (playerNameEl) {
-      const selfDef = getCharacterDefinition(selfSeat.characterId);
-      const selfTag = `${selfDef.cardCode} ${selfDef.nameZh}`;
-      playerNameEl.textContent = this.spectateMode
-        ? selfSeat.name
-        : selfSeat.name === "我方" || !selfSeat.name
-          ? `我方 · ${selfTag}`
-          : `${selfSeat.name} · ${selfTag}`;
+      if (snapshot.ruleMode === "uno") {
+        playerNameEl.textContent = selfSeat.name || "我方";
+      } else {
+        const selfDef = getCharacterDefinition(selfSeat.characterId);
+        const selfTag = `${selfDef.cardCode} ${selfDef.nameZh}`;
+        playerNameEl.textContent = this.spectateMode
+          ? selfSeat.name
+          : selfSeat.name === "我方" || !selfSeat.name
+            ? `我方 · ${selfTag}`
+            : `${selfSeat.name} · ${selfTag}`;
+      }
     }
-    this.updateOpponentSkillTag("left", leftSeat);
-    this.updateOpponentSkillTag("right", rightSeat);
+    this.updateOpponentSkillTag("left", leftSeat, snapshot.ruleMode);
+    this.updateOpponentSkillTag("right", rightSeat, snapshot.ruleMode);
 
     queryRequired<HTMLElement>("#left-count").textContent = `×${leftSeat.handCount}`;
     queryRequired<HTMLElement>("#right-count").textContent = `×${rightSeat.handCount}`;
@@ -2545,14 +2666,14 @@ export class SkillPokerApp {
 
     const stockFan = queryRequired<HTMLElement>("#stock-fan");
     const deckCap = queryRequired<HTMLElement>("#deck-caption");
-    if (snapshot.revealedBottomCards.length === 3) {
+    if (snapshot.revealedBottomCards.length >= 3) {
       stockFan.style.visibility = "visible";
       const fanKey = snapshot.revealedBottomCards.map((c) => c.id).join(",");
       if (stockFan.dataset.cards !== fanKey) {
         stockFan.dataset.cards = fanKey;
         stockFan.replaceChildren(...snapshot.revealedBottomCards.map(createPreviewCard));
       }
-      deckCap.textContent = "底牌";
+      deckCap.textContent = snapshot.revealedBottomCards.length > 3 ? "底牌+UNO" : "底牌";
     } else {
       stockFan.style.visibility = "hidden";
       stockFan.dataset.cards = "";
@@ -2563,6 +2684,7 @@ export class SkillPokerApp {
 
     this.syncSkillTicket(selfSeat);
     this.syncTableRulesStrip(snapshot, selfSeat);
+    this.syncUnoTableHud(snapshot);
 
     if (this.screen === "auction") {
       queryRequired<HTMLElement>("#round-number").textContent = roundLabel(snapshot);
@@ -2966,8 +3088,78 @@ export class SkillPokerApp {
     );
   }
 
-  private updateOpponentSkillTag(side: "left" | "right", seat: PlayerViewState["seats"][number]): void {
+  private syncUnoTableHud(snapshot: PlayerViewState): void {
+    const uno = snapshot.unoState;
+    const showTableUno = this.screen === "table" && uno !== null;
+    this.tableDirectionRing.hidden = !showTableUno;
+    this.unoPileEl.hidden = !showTableUno;
+    if (!showTableUno || !uno) {
+      this.unoAnchorPillEl.hidden = true;
+      return;
+    }
+
+    const dirStr = String(snapshot.turnDirection);
+    if (this.tableDirectionRing.dataset.dir !== dirStr) {
+      this.tableDirectionRing.dataset.dir = dirStr;
+    }
+    const dirLabel = snapshot.turnDirection === -1 ? "逆时针 ↺" : "顺时针 ↻";
+    if (this.tableDirectionPill.textContent !== dirLabel) {
+      this.tableDirectionPill.textContent = dirLabel;
+    }
+
+    const countText = String(uno.drawPileCount);
+    if (this.unoPileCountEl.textContent !== countText) {
+      this.unoPileCountEl.textContent = countText;
+    }
+    const hasPenalty = uno.pendingDraw > 0;
+    this.unoPileEl.classList.toggle("has-penalty", hasPenalty);
+    this.unoPenaltyBadgeEl.hidden = !hasPenalty;
+    if (hasPenalty) {
+      this.unoPenaltyBadgeEl.textContent =
+        uno.pendingDrawKind === "bomb"
+          ? `炸弹传 +${uno.pendingDraw}`
+          : `累计 +${uno.pendingDraw}`;
+    }
+
+    const buildColorDots = (colors: readonly ("red" | "yellow" | "blue" | "green")[]): string =>
+      colors
+        .map((c) => `<span class="uno-color-dot c-${c}">${UNO_COLOR_LABEL_ZH[c]}${SUIT_SYMBOL[UNO_COLOR_TO_SUIT[c]]}</span>`)
+        .join("");
+
+    this.unoAnchorPillEl.classList.remove("is-extracted");
+    if (uno.pendingDraw > 0) {
+      this.unoAnchorPillEl.hidden = false;
+      this.unoAnchorPillEl.textContent =
+        uno.pendingDrawKind === "bomb"
+          ? `炸弹传牌中 · 出更大炸弹传给下家，否则吃 +${uno.pendingDraw}`
+          : `必须接 +${uno.pendingDraw} · 叠 +2/+4 或出炸弹传给下家`;
+    } else if (uno.tableActionCard && uno.tableActionColor) {
+      this.unoAnchorPillEl.hidden = false;
+      const revHint = uno.reverseCancellable ? "（炸弹可取消反转）" : "";
+      this.unoAnchorPillEl.innerHTML = `<span>不炸按花色接${revHint}：</span>${buildColorDots([uno.tableActionColor])}`;
+    } else if (uno.extractedComboActive && snapshot.tableCombo) {
+      this.unoAnchorPillEl.hidden = false;
+      this.unoAnchorPillEl.classList.add("is-extracted");
+      const anchorHtml = uno.anchorColors.length > 0 ? ` · 功能色 ${buildColorDots(uno.anchorColors)}` : "";
+      this.unoAnchorPillEl.innerHTML = `<span>斗地主压制目标：${formatComboLabel(snapshot.tableCombo)}</span>${anchorHtml}`;
+    } else if (uno.anchorColors.length > 0 && snapshot.tableCards.length > 0) {
+      this.unoAnchorPillEl.hidden = false;
+      this.unoAnchorPillEl.innerHTML = `<span>功能牌可接色：</span>${buildColorDots(uno.anchorColors)}`;
+    } else {
+      this.unoAnchorPillEl.hidden = true;
+    }
+  }
+
+  private updateOpponentSkillTag(
+    side: "left" | "right",
+    seat: PlayerViewState["seats"][number],
+    ruleMode: PlayerViewState["ruleMode"] = "skill",
+  ): void {
     const tag = queryRequired<HTMLElement>(`#${side}-skill`);
+    if (ruleMode === "uno") {
+      tag.hidden = true;
+      return;
+    }
     const sk = seat.skillState;
     tag.hidden = false;
     tag.classList.remove("awakened-tag");
@@ -3071,6 +3263,7 @@ export class SkillPokerApp {
 
     const isMyTurn = snapshot.phase === "turn_play" && snapshot.currentSeat === snapshot.viewerSeat;
     const isCaesarWindow = this.isMyCaesarWindow();
+    const isUnoSkipWindow = this.isMyUnoSkipWindow();
     const isChallengeWindow = this.isMyChallengeWindow();
     const isJudithWindow = this.isMyJudithWindow();
     const isDecreeSetup = this.isMyDecreeSetup();
@@ -3348,6 +3541,51 @@ export class SkillPokerApp {
       this.caesarBar.hidden = true;
     }
 
+    // 9. UNO Skip Smart Bomb Counter Bar
+    if (isUnoSkipWindow && snapshot.pendingResolve?.kind === "uno_skip_counter" && this.screen === "table") {
+      this.unoSkipBar.hidden = false;
+      const srcLabel = this.getRelativeLabelForSeat(snapshot.pendingResolve.sourceSeat);
+      this.unoSkipPreviewEl.textContent = `${srcLabel}打出 ${snapshot.pendingResolve.skipCard.label}！你有炸弹可立即反制无效化`;
+      const myFxSkip = mySeat.statusEffects;
+      const playableForBomb = getPlayableHandCards(snapshot.myHand, myFxSkip.dayunTruck?.dyingCardIds);
+      const bombs = findBombsAndRockets(playableForBomb);
+      const skipKey = bombs.map((b) => b.map((c) => c.id).join(",")).join("|");
+      if (skipKey !== this.lastUnoSkipKey) {
+        this.lastUnoSkipKey = skipKey;
+        const btns: HTMLButtonElement[] = bombs.slice(0, 3).map((bombCards) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "paper-btn primary";
+          const label =
+            bombCards.length === 2
+              ? "王炸反制"
+              : `炸弹 ${VALUE_TO_RANK_LABEL[bombCards[0]!.rankValue] ?? bombCards[0]!.rank} 反制`;
+          btn.textContent = label;
+          btn.addEventListener("click", () => {
+            PaperSound.play("ui_tap");
+            void this.dispatchAction({
+              type: "uno_skip_bomb",
+              cardIds: bombCards.map((c) => c.id),
+            });
+          });
+          return btn;
+        });
+        const passSkipBtn = document.createElement("button");
+        passSkipBtn.type = "button";
+        passSkipBtn.className = "paper-btn ghost";
+        passSkipBtn.textContent = "接受跳过";
+        passSkipBtn.addEventListener("click", () => {
+          PaperSound.play("ui_tap");
+          void this.dispatchAction({ type: "reaction_pass" });
+        });
+        btns.push(passSkipBtn);
+        this.unoSkipActionsEl.replaceChildren(...btns);
+      }
+    } else {
+      this.unoSkipBar.hidden = true;
+      this.lastUnoSkipKey = "";
+    }
+
     // Double-receive banner
     if (snapshot.doubleReceive && this.screen === "table") {
       const dr = snapshot.doubleReceive;
@@ -3367,7 +3605,7 @@ export class SkillPokerApp {
     // Play / Pass / Skill buttons
     const playBtn = queryRequired<HTMLButtonElement>(".action-play");
     const passBtn = queryRequired<HTMLButtonElement>(".action-pass");
-    const isLead = snapshot.tableCombo === null;
+    const isLead = isUnoTableEmpty(snapshot.tableCards, snapshot.tableCombo, snapshot.unoState);
     const ruleCtx = buildComboRuleContextFromView(snapshot);
     const preview = isMyTurn ? this.previewPlay(snapshot) : null;
     if (preview && !preview.ok && !this.doubleEl.hidden) {
@@ -3379,6 +3617,7 @@ export class SkillPokerApp {
     const allCardsDying = playableHand.length === 0 && snapshot.myHand.length > 0;
     const hintLocked = snapshot.myHintLocked;
     const isZxfActive = myFx.zhangXuefeng !== null;
+    const unoPenalty = snapshot.unoState?.pendingDraw ?? 0;
 
     let mustContinueDoubleReceive = false;
     if (
@@ -3406,15 +3645,30 @@ export class SkillPokerApp {
         : "自动抬起可出牌";
     passBtn.disabled = !isMyTurn || (isLead && !allCardsDying) || mustContinueDoubleReceive || blockedByInlineBar;
     passBtn.classList.toggle("is-zxf-danger", isMyTurn && isZxfActive && !isLead && !allCardsDying);
+    passBtn.classList.toggle("is-uno-penalty", isMyTurn && unoPenalty > 0);
+    const passLabelSpan = passBtn.querySelector("span");
+    if (passLabelSpan) {
+      if (snapshot.unoState !== null && unoPenalty > 0) {
+        passLabelSpan.innerHTML = `领罚 +${unoPenalty} <small>DRAW</small>`;
+      } else if (snapshot.unoState !== null && !isLead) {
+        passLabelSpan.innerHTML = `过牌 +1 <small>PASS</small>`;
+      } else {
+        passLabelSpan.innerHTML = `过牌 <small>PASS</small>`;
+      }
+    }
     passBtn.title = allCardsDying
       ? "当前所有手牌濒死，点击跳过本回合"
       : isLead
         ? "先手必须出牌"
-        : isZxfActive
-          ? "张雪峰生效中：有牌必接！能出却过牌将直接淘汰！"
-          : mustContinueDoubleReceive
-            ? "双接第 2 手必须继续压制"
-            : "过牌";
+        : unoPenalty > 0
+          ? `点击放弃接牌并从 UNO 牌堆抽取 ${unoPenalty} 张惩罚牌`
+          : isZxfActive
+            ? "张雪峰生效中：有牌必接！能出却过牌将直接淘汰！"
+            : mustContinueDoubleReceive
+              ? "双接第 2 手必须继续压制"
+              : snapshot.unoState !== null
+                ? "过牌并从 UNO 牌堆抽 1 张牌"
+                : "过牌";
 
     const isOgierAnytime =
       mySeat.skillState.kind === "ogier" &&
@@ -3426,6 +3680,7 @@ export class SkillPokerApp {
 
     this.cutButton.disabled =
       this.screen !== "table" ||
+      snapshot.ruleMode === "uno" ||
       (!isCaesarWindow &&
         !isMyTurn &&
         !isTrapSetup &&
@@ -3443,6 +3698,8 @@ export class SkillPokerApp {
         this.statusEl.textContent = "♠Q 智计伏兵 · 点选手牌标记最多 2 张陷阱牌后确认";
       } else if (snapshot.phase === "trap_setup") {
         this.statusEl.textContent = `${this.getRelativeLabelForSeat(snapshot.currentSeat)} 正在暗置开局伏兵…`;
+      } else if (isUnoSkipWindow) {
+        this.statusEl.textContent = "UNO 跳过反制窗口 · 可出炸弹无效化跳过";
       } else if (isChallengeWindow) {
         this.statusEl.textContent = "小王明牌质疑窗口 · 选择质疑真伪或放行相信";
       } else if (isJudithWindow) {
@@ -3456,11 +3713,22 @@ export class SkillPokerApp {
             ? "决定是否掀牌质疑"
             : snapshot.pendingResolve.kind === "judith_thorn"
               ? "决定是否发动带刺蔷薇"
-              : "考虑是否削牌";
+              : snapshot.pendingResolve.kind === "uno_skip_counter"
+                ? "决定是否炸弹反制跳过"
+                : "考虑是否削牌";
         this.statusEl.textContent = `${who} 正在${actionText}…`;
       } else if (isMyTurn) {
         if (preview) {
           this.statusEl.textContent = preview.message;
+        } else if (snapshot.unoState && snapshot.unoState.pendingDraw > 0) {
+          this.statusEl.textContent =
+            snapshot.unoState.pendingDrawKind === "bomb"
+              ? `炸弹传牌（+${snapshot.unoState.pendingDraw}）· 出更大炸弹传给下家，或领罚 +${snapshot.unoState.pendingDraw}`
+              : `累计惩罚 +${snapshot.unoState.pendingDraw} · 叠 +2/+4、出炸弹传给下家，或领罚`;
+        } else if (snapshot.unoState && snapshot.unoState.tableActionCard && snapshot.unoState.tableActionColor) {
+          const cZh = UNO_COLOR_LABEL_ZH[snapshot.unoState.tableActionColor];
+          const sSym = SUIT_SYMBOL[UNO_COLOR_TO_SUIT[snapshot.unoState.tableActionColor]];
+          this.statusEl.textContent = `轮到你接牌 · 不炸按花色出 ${cZh}${sSym} 牌、同功能牌、+4 或炸弹`;
         } else {
           this.statusEl.textContent = isLead
             ? "轮到你先手出牌"
@@ -3468,7 +3736,9 @@ export class SkillPokerApp {
                 snapshot.doubleReceive.targetSeat === snapshot.viewerSeat &&
                 snapshot.doubleReceive.completed === 1
               ? `双接第 2 手 · 再压过 ${formatComboLabel(snapshot.doubleReceive.baseCombo)}（取两手最大留桌）`
-              : `轮到你接牌 · 当前桌牌：${formatComboLabel(snapshot.tableCombo!)}`;
+              : snapshot.unoState?.extractedComboActive && snapshot.tableCombo
+                ? `轮到你接牌 · 斗地主压制目标：${formatComboLabel(snapshot.tableCombo)}（或出纯 UNO 对应牌）`
+                : `轮到你接牌 · 当前桌牌：${formatComboLabel(snapshot.tableCombo!)}`;
         }
       } else {
         const activeLabel = this.getRelativeLabelForSeat(snapshot.currentSeat);
@@ -3518,20 +3788,24 @@ export class SkillPokerApp {
     const ring = isPendingSelf
       ? this.isMyCaesarWindow()
         ? this.caesarTimerRing
-        : this.isMyChallengeWindow()
-          ? this.challengeTimerRing
-          : this.isMyJudithWindow()
-            ? this.judithTimerRing
-            : null
+        : this.isMyUnoSkipWindow()
+          ? this.unoSkipTimerRing
+          : this.isMyChallengeWindow()
+            ? this.challengeTimerRing
+            : this.isMyJudithWindow()
+              ? this.judithTimerRing
+              : null
       : null;
     const secEl = isPendingSelf
       ? this.isMyCaesarWindow()
         ? this.caesarTimerSec
-        : this.isMyChallengeWindow()
-          ? this.challengeTimerSec
-          : this.isMyJudithWindow()
-            ? this.judithTimerSec
-            : null
+        : this.isMyUnoSkipWindow()
+          ? this.unoSkipTimerSec
+          : this.isMyChallengeWindow()
+            ? this.challengeTimerSec
+            : this.isMyJudithWindow()
+              ? this.judithTimerSec
+              : null
       : null;
 
     const totalSec = Math.max(1, Math.round(timer.durationMs / 1000));
@@ -3646,6 +3920,7 @@ export class SkillPokerApp {
     this.turnClockEl.classList.remove("is-urgent");
     this.turnClockEl.classList.remove("is-zxf-pressure");
     this.caesarTimerRing.hidden = true;
+    this.unoSkipTimerRing.hidden = true;
     this.challengeTimerRing.hidden = true;
     this.judithTimerRing.hidden = true;
   }
@@ -3720,6 +3995,14 @@ export class SkillPokerApp {
     return (
       this.snapshot?.phase === "pending_resolve" &&
       this.snapshot.pendingResolve?.kind === "caesar_cut" &&
+      this.snapshot.pendingResolve.canAct
+    );
+  }
+
+  private isMyUnoSkipWindow(): boolean {
+    return (
+      this.snapshot?.phase === "pending_resolve" &&
+      this.snapshot.pendingResolve?.kind === "uno_skip_counter" &&
       this.snapshot.pendingResolve.canAct
     );
   }
@@ -4405,10 +4688,55 @@ export class SkillPokerApp {
     if (rule.mandatoryCardIds?.some(id => !this.selectedIds.has(id))) {
       return { ok: false, message: "请选中全部拼贴牌" };
     }
-    const combo = analyzeCombo(cards, rule);
-    if (!combo) return { ok: false, message: cards.length === 2 ? "这两张不能一起出" : "这些牌不能一起出" };
     const target = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
     const playableHand = getPlayableHandCards(snapshot.myHand, myFx.dayunTruck?.dyingCardIds);
+
+    if (snapshot.unoState !== null) {
+      const unoRes = validateUnoPlay(cards, {
+        tableCards: snapshot.tableCards,
+        tableCombo: snapshot.tableCombo,
+        beatTarget: target,
+        unoState: snapshot.unoState,
+        ruleCtx: rule,
+      });
+      if (!unoRes.ok) {
+        return { ok: false, message: unoRes.message };
+      }
+      if (unoRes.mode === "uno_action") {
+        const nextDraw =
+          unoRes.action === "draw2"
+            ? snapshot.unoState.pendingDraw + 2
+            : unoRes.action === "draw4"
+              ? snapshot.unoState.pendingDraw + 4
+              : 0;
+        const extra =
+          nextDraw > 0
+            ? `（累计 +${nextDraw}）`
+            : unoRes.action === "reverse"
+              ? "（反转方向）"
+              : "（跳过下家）";
+        return { ok: true, message: `UNO 功能牌：${unoRes.card.label}${extra}` };
+      }
+      if (unoRes.mode === "uno_pure") {
+        const suffix = unoRes.extracted
+          ? `（提取目标：${formatComboLabel(unoRes.combo)}）`
+          : `：${formatComboLabel(unoRes.combo)}`;
+        return { ok: true, message: `UNO 规则出牌${suffix}` };
+      }
+      if (unoRes.passesPenaltyBomb) {
+        return {
+          ok: true,
+          message: `炸弹传牌：${formatComboLabel(unoRes.combo)}（+${snapshot.unoState.pendingDraw} 传给下家）`,
+        };
+      }
+      if (unoRes.cancelsReverse) {
+        return { ok: true, message: `炸弹反制：${formatComboLabel(unoRes.combo)}（取消反转）` };
+      }
+      return { ok: true, message: `斗地主出牌：${formatComboLabel(unoRes.combo)}` };
+    }
+
+    const combo = analyzeCombo(cards, rule);
+    if (!combo) return { ok: false, message: cards.length === 2 ? "这两张不能一起出" : "这些牌不能一起出" };
     if (target) {
       if (!canBeat(combo, target, rule)) return { ok: false, message: `要大过${formatComboLabel(target)}` };
       const check = checkTableRuleConstraints(cards, combo, false, rule);
@@ -4493,6 +4821,9 @@ export class SkillPokerApp {
       playableHand.map((c) => c.id).join(","),
       this.snapshot.tableCards.map((c) => c.id).join(","),
       beatTarget ? `${beatTarget.kind}:${beatTarget.mainRank}:${beatTarget.length}` : "LEAD",
+      this.snapshot.unoState
+        ? `U${this.snapshot.unoState.pendingDraw}:${this.snapshot.unoState.pendingDrawKind ?? ""}:${this.snapshot.unoState.tableActionCard ?? ""}:${this.snapshot.unoState.tableActionColor ?? ""}`
+        : "STD",
       ruleCtx.revolutionActive ? "R1" : "R0",
       ruleCtx.lockedColorPattern ?? "N",
     ].join("|");
@@ -4506,14 +4837,58 @@ export class SkillPokerApp {
     const isDoubleReceiveFirst =
       dr !== null && dr.targetSeat === this.snapshot.viewerSeat && dr.completed === 0;
     const mySkill = this.snapshot.seats[this.snapshot.viewerSeat].skillState;
+    const isLead = isUnoTableEmpty(this.snapshot.tableCards, this.snapshot.tableCombo, this.snapshot.unoState);
+    const rev = ruleCtx.revolutionActive ?? false;
+
+    if (this.snapshot.unoState !== null) {
+      const unoCtx = {
+        tableCards: this.snapshot.tableCards,
+        tableCombo: this.snapshot.tableCombo,
+        beatTarget,
+        unoState: this.snapshot.unoState,
+        ruleCtx,
+      };
+      const unoMoves = generateUnoLegalMoves(playableHand, unoCtx, 96);
+      if (unoMoves.length === 0) {
+        this.selectedIds.clear();
+        this.layout();
+        PaperSound.play("ui_invalid");
+        this.showToast(
+          this.snapshot.unoState.pendingDraw > 0
+            ? `无可接牌，请点「领罚 +${this.snapshot.unoState.pendingDraw}」`
+            : "当前无合法可出牌，请点「过牌 +1」抽一张 UNO 牌",
+          2400,
+        );
+        return;
+      }
+      unoMoves.sort((a, b) => {
+        const va = validateUnoPlay(a, unoCtx);
+        const vb = validateUnoPlay(b, unoCtx);
+        const tier = (v: ReturnType<typeof validateUnoPlay>): number => {
+          if (!v.ok) return 99;
+          if (v.mode === "uno_pure") return 0;
+          if (v.mode === "ddz") return v.combo.bombTier >= 1 ? 3 + v.combo.bombTier : 1;
+          return 2;
+        };
+        const ta = tier(va);
+        const tb = tier(vb);
+        if (ta !== tb) return ta - tb;
+        return a.length - b.length;
+      });
+      const chosenUno = myFx.fogOfWar ? unoMoves[0]! : unoMoves[this.hintCursor % unoMoves.length]!;
+      if (!myFx.fogOfWar) this.hintCursor = (this.hintCursor + 1) % unoMoves.length;
+      else this.showToast("迷雾首次提示已选中一组可出牌，成功出牌后提示键将被扣除！", 2600);
+      this.selectedIds = new Set(chosenUno.map((c) => c.id));
+      PaperSound.play("card_select", { selectedCount: this.selectedIds.size });
+      this.layout();
+      return;
+    }
 
     const rawMoves = generateLegalMoves(playableHand, beatTarget, {
       maxMoves: 96,
       ruleCtx,
     });
 
-    const isLead = this.snapshot.tableCombo === null;
-    const rev = ruleCtx.revolutionActive ?? false;
     const scored = rawMoves
       .map((move) => ({ move, combo: analyzeCombo(move, ruleCtx) }))
       .filter((x): x is { move: Card[]; combo: NonNullable<ReturnType<typeof analyzeCombo>> } => {
@@ -4871,8 +5246,11 @@ export class SkillPokerApp {
 
     const bustEl = queryRequired<HTMLImageElement>("#inspector-bust");
     applyCharacterBustImage(bustEl, seatView.characterId);
-    queryRequired<HTMLElement>("#inspector-code").textContent = def.cardCode;
-    queryRequired<HTMLElement>("#inspector-name").textContent = `${def.nameZh}（${seatView.name}）`;
+    const isPureUno = this.snapshot.ruleMode === "uno";
+    queryRequired<HTMLElement>("#inspector-code").textContent = isPureUno ? "UNO" : def.cardCode;
+    queryRequired<HTMLElement>("#inspector-name").textContent = isPureUno
+      ? seatView.name
+      : `${def.nameZh}（${seatView.name}）`;
 
     const roleEl = queryRequired<HTMLElement>("#inspector-role");
     const roleLabel =
@@ -4880,11 +5258,20 @@ export class SkillPokerApp {
     roleEl.textContent = roleLabel;
     roleEl.classList.toggle("is-landlord", seatView.role === "landlord");
 
-    queryRequired<HTMLElement>("#inspector-skill-name").textContent = def.skillNameZh;
-    queryRequired<HTMLElement>("#inspector-type").textContent =
-      def.skillType === "active" ? "主动技能" : "被动技能";
-    queryRequired<HTMLElement>("#inspector-summary").textContent = def.summary;
-    queryRequired<HTMLElement>("#inspector-live").textContent = this.describeLiveSkillState(seatView);
+    if (isPureUno) {
+      queryRequired<HTMLElement>("#inspector-skill-name").textContent = "UNO 斗地主模式";
+      queryRequired<HTMLElement>("#inspector-type").textContent = "无武将技能";
+      queryRequired<HTMLElement>("#inspector-summary").textContent =
+        "过牌必抽 1 张 UNO 牌；纯 UNO 牌按逐张同色/同数字压制，含扑克牌按斗地主规则压制；炸弹可顺位传递 +2/+4 惩罚或反制跳过与反转。";
+      queryRequired<HTMLElement>("#inspector-live").textContent =
+        `当前手牌 ${seatView.handCount} 张 · UNO 牌堆余 ${this.snapshot.unoState?.drawPileCount ?? 0} 张`;
+    } else {
+      queryRequired<HTMLElement>("#inspector-skill-name").textContent = def.skillNameZh;
+      queryRequired<HTMLElement>("#inspector-type").textContent =
+        def.skillType === "active" ? "主动技能" : "被动技能";
+      queryRequired<HTMLElement>("#inspector-summary").textContent = def.summary;
+      queryRequired<HTMLElement>("#inspector-live").textContent = this.describeLiveSkillState(seatView);
+    }
 
     const propsWrap = queryRequired<HTMLElement>("#inspector-props");
     const canThrowProps =
@@ -5983,6 +6370,10 @@ export class SkillPokerApp {
           "2": 15,
           BJ: 16,
           RJ: 17,
+          UNO_REVERSE: 21,
+          UNO_SKIP: 22,
+          UNO_DRAW2: 23,
+          UNO_DRAW4: 24,
         };
         return {
           id: `DEMO-${suit}-${rank}-${idx}`,

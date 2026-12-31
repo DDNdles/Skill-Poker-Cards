@@ -13,14 +13,17 @@ import {
   decidePallasTraps,
   decideRachelPick,
   decideTurnAction,
+  decideUnoSkipBomb,
   dispatch as engineDispatch,
   getCharacterDefinition,
   isPlayableCharacterId,
+  normalizeGameRuleMode,
   projectStateForSeat,
   sanitizeEventsForSeat,
   standardRoundLimit,
   type ClientAction,
   type GameEvent,
+  type GameRuleMode,
   type GameState,
   type PlayableCharacterId,
   type SeatIndex,
@@ -81,9 +84,10 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     const leftDef = getCharacterDefinition(leftHero);
 
     const seed = options?.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+    const ruleMode: GameRuleMode = normalizeGameRuleMode(options?.ruleMode);
     this.state = createGameState({
       seed,
-      config: { roundLimit: standardRoundLimit(options?.roundLimit) },
+      config: { roundLimit: standardRoundLimit(options?.roundLimit), ruleMode },
       seats: [
         {
           name: options?.playerName ?? "我方",
@@ -95,7 +99,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           ready: true,
         },
         {
-          name: `${rightDef.cardCode} ${rightDef.nameZh}`,
+          name: ruleMode === "uno" ? "UNO AI 1" : `${rightDef.cardCode} ${rightDef.nameZh}`,
           characterId: rightHero,
           score: LOCAL_AI_STARTING_CHIPS,
           isAI: true,
@@ -103,7 +107,7 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           ready: true,
         },
         {
-          name: `${leftDef.cardCode} ${leftDef.nameZh}`,
+          name: ruleMode === "uno" ? "UNO AI 2" : `${leftDef.cardCode} ${leftDef.nameZh}`,
           characterId: leftHero,
           score: LOCAL_AI_STARTING_CHIPS,
           isAI: true,
@@ -123,6 +127,11 @@ export class LocalSessionAdapter implements GameSessionAdapter {
 
   private syncAISeatNames(): void {
     if (!this.state) return;
+    if (this.state.config.ruleMode === "uno") {
+      this.state.seats[1].name = "UNO AI 1";
+      this.state.seats[2].name = "UNO AI 2";
+      return;
+    }
     for (const s of [1, 2] as const) {
       const def = getCharacterDefinition(this.state.seats[s].characterId);
       this.state.seats[s].name = `${def.cardCode} ${def.nameZh}`;
@@ -229,6 +238,13 @@ export class LocalSessionAdapter implements GameSessionAdapter {
           type: "caesar_cut",
           seat: 0,
           removeCardIds: action.removeCardIds,
+        });
+        break;
+      case "uno_skip_bomb":
+        result = engineDispatch(this.state, {
+          type: "uno_skip_bomb",
+          seat: 0,
+          cardIds: action.cardIds,
         });
         break;
       case "challenge_bluff":
@@ -868,6 +884,31 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             cardId: decision.cardId,
             timedOut: false,
           });
+          if (res.ok) {
+            this.state = res.state;
+            this.scheduleAndEmit(res.events);
+          }
+        }, decision.delayMs);
+        return;
+      }
+
+      if (pending.kind === "uno_skip_counter") {
+        const decision = decideUnoSkipBomb(view, { samplePolicy: true });
+        this.aiTimer = setTimeout(() => {
+          if (this.disposed || !this.state || this.state.phase !== "pending_resolve") return;
+          const res =
+            decision.action === "bomb"
+              ? engineDispatch(this.state, {
+                  type: "uno_skip_bomb",
+                  seat: responder,
+                  cardIds: decision.cardIds,
+                })
+              : engineDispatch(this.state, {
+                  type: "reaction_pass",
+                  seat: responder,
+                  hesitated: false,
+                  timedOut: false,
+                });
           if (res.ok) {
             this.state = res.state;
             this.scheduleAndEmit(res.events);

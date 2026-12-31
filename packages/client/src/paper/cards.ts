@@ -1,9 +1,12 @@
 import {
   STANDARD_DECK,
   SUIT_SYMBOL,
+  UNO_ACTION_LABEL_ZH,
+  UNO_COLOR_LABEL_ZH,
   getCharacterDefinition,
   type Card,
   type CharacterId,
+  type UnoColor,
 } from "@skill-poker/game-core";
 
 export function resolveAssetUrl(relativePath: string): string {
@@ -117,21 +120,133 @@ function getCanonicalArtKey(card: Card): string {
   return `${card.suit}-${card.rank}`;
 }
 
+const UNO_COLOR_THEME: Readonly<
+  Record<UnoColor, { readonly bg: string; readonly rim: string; readonly accent: string; readonly cornerInk: string; readonly ovalInk: string }>
+> = {
+  red: { bg: "#D63B2F", rim: "#8E1F18", accent: "#E8564A", cornerInk: "#FDFDFB", ovalInk: "#C62820" },
+  yellow: { bg: "#E7A814", rim: "#996A04", accent: "#F4C23D", cornerInk: "#1B1C1E", ovalInk: "#9E6400" },
+  blue: { bg: "#2457B2", rim: "#153673", accent: "#3970CF", cornerInk: "#FDFDFB", ovalInk: "#1D4A9B" },
+  green: { bg: "#1E8855", rim: "#105534", accent: "#2FA46C", cornerInk: "#FDFDFB", ovalInk: "#156C42" },
+  wild: { bg: "#1D2026", rim: "#0B0D11", accent: "#2E3440", cornerInk: "#FDFDFB", ovalInk: "#1D2026" },
+};
+
+function buildUnoCardSvg(card: Card): string {
+  const color: UnoColor = card.unoColor ?? "wild";
+  const theme = UNO_COLOR_THEME[color];
+  const isWild = color === "wild";
+  const suitId = card.suit === "JOKER" ? "star" : card.suit;
+
+  let cornerText = card.unoNumber !== undefined ? String(card.unoNumber) : "";
+  let centerMarkup = "";
+
+  if (card.unoAction === "draw4") {
+    cornerText = "+4";
+    centerMarkup = `
+      <g transform="translate(60 86)">
+        <rect x="-24" y="-22" width="22" height="32" rx="3" fill="#D63B2F" stroke="#FDFDFB" stroke-width="2" transform="rotate(-18 -13 -6)"/>
+        <rect x="-12" y="-26" width="22" height="32" rx="3" fill="#E7A814" stroke="#FDFDFB" stroke-width="2" transform="rotate(-6 -1 -10)"/>
+        <rect x="0" y="-22" width="22" height="32" rx="3" fill="#1E8855" stroke="#FDFDFB" stroke-width="2" transform="rotate(6 11 -6)"/>
+        <rect x="10" y="-14" width="22" height="32" rx="3" fill="#2457B2" stroke="#FDFDFB" stroke-width="2" transform="rotate(18 21 2)"/>
+        <text x="0" y="34" text-anchor="middle" font-size="22" font-weight="1000" fill="#1B1C1E" stroke="#FDFDFB" stroke-width="3" paint-order="stroke">+4</text>
+      </g>`;
+  } else if (card.unoAction === "draw2") {
+    cornerText = "+2";
+    centerMarkup = `
+      <g transform="translate(60 86)">
+        <rect x="-21" y="-24" width="24" height="34" rx="3.5" fill="${theme.bg}" stroke="#1B1C1E" stroke-width="2.5" transform="rotate(-12 -9 -7)"/>
+        <rect x="-3" y="-16" width="24" height="34" rx="3.5" fill="${theme.bg}" stroke="#1B1C1E" stroke-width="2.5" transform="rotate(10 9 1)"/>
+        <text x="0" y="35" text-anchor="middle" font-size="22" font-weight="1000" fill="${theme.ovalInk}" stroke="#FDFDFB" stroke-width="2" paint-order="stroke">+2</text>
+      </g>`;
+  } else if (card.unoAction === "skip") {
+    cornerText = "停";
+    centerMarkup = `
+      <g transform="translate(60 82)">
+        <circle cx="0" cy="0" r="24" fill="none" stroke="${theme.ovalInk}" stroke-width="7.5"/>
+        <line x1="-17" y1="17" x2="17" y2="-17" stroke="${theme.ovalInk}" stroke-width="7.5" stroke-linecap="round"/>
+        <text x="0" y="40" text-anchor="middle" font-size="16" font-weight="1000" fill="${theme.ovalInk}">跳过</text>
+      </g>`;
+  } else if (card.unoAction === "reverse") {
+    cornerText = "反";
+    centerMarkup = `
+      <g transform="translate(60 82)">
+        <path d="M-19 -6L4 -24V-13H18V-1H4V10Z" fill="${theme.ovalInk}" transform="rotate(-20)"/>
+        <path d="M19 6L-4 24V13H-18V1H-4V-10Z" fill="${theme.ovalInk}" transform="rotate(-20)"/>
+        <text x="0" y="40" text-anchor="middle" font-size="16" font-weight="1000" fill="${theme.ovalInk}">反转</text>
+      </g>`;
+  } else {
+    const numStr = String(card.unoNumber ?? card.rank);
+    const aliasBadge =
+      card.unoNumber === 1
+        ? `<rect x="42" y="114" width="36" height="17" rx="4" fill="#1B1C1E"/><text x="60" y="126.5" text-anchor="middle" font-size="11.5" font-weight="900" fill="#FDFDFB">= A</text>`
+        : "";
+    centerMarkup = `
+      <text x="62" y="106" text-anchor="middle" font-size="60" font-weight="1000" fill="#1B1C1E" opacity="0.22">${numStr}</text>
+      <text x="60" y="103" text-anchor="middle" font-size="60" font-weight="1000" fill="${theme.ovalInk}" stroke="#1B1C1E" stroke-width="1.8" paint-order="stroke">${numStr}</text>
+      ${aliasBadge}`;
+  }
+
+  const cornerFontSize = cornerText.length >= 2 ? 17 : 22;
+  const cornerSuitPip = isWild
+    ? pip("star", 17.5, 41, 14)
+    : `<use href="#${suitId}" x="10.5" y="33" width="14" height="14" fill="${theme.cornerInk}"/>`;
+  const cornerGroup = `
+    <text x="17.5" y="27" text-anchor="middle" font-size="${cornerFontSize}" font-weight="1000" fill="${theme.cornerInk}" stroke="${theme.bg}" stroke-width="2.4" paint-order="stroke">${cornerText}</text>
+    <g stroke="${theme.bg}" stroke-width="2.2" paint-order="stroke">${cornerSuitPip}</g>`;
+
+  return `<svg viewBox="0 0 120 172" aria-hidden="true">
+    <rect x="4" y="4" width="112" height="164" rx="10" fill="${theme.bg}" stroke="${theme.rim}" stroke-width="2.5"/>
+    <rect x="8.5" y="8.5" width="103" height="155" rx="7" fill="none" stroke="rgba(253,253,251,0.45)" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <ellipse cx="60" cy="86" rx="38" ry="55" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2.2" transform="rotate(-26 60 86)"/>
+    <g fill="${theme.cornerInk}">${cornerGroup}</g>
+    <g fill="${theme.cornerInk}" transform="rotate(180 60 86)">${cornerGroup}</g>
+    ${centerMarkup}
+  </svg>`;
+}
+
 export function createCardElement(card: Card, preview: true): HTMLSpanElement;
 export function createCardElement(card: Card, preview?: false): HTMLButtonElement;
 export function createCardElement(card: Card, preview = false): HTMLButtonElement | HTMLSpanElement {
   ensureCardSymbolDefs();
   const element = document.createElement(preview ? "span" : "button");
   const isBluffDisguise = Boolean(card.isBluffDisguise) || card.id.startsWith("BLUFF-MASK-");
+  const isUno = Boolean(card.isUno);
   element.className = preview ? "sample" : "card";
   element.classList.toggle("red-card", card.isRed);
   element.classList.toggle("clubs", card.suit === "C");
   element.classList.toggle("generated-card", Boolean(card.isGenerated));
   element.classList.toggle("wild-disguised-card", Boolean(card.wildFromRank));
   element.classList.toggle("bluff-disguise-card", isBluffDisguise);
+  element.classList.toggle("uno-card", isUno);
+  element.classList.toggle("uno-action-card", Boolean(card.unoAction));
+  if (isUno && card.unoColor) {
+    element.dataset.unoColor = card.unoColor;
+  }
   if (!preview && element instanceof HTMLButtonElement) {
     element.type = "button";
     element.dataset.id = card.id;
+  }
+
+  if (isUno) {
+    const colorZh = UNO_COLOR_LABEL_ZH[card.unoColor ?? "wild"];
+    const ariaName = card.unoAction
+      ? `${colorZh}色 UNO ${UNO_ACTION_LABEL_ZH[card.unoAction]}牌`
+      : `${colorZh}色 UNO ${card.unoNumber}，对应${SUIT_SYMBOL[card.suit as Exclude<Card["suit"], "JOKER">]}${card.rank}`;
+    element.setAttribute("aria-label", ariaName);
+    element.innerHTML = `<span class="face uno-face">${buildUnoCardSvg(card)}${
+      card.wildFromRank ? `<span class="wild-stamp" aria-hidden="true">变·原${card.wildFromRank}</span>` : ""
+    }${
+      !preview
+        ? `<span class="trap-seal" aria-hidden="true">伏</span><span class="burn-seal" aria-hidden="true">焚</span><span class="mandatory-seal" aria-hidden="true">贴</span><span class="cut-seal" aria-hidden="true">裁</span><span class="wild-pick-seal" aria-hidden="true">变</span><span class="give-seal" aria-hidden="true">塞</span><span class="dying-seal" aria-hidden="true">濒死</span>`
+        : ""
+    }</span>`;
+
+    if (!preview) {
+      element.insertAdjacentHTML(
+        "beforeend",
+        `<span class="back"><svg viewBox="0 0 120 172"><use href="#back"/></svg><span class="fog-back-veil" aria-hidden="true"><em>?</em><small>迷雾</small></span></span>`,
+      );
+    }
+    return element;
   }
 
   const imagePath = COURT_ART_MANIFEST[getCanonicalArtKey(card)];

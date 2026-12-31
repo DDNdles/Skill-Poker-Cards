@@ -3,6 +3,7 @@ import type {
   CharacterId,
   ClientAction,
   GameEvent,
+  GameRuleMode,
   PlayableCharacterId,
   PlayerViewState,
   RoundLimit,
@@ -47,6 +48,7 @@ export interface SessionRoomInfo {
 
 export interface SessionConnectOptions {
   readonly roundLimit?: RoundLimit;
+  readonly ruleMode?: GameRuleMode;
   readonly startingChips?: number;
   readonly startingInventory?: Readonly<Partial<TacticalItemInventory>>;
   readonly action?: "create" | "join" | "quick" | "reconnect";

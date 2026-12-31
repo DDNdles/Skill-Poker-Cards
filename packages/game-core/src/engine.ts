@@ -5,6 +5,7 @@ import {
   createBluffDisguiseCards,
   createGeneratedCard,
   createStandardDeck,
+  createStandardUnoDeck,
   createWildDisguisedCard,
   getCardById,
   nextRandom,
@@ -42,9 +43,20 @@ import {
   triggerSkillHook,
 } from "./skills.js";
 import {
+  getHighestCardsAnchorColors,
+  hasAnyBombOrRocket,
+  hasAnyUnoLegalMove,
+  isUnoTableEmpty,
+  validateUnoPlay,
+} from "./uno.js";
+import {
   TABLE_PROP_COSTS,
   TACTICAL_ITEM_DEFINITIONS,
+  areHeroSkillsEnabledForMode,
   createEmptySeatStatusEffects,
+  createEmptyUnoTableState,
+  isUnoRuleMode,
+  normalizeGameRuleMode,
   normalizeItemInventory,
   type BidValue,
   Card,
@@ -69,6 +81,7 @@ import {
   TacticalItemId,
   TacticalItemInventory,
   TeamSide,
+  UnoColor,
 } from "./types.js";
 
 export const DEFAULT_CAESAR_RESPONSE_DURATION_MS = 10_000;
@@ -106,7 +119,12 @@ function createEmptyTableRuleState(revolutionActive = false): TableRuleState {
   };
 }
 
-function createSeatState(seat: SeatIndex, init: CreateSeatInit | undefined, startingScore: number): SeatState {
+function createSeatState(
+  seat: SeatIndex,
+  init: CreateSeatInit | undefined,
+  startingScore: number,
+  skillsEnabled: boolean,
+): SeatState {
   const characterId: CharacterId = init?.characterId ?? (seat === 0 ? "lahire" : seat === 1 ? "caesar" : "h_q_judith");
   const def = getCharacterDefinition(characterId);
   return {
@@ -118,7 +136,7 @@ function createSeatState(seat: SeatIndex, init: CreateSeatInit | undefined, star
     ready: init?.ready ?? (init?.isAI ?? seat !== 0),
     hand: [],
     score: init?.score ?? startingScore,
-    skillState: createInitialSkillState(characterId),
+    skillState: skillsEnabled ? createInitialSkillState(characterId) : { kind: "none" },
     itemInventory: normalizeItemInventory(init?.itemInventory),
     statusEffects: createEmptySeatStatusEffects(),
     reactionMode: "AUTO",
@@ -130,8 +148,12 @@ function createSeatState(seat: SeatIndex, init: CreateSeatInit | undefined, star
 }
 
 export function createGameState(options?: CreateGameOptions): GameState {
+  const ruleMode = normalizeGameRuleMode(options?.config?.ruleMode);
+  const skillsEnabled = areHeroSkillsEnabledForMode(ruleMode);
+  const unoActive = isUnoRuleMode(ruleMode);
   const config: MatchConfig = {
     roundLimit: options?.config?.roundLimit,
+    ruleMode,
     baseScore: options?.config?.baseScore ?? DEFAULT_MATCH_CONFIG.baseScore,
     maxMultiplier:
       options?.config?.maxMultiplier !== undefined
@@ -147,9 +169,9 @@ export function createGameState(options?: CreateGameOptions): GameState {
         : DEFAULT_CAESAR_RESPONSE_DURATION_MS),
   };
 
-  const seat0 = createSeatState(0, options?.seats?.[0], config.startingScore);
-  const seat1 = createSeatState(1, options?.seats?.[1], config.startingScore);
-  const seat2 = createSeatState(2, options?.seats?.[2], config.startingScore);
+  const seat0 = createSeatState(0, options?.seats?.[0], config.startingScore, skillsEnabled);
+  const seat1 = createSeatState(1, options?.seats?.[1], config.startingScore, skillsEnabled);
+  const seat2 = createSeatState(2, options?.seats?.[2], config.startingScore, skillsEnabled);
 
   return {
     config,
@@ -178,6 +200,9 @@ export function createGameState(options?: CreateGameOptions): GameState {
     lastPlaySeat: null,
     passCount: 0,
     discardPile: [],
+    unoDrawPile: [],
+    unoDiscardPile: [],
+    unoState: unoActive ? createEmptyUnoTableState() : null,
     doubleReceive: null,
     pendingResolve: null,
     activeTableTrap: null,
@@ -276,6 +301,14 @@ function cloneState(state: GameState): GameState {
     lastPlaySeat: state.lastPlaySeat,
     passCount: state.passCount,
     discardPile: state.discardPile.slice(),
+    unoDrawPile: state.unoDrawPile.slice(),
+    unoDiscardPile: state.unoDiscardPile.slice(),
+    unoState: state.unoState
+      ? {
+          ...state.unoState,
+          anchorColors: state.unoState.anchorColors.slice(),
+        }
+      : null,
     doubleReceive: state.doubleReceive
       ? {
           ...state.doubleReceive,
@@ -361,7 +394,7 @@ export function buildComboRuleContext(
 
 export function buildComboRuleContextFromView(view: PlayerViewState): ComboRuleContext {
   const seat = view.seats[view.viewerSeat];
-  const isLead = view.tableCombo === null;
+  const isLead = isUnoTableEmpty(view.tableCards, view.tableCombo, view.unoState);
   return {
     allowStep2Chains: seat.skillState.kind === "david",
     allowShortStraight: view.activeDecrees.includes("short_straight"),
@@ -411,14 +444,20 @@ export function findValidJokerRedWildRanks(
   selectedCards: readonly Card[],
   wildCardId: string,
   view: PlayerViewState,
-): readonly (Exclude<Card["rank"], "BJ" | "RJ">)[] {
+): readonly (Exclude<Card["rank"], "BJ" | "RJ" | "UNO_REVERSE" | "UNO_SKIP" | "UNO_DRAW2" | "UNO_DRAW4">)[] {
   const source = selectedCards.find((c) => c.id === wildCardId);
-  if (!source || source.suit === "JOKER") return [];
+  if (!source || source.suit === "JOKER" || source.unoAction !== undefined) return [];
+  if (selectedCards.some((c) => c.unoAction !== undefined)) return [];
 
-  const isLead = view.tableCombo === null || view.lastPlaySeat === view.viewerSeat;
+  const isLead =
+    isUnoTableEmpty(view.tableCards, view.tableCombo, view.unoState) ||
+    view.lastPlaySeat === view.viewerSeat;
   const ruleCtx = buildComboRuleContextFromView(view);
   const beatTarget = getActiveBeatTarget(view, view.viewerSeat);
-  const valid: Exclude<Card["rank"], "BJ" | "RJ">[] = [];
+  const valid: Exclude<
+    Card["rank"],
+    "BJ" | "RJ" | "UNO_REVERSE" | "UNO_SKIP" | "UNO_DRAW2" | "UNO_DRAW4"
+  >[] = [];
 
   for (const asRank of NORMAL_RANKS) {
     if (asRank === source.rank) continue;
@@ -472,9 +511,68 @@ function fail(originalState: GameState, code: string, message: string): Dispatch
   return { ok: false, state: originalState, events: [], error };
 }
 
+function syncUnoCounts(state: GameState): void {
+  if (!state.unoState) return;
+  state.unoState.drawPileCount = state.unoDrawPile.length;
+  state.unoState.discardPileCount = state.unoDiscardPile.length;
+}
+
+function pushCardsToDiscard(state: GameState, cards: readonly Card[]): void {
+  for (const card of cards) {
+    const restored = restoreRealCard(card);
+    if (restored.isUno) {
+      state.unoDiscardPile.push(restored);
+    } else {
+      state.discardPile.push(restored);
+    }
+  }
+  syncUnoCounts(state);
+}
+
+function drawUnoCardsForSeat(
+  state: GameState,
+  seat: SeatIndex,
+  count: number,
+  reason: "pass" | "penalty" | "bomb_penalty" | "fog_miss",
+  events: GameEvent[],
+): Card[] {
+  if (!state.unoState || count <= 0) return [];
+  const drawn: Card[] = [];
+  let reshuffled = false;
+
+  for (let i = 0; i < count; i += 1) {
+    if (state.unoDrawPile.length === 0 && state.unoDiscardPile.length > 0) {
+      const shuffled = shuffleCards(state.unoDiscardPile, state.rngState);
+      state.unoDrawPile = shuffled.deck;
+      state.unoDiscardPile = [];
+      state.rngState = shuffled.nextRngState;
+      reshuffled = true;
+    }
+    const nextCard = state.unoDrawPile.pop();
+    if (!nextCard) break;
+    drawn.push(nextCard);
+  }
+
+  syncUnoCounts(state);
+  if (drawn.length > 0) {
+    const seatState = state.seats[seat];
+    seatState.hand = sortCardsDesc([...seatState.hand, ...drawn]);
+    syncSeatStatusEffectsWithHand(seatState);
+    events.push({
+      type: "UNO_CARDS_DRAWN",
+      seat,
+      count: drawn.length,
+      reason,
+      cards: drawn.slice(),
+      ...(reshuffled ? { reshuffled: true } : {}),
+    });
+  }
+  return drawn;
+}
+
 function clearTrickState(state: GameState): void {
   if (state.tableCards.length > 0) {
-    state.discardPile.push(...state.tableCards);
+    pushCardsToDiscard(state, state.tableCards);
   }
   state.tableCards = [];
   state.tableCombo = null;
@@ -483,6 +581,16 @@ function clearTrickState(state: GameState): void {
   state.tableBluff = null;
   state.lastBeatenCards = [];
   state.doubleReceive = null;
+  if (state.unoState) {
+    state.unoState.pendingDraw = 0;
+    state.unoState.pendingDrawKind = null;
+    state.unoState.tableActionCard = null;
+    state.unoState.tableActionColor = null;
+    state.unoState.reverseCancellable = false;
+    state.unoState.extractedComboActive = false;
+    state.unoState.anchorColors = [];
+    syncUnoCounts(state);
+  }
   // Ogier global revolution persists across tricks for the entire round!
   state.tableRuleState = createEmptyTableRuleState(state.tableRuleState.revolutionActive);
   for (const s of state.seats) {
@@ -536,6 +644,9 @@ function enterHeroDraftInternal(
   state.lastPlaySeat = null;
   state.passCount = 0;
   state.discardPile = [];
+  state.unoDrawPile = [];
+  state.unoDiscardPile = [];
+  state.unoState = isUnoRuleMode(state.config.ruleMode) ? createEmptyUnoTableState() : null;
   state.doubleReceive = null;
   state.pendingResolve = null;
   state.activeTableTrap = null;
@@ -607,10 +718,32 @@ function dealRoundInternal(
   const { deck, nextRngState } = shuffleCards(createStandardDeck(), state.rngState);
   state.rngState = nextRngState;
 
+  const unoActive = isUnoRuleMode(state.config.ruleMode);
+  const skillsEnabled = areHeroSkillsEnabledForMode(state.config.ruleMode);
+
   state.seats[0].hand = sortCardsDesc(deck.slice(0, 17));
   state.seats[1].hand = sortCardsDesc(deck.slice(17, 34));
   state.seats[2].hand = sortCardsDesc(deck.slice(34, 51));
-  state.bottomCards = deck.slice(51, 54);
+  const bottom = deck.slice(51, 54);
+  if (unoActive) {
+    const unoShuffled = shuffleCards(createStandardUnoDeck(), state.rngState);
+    state.rngState = unoShuffled.nextRngState;
+    const unoDeck = unoShuffled.deck;
+    // Landlord bonus: 1 random UNO action card (skip / reverse / +2 / +4) added to bottomCards
+    const actionIdx = unoDeck.findIndex((c) => c.unoAction !== undefined);
+    if (actionIdx >= 0) {
+      const [bonusUnoAction] = unoDeck.splice(actionIdx, 1);
+      if (bonusUnoAction) bottom.push(bonusUnoAction);
+    }
+    state.unoDrawPile = unoDeck;
+    state.unoDiscardPile = [];
+    state.unoState = createEmptyUnoTableState(unoDeck.length, 0);
+  } else {
+    state.unoDrawPile = [];
+    state.unoDiscardPile = [];
+    state.unoState = null;
+  }
+  state.bottomCards = bottom;
   state.revealedBottomCards = [];
   state.tableCards = [];
   state.tableCombo = null;
@@ -627,7 +760,8 @@ function dealRoundInternal(
   state.turnDirection = 1;
   state.generatedCardsCount = 0;
   state.landlordSeat = null;
-  state.introConfirmed = options.isRedeal ? [true, true, true] : [false, false, false];
+  const skipIntro = options.isRedeal || !skillsEnabled;
+  state.introConfirmed = skipIntro ? [true, true, true] : [false, false, false];
   state.highestBid = 0;
   state.highestBidder = null;
   state.bids = [null, null, null];
@@ -642,7 +776,7 @@ function dealRoundInternal(
   state.settlement = null;
 
   for (const seat of state.seats) {
-    seat.skillState = createInitialSkillState(seat.characterId);
+    seat.skillState = skillsEnabled ? createInitialSkillState(seat.characterId) : { kind: "none" };
     seat.statusEffects = createEmptySeatStatusEffects();
     seat.playedHandsCount = 0;
     seat.turnResponseCount = 0;
@@ -657,15 +791,17 @@ function dealRoundInternal(
     firstBidder: state.startingBidder,
   });
 
-  for (const seat of state.seats) {
-    if (seat.skillState.kind === "argine") {
-      assignArgineMission(state, seat.seat, events);
+  if (skillsEnabled) {
+    for (const seat of state.seats) {
+      if (seat.skillState.kind === "argine") {
+        assignArgineMission(state, seat.seat, events);
+      }
     }
   }
 
-  state.phase = options.isRedeal ? "bidding" : "hero_intro";
+  state.phase = skipIntro ? "bidding" : "hero_intro";
   state.currentSeat = state.startingBidder;
-  if (options.isRedeal) {
+  if (skipIntro) {
     events.push({ type: "BIDDING_STARTED", roundNumber: state.roundNumber });
   }
 }
@@ -842,13 +978,45 @@ export function hasAnyLegalTurnPlay(state: GameState, seat: SeatIndex): boolean 
   const playable = getSeatPlayableHand(seatState);
   if (playable.length === 0) return false;
 
-  const isLead = state.tableCombo === null;
+  const isLead = isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState);
   if (!isLead && state.tableRuleState.lockedOutSeats.includes(seat)) {
     return false;
   }
 
   const ruleCtx = buildComboRuleContext(state, seat, isLead);
   const beatTarget = getActiveBeatTarget(state, seat);
+
+  if (state.unoState !== null) {
+    if (seatState.skillState.kind === "rachel" && seatState.skillState.mandatoryCardIds.length > 0) {
+      const playableIdSet = new Set(playable.map((c) => c.id));
+      if (seatState.skillState.mandatoryCardIds.some((id) => !playableIdSet.has(id))) {
+        return false;
+      }
+      const candidates = findMovesContainingAllCards(
+        playable,
+        seatState.skillState.mandatoryCardIds,
+        ruleCtx,
+        32,
+      );
+      return candidates.some(
+        (move) =>
+          validateUnoPlay(move, {
+            tableCards: state.tableCards,
+            tableCombo: state.tableCombo,
+            beatTarget,
+            unoState: state.unoState!,
+            ruleCtx,
+          }).ok,
+      );
+    }
+    return hasAnyUnoLegalMove(playable, {
+      tableCards: state.tableCards,
+      tableCombo: state.tableCombo,
+      beatTarget,
+      unoState: state.unoState,
+      ruleCtx,
+    });
+  }
 
   if (seatState.skillState.kind === "rachel" && seatState.skillState.mandatoryCardIds.length > 0) {
     const playableIdSet = new Set(playable.map((c) => c.id));
@@ -986,6 +1154,40 @@ function handleFogBlindPlayMiss(
   if (seatState.statusEffects.zhangXuefeng !== null && hasAnyLegalTurnPlay(state, seat)) {
     eliminateSeatForZhangXuefeng(state, seat, "fog_miss_with_legal_move", events);
     return;
+  }
+
+  if (state.unoState !== null && state.unoState.pendingDraw > 0) {
+    const drawCount = state.unoState.pendingDraw;
+    const wasBombPass = state.unoState.pendingDrawKind === "bomb";
+    const bombWinner = state.lastPlaySeat;
+    drawUnoCardsForSeat(
+      state,
+      seat,
+      drawCount,
+      wasBombPass ? "bomb_penalty" : "penalty",
+      events,
+    );
+    clearTrickState(state);
+    events.push({
+      type: "FOG_PLAY_FAILED",
+      seat,
+      reason,
+      attemptedCount,
+      wasLead: false,
+      trickCleared: true,
+    });
+    tickSeatStatusEffectsAfterTurn(state, seat, events);
+    const nextSeatAfterPenalty =
+      wasBombPass && bombWinner !== null ? bombWinner : stepSeat(seat, state.turnDirection);
+    state.phase = "turn_advance";
+    state.currentSeat = nextSeatAfterPenalty;
+    state.phase = "turn_play";
+    triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
+    return;
+  }
+
+  if (state.unoState !== null) {
+    drawUnoCardsForSeat(state, seat, 1, "fog_miss", events);
   }
 
   let upcomingSeat = stepSeat(seat, state.turnDirection);
@@ -1195,9 +1397,10 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
     let next = stepSeat(anchor, state.turnDirection);
 
     // Skip seats locked out for this trick (e.g. failed Black Joker bluff challenge)
+    const tableOccupied = !isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState);
     let guard = 0;
     while (
-      state.tableCombo !== null &&
+      tableOccupied &&
       state.lastPlaySeat !== null &&
       next !== state.lastPlaySeat &&
       state.tableRuleState.lockedOutSeats.includes(next) &&
@@ -1207,7 +1410,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
       guard += 1;
     }
 
-    if (state.tableCombo !== null && state.lastPlaySeat !== null && next === state.lastPlaySeat) {
+    if (tableOccupied && state.lastPlaySeat !== null && next === state.lastPlaySeat) {
       clearTrickState(state);
     }
     state.currentSeat = next;
@@ -1225,9 +1428,13 @@ function getEffectiveCuttableTableCards(state: GameState): readonly Card[] {
 }
 
 function findEligibleCaesarResponders(state: GameState, sourceSeat: SeatIndex): SeatIndex[] {
+  if (!areHeroSkillsEnabledForMode(state.config.ruleMode)) return [];
   if (state.seats[sourceSeat].hand.length === 0) return [];
+  if (state.unoState && (state.unoState.pendingDraw > 0 || state.unoState.tableActionCard !== null)) {
+    return [];
+  }
   const cuttableCards = getEffectiveCuttableTableCards(state);
-  if (cuttableCards.length < 2) return [];
+  if (cuttableCards.length < 2 || cuttableCards.some((c) => c.unoAction !== undefined)) return [];
 
   const s1 = stepSeat(sourceSeat, state.turnDirection);
   const s2 = stepSeat(s1, state.turnDirection);
@@ -1373,6 +1580,46 @@ function openJudithThornWindow(
     kind: "judith_thorn",
     responderSeat: judithSeat,
     sourceSeat: beaterSeat,
+    maxRemovable: 0,
+    durationMs,
+    windowIndexInTurn,
+  });
+
+  return true;
+}
+
+function openUnoSkipCounterWindow(
+  state: GameState,
+  skippedSeat: SeatIndex,
+  sourceSeat: SeatIndex,
+  skipCard: Card,
+  nowMs: number,
+  events: GameEvent[],
+): boolean {
+  const responder = state.seats[skippedSeat];
+  const playable = getSeatPlayableHand(responder);
+  if (!hasAnyBombOrRocket(playable)) return false;
+
+  const windowIndexInTurn = responder.turnResponseCount;
+  const durationMs = Math.min(5000, getResponseWindowDurationMs(state.config.defaultResponseDurationMs, windowIndexInTurn));
+
+  state.phase = "pending_resolve";
+  state.pendingResolve = {
+    kind: "uno_skip_counter",
+    responderSeat: skippedSeat,
+    sourceSeat,
+    windowIndexInTurn,
+    openedAt: nowMs,
+    durationMs,
+    queue: [],
+    skipCard,
+  };
+
+  events.push({
+    type: "RESPONSE_WINDOW_OPENED",
+    kind: "uno_skip_counter",
+    responderSeat: skippedSeat,
+    sourceSeat,
     maxRemovable: 0,
     durationMs,
     windowIndexInTurn,
@@ -1586,7 +1833,9 @@ export function dispatch(
       }
       const seatState = state.seats[command.seat];
       seatState.characterId = command.characterId;
-      seatState.skillState = createInitialSkillState(command.characterId);
+      seatState.skillState = areHeroSkillsEnabledForMode(state.config.ruleMode)
+        ? createInitialSkillState(command.characterId)
+        : { kind: "none" };
       return { ok: true, state, events };
     }
 
@@ -1594,7 +1843,8 @@ export function dispatch(
       if (state.phase !== "character_select" && state.phase !== "round_end") {
         return fail(currentState, "INVALID_PHASE", "当前阶段不可开始新局");
       }
-      if (command.skipDraft) {
+      const skipDraft = Boolean(command.skipDraft) || !areHeroSkillsEnabledForMode(state.config.ruleMode);
+      if (skipDraft) {
         dealRoundInternal(state, events, {
           isRedeal: false,
           seed: command.seed,
@@ -1613,7 +1863,8 @@ export function dispatch(
       if (state.phase !== "round_end") {
         return fail(currentState, "INVALID_PHASE", "仅可在结算后开始下一局");
       }
-      if (command.skipDraft) {
+      const skipDraft = Boolean(command.skipDraft) || !areHeroSkillsEnabledForMode(state.config.ruleMode);
+      if (skipDraft) {
         dealRoundInternal(state, events, {
           isRedeal: false,
           seed: command.seed,
@@ -2064,7 +2315,7 @@ export function dispatch(
       if (command.seat !== state.currentSeat) {
         return fail(currentState, "NOT_YOUR_TURN", "尚未轮到你行动");
       }
-      if (state.tableCombo !== null) {
+      if (!isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState)) {
         return fail(currentState, "RACHEL_LEAD_ONLY", "♦Q 剪纸拼贴仅可在先手（自由领出）时发动");
       }
       const seatState = state.seats[command.seat];
@@ -2103,7 +2354,10 @@ export function dispatch(
     }
 
     case "rachel_pick": {
-      if (state.phase !== "turn_play" || state.tableCombo !== null) {
+      if (
+        state.phase !== "turn_play" ||
+        !isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState)
+      ) {
         return fail(currentState, "INVALID_PHASE", "当前不在拉结先手选牌阶段");
       }
       if (command.seat !== state.currentSeat) {
@@ -2167,7 +2421,7 @@ export function dispatch(
       }
 
       const seatState = state.seats[command.seat];
-      const isLead = state.tableCombo === null;
+      const isLead = isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState);
       const isFogged = seatState.statusEffects.fogOfWar !== null;
       const orderedHandBefore = getSeatOrderedHand(seatState);
       const dyingIdSet = new Set(seatState.statusEffects.dayunTruck?.dyingCardIds ?? []);
@@ -2230,6 +2484,12 @@ export function dispatch(
 
       // ---------- SPECIAL PATH: Black Joker 【薛定谔的暗牌】 ----------
       if (opts?.bluffClaim) {
+        if (state.unoState && (state.unoState.pendingDraw > 0 || state.unoState.tableActionCard !== null)) {
+          return fail(currentState, "BLUFF_NOT_ALLOWED_ON_UNO_ACTION", "面对 UNO 功能牌或 +牌惩罚时不可扣置暗牌");
+        }
+        if (playedCards.some((c) => c.unoAction !== undefined)) {
+          return fail(currentState, "BLUFF_NO_UNO_ACTION", "UNO 功能牌不可扣置为暗牌");
+        }
         if (seatState.skillState.kind !== "joker_black") {
           return fail(currentState, "NOT_BLACK_JOKER", "仅小王黑王可发动薛定谔的暗牌");
         }
@@ -2273,7 +2533,7 @@ export function dispatch(
               }
             : null;
         if (state.tableCards.length > 0) {
-          state.discardPile.push(...state.tableCards);
+          pushCardsToDiscard(state, state.tableCards);
         }
 
         seatState.hand = remainingHand;
@@ -2343,6 +2603,9 @@ export function dispatch(
         if (seatState.skillState.kind !== "hector" || seatState.skillState.charges <= 0) {
           return fail(currentState, "CANNOT_HECTOR_BURN", "赫克托焚稿升阶次数不足或角色不符");
         }
+        if (playedCards.some((c) => c.unoAction !== undefined)) {
+          return fail(currentState, "CANNOT_HECTOR_BURN_UNO_ACTION", "UNO 功能牌不可搭配焚稿升阶");
+        }
         for (const id of burnIds) {
           if (burnIdSet.has(id) || playedIdSet.has(id)) {
             return fail(currentState, "DUPLICATE_BURN_CARD", "焚毁废牌不能与打出主牌重叠或重复");
@@ -2367,12 +2630,15 @@ export function dispatch(
         if (seatState.skillState.kind !== "joker_red" || seatState.skillState.charges <= 0) {
           return fail(currentState, "CANNOT_JOKER_RED_WILD", "红王百变小丑次数不足或角色不符");
         }
+        if (playedCards.some((c) => c.unoAction !== undefined)) {
+          return fail(currentState, "WILD_CANNOT_BE_UNO_ACTION", "百变小丑不可伪装或搭配 UNO 功能牌");
+        }
         if (!playedIdSet.has(wildSpec.cardId)) {
           return fail(currentState, "WILD_CARD_NOT_IN_PLAY", "伪装的目标牌必须在本次打出的牌中");
         }
         const sourceCard = playedCards.find((c) => c.id === wildSpec.cardId);
-        if (!sourceCard || sourceCard.suit === "JOKER") {
-          return fail(currentState, "WILD_CANNOT_BE_JOKER", "百变小丑只能伪装普通牌，不能伪装大小王");
+        if (!sourceCard || sourceCard.suit === "JOKER" || sourceCard.unoAction !== undefined) {
+          return fail(currentState, "WILD_CANNOT_BE_JOKER", "百变小丑只能伪装普通牌，不能伪装大小王或功能牌");
         }
         if (sourceCard.rank === wildSpec.asRank) {
           return fail(currentState, "WILD_SAME_RANK", "请选择与原牌不同的目标点数");
@@ -2389,7 +2655,196 @@ export function dispatch(
         revolutionActive: effectiveRev,
       });
 
-      const baseCombo = analyzeCombo(effectivePlayedCards, ruleCtx);
+      const isDoubleReceiveFirst =
+        state.doubleReceive !== null &&
+        state.doubleReceive.targetSeat === command.seat &&
+        state.doubleReceive.completed === 0;
+      const isDoubleReceiveSecond =
+        state.doubleReceive !== null &&
+        state.doubleReceive.targetSeat === command.seat &&
+        state.doubleReceive.completed === 1;
+      const beatTarget = getActiveBeatTarget(state, command.seat);
+
+      // ---------- UNO MODE VALIDATION & ACTION CARD PATH ----------
+      let unoValidatedExtracted = false;
+      let unoCancelsReverse = false;
+      let unoPassesPenaltyBomb = false;
+      let unoPlayValidated = false;
+      let baseCombo: Combo | null = null;
+
+      if (state.unoState !== null) {
+        const unoState = state.unoState;
+        const canUseHectorBoostedDdz =
+          burnedCards.length > 0 &&
+          unoState.pendingDraw === 0 &&
+          unoState.tableActionCard === null &&
+          !effectivePlayedCards.some((c) => c.unoAction !== undefined) &&
+          (isLead || !effectivePlayedCards.every((c) => Boolean(c.isUno)));
+
+        if (!canUseHectorBoostedDdz) {
+          const unoValidation = validateUnoPlay(effectivePlayedCards, {
+            tableCards: state.tableCards,
+            tableCombo: state.tableCombo,
+            beatTarget,
+            unoState,
+            ruleCtx,
+          });
+          if (!unoValidation.ok) {
+            return failOrFogMiss(unoValidation.code, unoValidation.message);
+          }
+
+          if (unoValidation.mode === "uno_action") {
+            const actionCard = unoValidation.card;
+            const actionKind = unoValidation.action;
+            const remainingHand = seatState.hand.filter((card) => !playedIdSet.has(card.id));
+
+            if (state.tableCards.length > 0) {
+              pushCardsToDiscard(state, state.tableCards);
+            }
+            seatState.hand = remainingHand;
+            seatState.playedHandsCount += 1;
+            if (seatState.skillState.kind === "alexandre") {
+              seatState.skillState.noSingleNextLead = false;
+            }
+            if (seatState.skillState.kind === "rachel") {
+              seatState.skillState.mandatoryCardIds = [];
+            }
+
+            state.tableCards = [actionCard];
+            state.tableCombo = null;
+            state.lastPlaySeat = command.seat;
+            state.passCount = 0;
+            state.activeTableTrap = null;
+            state.tableBluff = null;
+            state.lastBeatenCards = [];
+            state.tableRuleState.lockedColorPattern = null;
+            if (state.doubleReceive !== null) {
+              const dr = state.doubleReceive;
+              state.doubleReceive = null;
+              events.push({
+                type: "DOUBLE_RECEIVE_UPDATED",
+                status: "cleared_by_pass",
+                sourceSeat: dr.sourceSeat,
+                targetSeat: dr.targetSeat,
+                completed: dr.completed,
+                required: 2,
+              });
+            }
+
+            const synthCombo: Combo = {
+              kind: "single",
+              mainRank: actionCard.rankValue,
+              length: 1,
+              chainLength: 1,
+              bombTier: 0,
+            };
+
+            if (actionKind === "draw2") {
+              unoState.pendingDraw += 2;
+              unoState.pendingDrawKind = "draw2";
+              unoState.tableActionCard = null;
+              unoState.tableActionColor = null;
+              unoState.reverseCancellable = false;
+              unoState.extractedComboActive = false;
+              unoState.anchorColors =
+                actionCard.unoColor && actionCard.unoColor !== "wild" ? [actionCard.unoColor] : [];
+            } else if (actionKind === "draw4") {
+              unoState.pendingDraw += 4;
+              unoState.pendingDrawKind = "draw4";
+              unoState.tableActionCard = null;
+              unoState.tableActionColor = null;
+              unoState.reverseCancellable = false;
+              unoState.extractedComboActive = false;
+              unoState.anchorColors = [];
+            } else if (actionKind === "reverse") {
+              state.turnDirection = state.turnDirection === 1 ? -1 : 1;
+              const col = (actionCard.unoColor && actionCard.unoColor !== "wild"
+                ? actionCard.unoColor
+                : "red") as Exclude<UnoColor, "wild">;
+              unoState.tableActionCard = "reverse";
+              unoState.tableActionColor = col;
+              unoState.reverseCancellable = true;
+              unoState.extractedComboActive = false;
+              unoState.anchorColors = [col];
+            } else {
+              const col = (actionCard.unoColor && actionCard.unoColor !== "wild"
+                ? actionCard.unoColor
+                : "red") as Exclude<UnoColor, "wild">;
+              unoState.tableActionCard = "skip";
+              unoState.tableActionColor = col;
+              unoState.reverseCancellable = false;
+              unoState.extractedComboActive = false;
+              unoState.anchorColors = [col];
+            }
+            syncUnoCounts(state);
+
+            events.push({
+              type: "CARDS_PLAYED",
+              seat: command.seat,
+              cards: [actionCard],
+              combo: synthCombo,
+              remainingCount: remainingHand.length,
+            });
+            events.push({
+              type: "UNO_ACTION_PLAYED",
+              seat: command.seat,
+              card: actionCard,
+              action: actionKind,
+              pendingDraw: unoState.pendingDraw,
+              direction: state.turnDirection,
+            });
+            if (actionKind === "reverse") {
+              events.push({
+                type: "DIRECTION_REVERSED",
+                seat: command.seat,
+                direction: state.turnDirection,
+                combo: synthCombo,
+              });
+            }
+
+            if (remainingHand.length === 0) {
+              settleRound(state, command.seat, events);
+              return { ok: true, state, events };
+            }
+
+            applyFogPlaySuccess(seatState, orderedHandBefore, playedIdSet, events);
+            syncSeatStatusEffectsWithHand(seatState);
+            tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+
+            if (actionKind === "skip") {
+              const skippedSeat = stepSeat(command.seat, state.turnDirection);
+              if (openUnoSkipCounterWindow(state, skippedSeat, command.seat, actionCard, nowMs, events)) {
+                return { ok: true, state, events };
+              }
+              events.push({
+                type: "UNO_SEAT_SKIPPED",
+                sourceSeat: command.seat,
+                skippedSeat,
+                card: actionCard,
+              });
+              const nextAfterSkipped = stepSeat(skippedSeat, state.turnDirection);
+              state.phase = "turn_advance";
+              state.currentSeat = nextAfterSkipped;
+              state.phase = "turn_play";
+              triggerSkillHook(state, "onTurn", nextAfterSkipped, events);
+              return { ok: true, state, events };
+            }
+
+            advanceTurn(state, events);
+            return { ok: true, state, events };
+          }
+
+          baseCombo = unoValidation.combo;
+          unoValidatedExtracted = unoValidation.mode === "uno_pure" && unoValidation.extracted;
+          unoCancelsReverse = unoValidation.mode === "ddz" && Boolean(unoValidation.cancelsReverse);
+          unoPassesPenaltyBomb = unoValidation.mode === "ddz" && Boolean(unoValidation.passesPenaltyBomb);
+          unoPlayValidated = true;
+        }
+      }
+
+      if (!baseCombo) {
+        baseCombo = analyzeCombo(effectivePlayedCards, ruleCtx);
+      }
       if (!baseCombo) {
         return failOrFogMiss("INVALID_COMBO", "不是合法牌型");
       }
@@ -2421,18 +2876,8 @@ export function dispatch(
         combo = { ...combo, mainRank: boostRankInOrder(combo.mainRank, 1, effectiveRev) };
       }
 
-      const isDoubleReceiveFirst =
-        state.doubleReceive !== null &&
-        state.doubleReceive.targetSeat === command.seat &&
-        state.doubleReceive.completed === 0;
-      const isDoubleReceiveSecond =
-        state.doubleReceive !== null &&
-        state.doubleReceive.targetSeat === command.seat &&
-        state.doubleReceive.completed === 1;
-      const beatTarget = getActiveBeatTarget(state, command.seat);
-
       if (!isLead) {
-        if (!canBeat(combo, beatTarget, ruleCtx)) {
+        if (!unoPlayValidated && !canBeat(combo, beatTarget, ruleCtx)) {
           return failOrFogMiss("CANNOT_BEAT", "无法压过目标牌型");
         }
         const ruleCheck = checkTableRuleConstraints(playedCards, combo, false, ruleCtx);
@@ -2464,13 +2909,14 @@ export function dispatch(
       );
       const remainingPlayableHand = remainingHand.filter((card) => !dyingIdSet.has(card.id));
 
-      const incomingTrap = !isLead ? state.activeTableTrap : null;
+      const incomingTrap = !isLead && !unoPassesPenaltyBomb ? state.activeTableTrap : null;
       const trapTriggered =
         incomingTrap !== null &&
         incomingTrap.ownerSeat !== command.seat &&
         remainingHand.length > 0;
       const willAlexandreClear =
         !trapTriggered &&
+        !unoPassesPenaltyBomb &&
         seatState.skillState.kind === "alexandre" &&
         seatState.skillState.triggersLeft > 0 &&
         checkAlexandreSacredCut(playedCards) !== null;
@@ -2482,7 +2928,17 @@ export function dispatch(
         remainingHand.length > 0 &&
         !willAlexandreClear
       ) {
-        if (!hasAnyBeatingMove(remainingPlayableHand, state.doubleReceive.baseCombo, ruleCtx)) {
+        const hasFollowup =
+          state.unoState !== null
+            ? hasAnyUnoLegalMove(remainingPlayableHand, {
+                tableCards: state.tableCards,
+                tableCombo: state.tableCombo,
+                beatTarget: state.doubleReceive.baseCombo,
+                unoState: state.unoState,
+                ruleCtx,
+              })
+            : hasAnyBeatingMove(remainingPlayableHand, state.doubleReceive.baseCombo, ruleCtx);
+        if (!hasFollowup) {
           return failOrFogMiss(
             "DOUBLE_RECEIVE_NO_FOLLOWUP",
             "双接第 1 手后无合法第 2 手可压制拉海尔，请重选、出炸弹或过牌",
@@ -2506,17 +2962,59 @@ export function dispatch(
         canBeat(state.doubleReceive.firstPlayCombo, combo, ruleCtx);
 
       if (keepFirstOnTable) {
-        state.discardPile.push(...sortedPlayed);
+        pushCardsToDiscard(state, sortedPlayed);
       } else if (state.tableCards.length > 0) {
-        state.discardPile.push(...state.tableCards);
+        pushCardsToDiscard(state, state.tableCards);
       }
       if (burnedCards.length > 0) {
-        state.discardPile.push(...burnedCards);
+        pushCardsToDiscard(state, burnedCards);
       }
       state.lastBeatenCards = prevTableCards;
       state.tableBluff = null;
 
       const effectivePlaySeat: SeatIndex = trapTriggered ? incomingTrap.ownerSeat : command.seat;
+
+      // UNO Reverse cancellation when immediate next seat responds with a Bomb/Rocket
+      if (unoCancelsReverse) {
+        state.turnDirection = state.turnDirection === 1 ? -1 : 1;
+        events.push({
+          type: "UNO_ACTION_COUNTERED",
+          seat: command.seat,
+          action: "reverse",
+          direction: state.turnDirection,
+        });
+        events.push({
+          type: "DIRECTION_REVERSED",
+          seat: command.seat,
+          direction: state.turnDirection,
+          combo,
+        });
+      }
+
+      if (state.unoState !== null) {
+        state.unoState.tableActionCard = null;
+        state.unoState.tableActionColor = null;
+        state.unoState.reverseCancellable = false;
+        if (unoPassesPenaltyBomb) {
+          state.unoState.pendingDrawKind = "bomb";
+          state.unoState.extractedComboActive = false;
+          state.unoState.anchorColors = [];
+        } else {
+          state.unoState.pendingDraw = 0;
+          state.unoState.pendingDrawKind = null;
+          state.unoState.extractedComboActive = !keepFirstOnTable && unoValidatedExtracted;
+          state.unoState.anchorColors =
+            combo.bombTier >= 1
+              ? []
+              : getHighestCardsAnchorColors(
+                  keepFirstOnTable && state.doubleReceive?.firstPlayCards
+                    ? state.doubleReceive.firstPlayCards
+                    : sortedPlayed,
+                  effectiveRev,
+                );
+        }
+        syncUnoCounts(state);
+      }
 
       seatState.hand = remainingHand;
       seatState.playedHandsCount += 1;
@@ -2673,6 +3171,15 @@ export function dispatch(
           bombCount: state.bombCount,
           rocketCount: state.rocketCount,
         });
+        if (unoPassesPenaltyBomb && state.unoState && state.unoState.pendingDraw > 0) {
+          events.push({
+            type: "UNO_PENALTY_PASSED_BY_BOMB",
+            fromSeat: effectivePlaySeat,
+            targetSeat: stepSeat(effectivePlaySeat, state.turnDirection),
+            pendingDraw: state.unoState.pendingDraw,
+            bombKind: combo.kind,
+          });
+        }
       } else if (state.activeDecrees.includes("heavy_combo_double") && sortedPlayed.length >= 5) {
         state.longComboSurgeCount += 1;
         state.multiplier = computeMultiplier(
@@ -2818,6 +3325,7 @@ export function dispatch(
       if (
         !isLead &&
         !trapTriggered &&
+        !unoPassesPenaltyBomb &&
         prevLastPlaySeat !== null &&
         prevLastPlaySeat !== command.seat &&
         prevTableCombo !== null
@@ -2853,11 +3361,14 @@ export function dispatch(
       const seatState = state.seats[command.seat];
       const playableHand = getSeatPlayableHand(seatState);
 
-      if (state.tableCombo === null) {
+      if (isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState)) {
         if (playableHand.length > 0) {
           return fail(currentState, "CANNOT_PASS_ON_LEAD", "先手回合必须出牌");
         }
         // All remaining hand cards are in near-death (濒死) state from Dayun Truck -> allow skipping lead turn
+        if (state.unoState !== null) {
+          drawUnoCardsForSeat(state, command.seat, 1, "pass", events);
+        }
         const upcomingSeat = stepSeat(command.seat, state.turnDirection);
         events.push({
           type: "PASSED",
@@ -2878,6 +3389,39 @@ export function dispatch(
         return { ok: true, state, events };
       }
 
+      // UNO Mode: accepting an accumulated +2/+4 or bomb-passed penalty
+      if (state.unoState !== null && state.unoState.pendingDraw > 0) {
+        const drawCount = state.unoState.pendingDraw;
+        const wasBombPass = state.unoState.pendingDrawKind === "bomb";
+        const bombWinner = state.lastPlaySeat;
+
+        drawUnoCardsForSeat(
+          state,
+          command.seat,
+          drawCount,
+          wasBombPass ? "bomb_penalty" : "penalty",
+          events,
+        );
+        triggerSkillHook(state, "onPass", command.seat, events);
+        clearTrickState(state);
+        events.push({
+          type: "PASSED",
+          seat: command.seat,
+          trickCleared: true,
+        });
+        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+
+        const nextSeatAfterPenalty =
+          wasBombPass && bombWinner !== null
+            ? bombWinner
+            : stepSeat(command.seat, state.turnDirection);
+        state.phase = "turn_advance";
+        state.currentSeat = nextSeatAfterPenalty;
+        state.phase = "turn_play";
+        triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
+        return { ok: true, state, events };
+      }
+
       let upcomingSeat = stepSeat(command.seat, state.turnDirection);
       let guard = 0;
       while (
@@ -2893,7 +3437,17 @@ export function dispatch(
       if (state.doubleReceive !== null && state.doubleReceive.targetSeat === command.seat) {
         if (state.doubleReceive.completed === 1) {
           const ctx = buildComboRuleContext(state, command.seat, false);
-          if (hasAnyBeatingMove(playableHand, state.doubleReceive.baseCombo, ctx)) {
+          const hasCont =
+            state.unoState !== null
+              ? hasAnyUnoLegalMove(playableHand, {
+                  tableCards: state.tableCards,
+                  tableCombo: state.tableCombo,
+                  beatTarget: state.doubleReceive.baseCombo,
+                  unoState: state.unoState,
+                  ruleCtx: ctx,
+                })
+              : hasAnyBeatingMove(playableHand, state.doubleReceive.baseCombo, ctx);
+          if (hasCont) {
             return fail(
               currentState,
               "DOUBLE_RECEIVE_MUST_CONTINUE",
@@ -2937,6 +3491,11 @@ export function dispatch(
             required: 2,
           });
         }
+      }
+
+      // UNO Mode core rule: every normal Pass draws 1 UNO card!
+      if (state.unoState !== null) {
+        drawUnoCardsForSeat(state, command.seat, 1, "pass", events);
       }
 
       state.passCount += 1;
@@ -3020,6 +3579,19 @@ export function dispatch(
             }
           }
           state.discardPile = remainingDiscard;
+          if (prevSet.size > 0 && state.unoDiscardPile.length > 0) {
+            const remainingUnoDiscard: Card[] = [];
+            for (const c of state.unoDiscardPile) {
+              if (prevSet.has(c.id)) {
+                penaltyCards.push(restoreRealCard(c));
+                prevSet.delete(c.id);
+              } else {
+                remainingUnoDiscard.push(c);
+              }
+            }
+            state.unoDiscardPile = remainingUnoDiscard;
+            syncUnoCounts(state);
+          }
         }
 
         const returned = [...state.tableCards.map(restoreRealCard), ...penaltyCards];
@@ -3234,10 +3806,21 @@ export function dispatch(
           state.tableRuleState.lockedColorPattern = classifyColorPattern(preview.remainingCards);
         }
       } else {
-        state.discardPile.push(...removedCards);
+        pushCardsToDiscard(state, removedCards);
         state.tableCards = preview.remainingCards.slice();
         state.tableCombo = preview.remainingCombo;
         state.tableBluff = null;
+        if (state.unoState) {
+          state.unoState.extractedComboActive = false;
+          state.unoState.anchorColors =
+            preview.remainingCombo.bombTier >= 1
+              ? []
+              : getHighestCardsAnchorColors(
+                  state.tableCards,
+                  state.tableRuleState.revolutionActive,
+                );
+          syncUnoCounts(state);
+        }
 
         // Recalculate Lancelot color lock from remaining table cards (e.g. cutting ♥3♠3 -> ♥3 updates mixed -> all_red!)
         if (state.tableRuleState.lockedColorPattern !== null && state.tableCards.length > 0) {
@@ -3298,6 +3881,120 @@ export function dispatch(
       return { ok: true, state, events };
     }
 
+    case "uno_skip_bomb": {
+      if (
+        state.phase !== "pending_resolve" ||
+        state.pendingResolve === null ||
+        state.pendingResolve.kind !== "uno_skip_counter"
+      ) {
+        return fail(currentState, "NO_SKIP_COUNTER_WINDOW", "当前不在 UNO 跳过炸弹反制窗口内");
+      }
+      const pending = state.pendingResolve;
+      if (command.seat !== pending.responderSeat) {
+        return fail(currentState, "NOT_RESPONDER", "当前反制权不属于该席位");
+      }
+      const seatState = state.seats[command.seat];
+      const dyingIdSet = new Set(seatState.statusEffects.dayunTruck?.dyingCardIds ?? []);
+      const handMap = new Map<string, Card>(seatState.hand.map((c) => [c.id, c]));
+      const bombCards: Card[] = [];
+      const playedIdSet = new Set<string>();
+      for (const id of command.cardIds) {
+        if (playedIdSet.has(id)) {
+          return fail(currentState, "DUPLICATE_CARD", "出牌包含重复卡牌");
+        }
+        const owned = handMap.get(id);
+        if (!owned) {
+          return fail(currentState, "CARD_NOT_IN_HAND", "手牌中不包含所选牌");
+        }
+        if (dyingIdSet.has(id)) {
+          return fail(currentState, "CARD_DYING", "濒死手牌无法打出");
+        }
+        playedIdSet.add(id);
+        bombCards.push(owned);
+      }
+
+      const ruleCtx = buildComboRuleContext(state, command.seat, false);
+      const bombCombo = analyzeCombo(bombCards, ruleCtx);
+      if (!bombCombo || bombCombo.bombTier < 1) {
+        return fail(currentState, "SKIP_COUNTER_REQUIRES_BOMB", "只能用炸弹或王炸反制 UNO 跳过");
+      }
+
+      const orderedHandBefore = getSeatOrderedHand(seatState);
+      if (state.tableCards.length > 0) {
+        pushCardsToDiscard(state, state.tableCards);
+      }
+      const remainingHand = seatState.hand.filter((c) => !playedIdSet.has(c.id));
+      seatState.hand = remainingHand;
+      seatState.playedHandsCount += 1;
+      seatState.turnResponseCount += 1;
+
+      const sortedPlayed = sortCardsDesc(bombCards);
+      state.tableCards = sortedPlayed;
+      state.tableCombo = bombCombo;
+      state.lastPlaySeat = command.seat;
+      state.passCount = 0;
+      state.pendingResolve = null;
+      state.tableRuleState.lockedColorPattern = null;
+      if (state.unoState) {
+        state.unoState.tableActionCard = null;
+        state.unoState.tableActionColor = null;
+        state.unoState.reverseCancellable = false;
+        state.unoState.extractedComboActive = false;
+        state.unoState.anchorColors = [];
+        syncUnoCounts(state);
+      }
+
+      if (bombCombo.kind === "bomb") state.bombCount += 1;
+      else state.rocketCount += 1;
+      state.multiplier = computeMultiplier(
+        Math.max(1, state.highestBid),
+        state.bombCount,
+        state.rocketCount,
+        1,
+        state.config.maxMultiplier,
+        state.longComboSurgeCount,
+        computeGlobalDoubleProduct(state.doubleChoices),
+      ).multiplier;
+
+      events.push({
+        type: "RESPONSE_WINDOW_CLOSED",
+        responderSeat: command.seat,
+        reason: "uno_bomb",
+      });
+      events.push({
+        type: "UNO_ACTION_COUNTERED",
+        seat: command.seat,
+        action: "skip",
+        direction: state.turnDirection,
+      });
+      events.push({
+        type: "CARDS_PLAYED",
+        seat: command.seat,
+        cards: sortedPlayed,
+        combo: bombCombo,
+        remainingCount: remainingHand.length,
+      });
+      events.push({
+        type: "BOMB_TRIGGERED",
+        seat: command.seat,
+        kind: bombCombo.kind === "rocket" ? "rocket" : "bomb",
+        multiplier: state.multiplier,
+        bombCount: state.bombCount,
+        rocketCount: state.rocketCount,
+      });
+
+      if (remainingHand.length === 0) {
+        settleRound(state, command.seat, events);
+        return { ok: true, state, events };
+      }
+
+      applyFogPlaySuccess(seatState, orderedHandBefore, playedIdSet, events);
+      syncSeatStatusEffectsWithHand(seatState);
+      tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+      openCaesarOrAdvance(state, command.seat, nowMs, events);
+      return { ok: true, state, events };
+    }
+
     case "reaction_pass": {
       if (state.phase !== "pending_resolve" || state.pendingResolve === null) {
         return fail(currentState, "NO_RESPONSE_WINDOW", "当前不在响应窗口内");
@@ -3320,6 +4017,28 @@ export function dispatch(
           { type: "judith_thorn", seat: command.seat, choice: "skip", timedOut: command.timedOut },
           options,
         );
+      }
+      if (pending.kind === "uno_skip_counter") {
+        const responder = state.seats[command.seat];
+        responder.turnResponseCount += 1;
+        state.pendingResolve = null;
+        events.push({
+          type: "RESPONSE_WINDOW_CLOSED",
+          responderSeat: command.seat,
+          reason: command.timedOut ? "timeout" : "pass",
+        });
+        events.push({
+          type: "UNO_SEAT_SKIPPED",
+          sourceSeat: pending.sourceSeat,
+          skippedSeat: command.seat,
+          card: pending.skipCard,
+        });
+        const nextAfterSkipped = stepSeat(command.seat, state.turnDirection);
+        state.phase = "turn_advance";
+        state.currentSeat = nextAfterSkipped;
+        state.phase = "turn_play";
+        triggerSkillHook(state, "onTurn", nextAfterSkipped, events);
+        return { ok: true, state, events };
       }
 
       const responder = state.seats[command.seat];
@@ -3500,10 +4219,42 @@ export function dispatch(
         eliminateSeatForZhangXuefeng(state, command.seat, "timeout_with_legal_move", events);
         return { ok: true, state, events };
       }
+      if (state.unoState !== null && state.unoState.pendingDraw > 0) {
+        const drawCount = state.unoState.pendingDraw;
+        const wasBombPass = state.unoState.pendingDrawKind === "bomb";
+        const bombWinner = state.lastPlaySeat;
+        drawUnoCardsForSeat(
+          state,
+          command.seat,
+          drawCount,
+          wasBombPass ? "bomb_penalty" : "penalty",
+          events,
+        );
+        clearTrickState(state);
+        events.push({
+          type: "PASSED",
+          seat: command.seat,
+          trickCleared: true,
+        });
+        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
+        const nextSeatAfterPenalty =
+          wasBombPass && bombWinner !== null
+            ? bombWinner
+            : stepSeat(command.seat, state.turnDirection);
+        state.phase = "turn_advance";
+        state.currentSeat = nextSeatAfterPenalty;
+        state.phase = "turn_play";
+        triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
+        return { ok: true, state, events };
+      }
       // If no legal play (or cannot beat), safely pass/skip turn
+      const tableOccupied = !isUnoTableEmpty(state.tableCards, state.tableCombo, state.unoState);
+      if (state.unoState !== null) {
+        drawUnoCardsForSeat(state, command.seat, 1, "pass", events);
+      }
       const upcomingSeat = stepSeat(command.seat, state.turnDirection);
       let trickCleared = false;
-      if (state.tableCombo !== null) {
+      if (tableOccupied) {
         state.passCount += 1;
         triggerSkillHook(state, "onPass", command.seat, events);
         trickCleared = state.lastPlaySeat !== null && upcomingSeat === state.lastPlaySeat;

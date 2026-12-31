@@ -3,7 +3,9 @@ import {
   SHOP_ITEM_IDS,
   TACTICAL_ITEM_DEFINITIONS,
   getCharacterDefinition,
+  normalizeGameRuleMode,
   standardRoundLimit,
+  type GameRuleMode,
   type RoundLimit,
   type ShopItemId,
   type TacticalItemId,
@@ -60,6 +62,12 @@ function bindLightDismissFallback(dialog: HTMLDialogElement): void {
 const number = new Intl.NumberFormat("zh-CN");
 export const signedChips = (value: number) => (value > 0 ? "+" : "") + number.format(value);
 
+export const RULE_MODE_LABEL: Readonly<Record<GameRuleMode, string>> = {
+  skill: "技能模式",
+  uno: "UNO 模式",
+  skill_uno: "技能+UNO",
+};
+
 function renderRecord(match: MatchRecord): HTMLDetailsElement {
   const entry = document.createElement("details");
   const summary = document.createElement("summary");
@@ -69,7 +77,8 @@ function renderRecord(match: MatchRecord): HTMLDetailsElement {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   });
   const title = document.createElement("span");
-  title.textContent = `标准模式 · ${match.mode === "online" ? "联机" : "单机"} · ${match.rounds.length} 轮`;
+  const modeLabel = RULE_MODE_LABEL[normalizeGameRuleMode(match.ruleMode)];
+  title.textContent = `${modeLabel} · ${match.mode === "online" ? "联机" : "单机"} · ${match.rounds.length} 轮`;
   const score = document.createElement("strong");
   score.textContent = signedChips(delta);
   score.classList.toggle("loss", delta < 0);
@@ -78,7 +87,8 @@ function renderRecord(match: MatchRecord): HTMLDetailsElement {
   for (const [i, round] of match.rounds.entries()) {
     const row = document.createElement("div");
     const hero = getCharacterDefinition(round.hero);
-    for (const text of [`第 ${i + 1} 轮`, hero.nameZh, round.landlord ? "地主" : "农民", round.won ? "胜" : "负", signedChips(round.delta)]) {
+    const heroLabel = match.ruleMode === "uno" ? "UNO牌手" : hero.nameZh;
+    for (const text of [`第 ${i + 1} 轮`, heroLabel, round.landlord ? "地主" : "农民", round.won ? "胜" : "负", signedChips(round.delta)]) {
       const cell = document.createElement("span");
       cell.textContent = text;
       row.append(cell);
@@ -115,6 +125,7 @@ export class HomeMenu {
   private nicknameListeners = new Set<() => void>();
 
   roundLimit: RoundLimit = 5;
+  ruleMode: GameRuleMode = "skill";
   playMode: MatchRecord["mode"] = "local";
   balance = this.account.profile.chips;
 
@@ -157,6 +168,33 @@ export class HomeMenu {
         PaperSound.play("ui_tab");
       });
     }
+    const ruleButtons = stage.querySelectorAll<HTMLButtonElement>("[data-rule-mode]");
+    const syncRuleModeUI = (): void => {
+      const titleEl = stage.querySelector<HTMLElement>("#home-title");
+      const modeNameEl = stage.querySelector<HTMLElement>("#current-rule-mode");
+      if (modeNameEl) modeNameEl.textContent = RULE_MODE_LABEL[this.ruleMode];
+      if (titleEl) {
+        if (this.ruleMode === "uno") {
+          titleEl.innerHTML = `<span>UNO</span>斗地主`;
+        } else if (this.ruleMode === "skill_uno") {
+          titleEl.innerHTML = `<span>技能</span>UNO`;
+        } else {
+          titleEl.innerHTML = `<span>技能</span>斗地主`;
+        }
+      }
+      for (const btn of ruleButtons) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.ruleMode === this.ruleMode));
+      }
+    };
+    for (const button of ruleButtons) {
+      button.addEventListener("click", () => {
+        this.ruleMode = normalizeGameRuleMode(button.dataset.ruleMode);
+        syncRuleModeUI();
+        PaperSound.play("ui_tab");
+      });
+    }
+    syncRuleModeUI();
+
     const modes = stage.querySelectorAll<HTMLButtonElement>("[data-play-mode]");
     stage.querySelector<HTMLElement>("#mode-restriction")!.hidden = online;
     for (const button of modes) {
@@ -165,7 +203,6 @@ export class HomeMenu {
         this.playMode = button.dataset.playMode === "online" ? "online" : "local";
         stage.querySelector("#current-play-mode")!.textContent = button.textContent;
         for (const option of modes) option.setAttribute("aria-pressed", String(option === button));
-        this.modeDialog.close();
         PaperSound.play("ui_tab");
       });
     }

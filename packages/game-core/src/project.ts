@@ -1,20 +1,24 @@
 import {
   STANDARD_DECK,
+  STANDARD_UNO_DECK,
   createBluffDisguiseCards,
   isGeneratedCardId,
+  isUnoCardId,
   sortCardsDesc,
 } from "./cards.js";
-import type {
-  Card,
-  CharacterSkillState,
-  GameEvent,
-  GameState,
-  PlayerViewState,
-  PublicPendingResolveView,
-  PublicSeatStatusEffectsView,
-  PublicSeatView,
-  SeatIndex,
-  SeatState,
+import {
+  isUnoRuleMode,
+  normalizeGameRuleMode,
+  type Card,
+  type CharacterSkillState,
+  type GameEvent,
+  type GameState,
+  type PlayerViewState,
+  type PublicPendingResolveView,
+  type PublicSeatStatusEffectsView,
+  type PublicSeatView,
+  type SeatIndex,
+  type SeatState,
 } from "./types.js";
 
 function computeViewerMultiplier(state: GameState, _viewerSeat: SeatIndex): number {
@@ -168,7 +172,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
         claimedCombo: { ...pr.claimedCombo },
         cardCount: pr.cardCount,
       };
-    } else {
+    } else if (pr.kind === "judith_thorn") {
       pendingResolve = {
         kind: "judith_thorn",
         responderSeat: pr.responderSeat,
@@ -179,6 +183,17 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
         canAct: pr.responderSeat === viewerSeat,
         beaterMinCard: pr.beaterMinCard,
         judithPrevCard: pr.judithPrevCard,
+      };
+    } else {
+      pendingResolve = {
+        kind: "uno_skip_counter",
+        responderSeat: pr.responderSeat,
+        sourceSeat: pr.sourceSeat,
+        windowIndexInTurn: pr.windowIndexInTurn,
+        openedAt: pr.openedAt,
+        durationMs: pr.durationMs,
+        canAct: pr.responderSeat === viewerSeat,
+        skipCard: pr.skipCard,
       };
     }
   }
@@ -213,6 +228,7 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
 
   return {
     viewerSeat,
+    ruleMode: normalizeGameRuleMode(state.config.ruleMode),
     phase: state.phase,
     roundNumber: state.roundNumber,
     roundLimit: state.config.roundLimit,
@@ -253,6 +269,14 @@ export function projectStateForSeat(state: GameState, viewerSeat: SeatIndex): Pl
     revealedBottomCards: showBottom ? state.revealedBottomCards.slice() : [],
     tableCards: projectedTableCards,
     tableCombo: state.tableCombo ? { ...state.tableCombo } : null,
+    unoState: state.unoState
+      ? {
+          ...state.unoState,
+          drawPileCount: state.unoDrawPile.length,
+          discardPileCount: state.unoDiscardPile.length,
+          anchorColors: state.unoState.anchorColors.slice(),
+        }
+      : null,
     tableBluff: state.tableBluff
       ? {
           ownerSeat: state.tableBluff.ownerSeat,
@@ -343,17 +367,25 @@ export function sanitizeEventsForSeat(events: readonly GameEvent[], viewerSeat: 
     if (ev.type === "FOG_NEIGHBORS_REVEALED" && ev.seat !== viewerSeat) {
       return { ...ev, revealedCardIds: null };
     }
+    if (ev.type === "UNO_CARDS_DRAWN" && ev.seat !== viewerSeat) {
+      return { ...ev, cards: null };
+    }
     return ev;
   });
 }
 
 const VALID_STANDARD_IDS = new Set<string>(STANDARD_DECK.map((c) => c.id));
+const VALID_UNO_IDS = new Set<string>(STANDARD_UNO_DECK.map((c) => c.id));
 
 /**
  * Verifies strict card conservation across all piles:
- * hand[0] + hand[1] + hand[2] + bottom + table + discard === 54 unique standard cards + generatedCardsCount unique generated cards.
+ * - Standard mode: 54 unique standard cards + generatedCardsCount unique generated cards.
+ * - UNO modes: 54 unique standard cards + 100 unique UNO cards + generatedCardsCount unique generated cards.
  */
 export function verifyDeckConservation(state: GameState): { ok: true } | { ok: false; reason: string } {
+  const unoActive = isUnoRuleMode(state.config.ruleMode);
+  const expectedUno = unoActive ? VALID_UNO_IDS.size : 0;
+
   if (state.phase === "character_select" || state.phase === "hero_draft") {
     const total =
       state.seats[0].hand.length +
@@ -361,8 +393,10 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
       state.seats[2].hand.length +
       state.bottomCards.length +
       state.tableCards.length +
-      state.discardPile.length;
-    if (total === 0 || total === 54 + state.generatedCardsCount) return { ok: true };
+      state.discardPile.length +
+      state.unoDrawPile.length +
+      state.unoDiscardPile.length;
+    if (total === 0 || total === 54 + expectedUno + state.generatedCardsCount) return { ok: true };
     return { ok: false, reason: `Unexpected card count in ${state.phase}: ${total}` };
   }
 
@@ -373,23 +407,27 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
     ...state.bottomCards,
     ...state.tableCards,
     ...state.discardPile,
+    ...state.unoDrawPile,
+    ...state.unoDiscardPile,
   ];
 
-  const expectedTotal = 54 + state.generatedCardsCount;
+  const expectedTotal = 54 + expectedUno + state.generatedCardsCount;
   if (all.length !== expectedTotal) {
     return {
       ok: false,
-      reason: `Card count conservation violated: expected ${expectedTotal}, got ${all.length} (hands=${state.seats[0].hand.length}+${state.seats[1].hand.length}+${state.seats[2].hand.length}, bottom=${state.bottomCards.length}, table=${state.tableCards.length}, discard=${state.discardPile.length}, generated=${state.generatedCardsCount})`,
+      reason: `Card count conservation violated: expected ${expectedTotal}, got ${all.length} (hands=${state.seats[0].hand.length}+${state.seats[1].hand.length}+${state.seats[2].hand.length}, bottom=${state.bottomCards.length}, table=${state.tableCards.length}, discard=${state.discardPile.length}, unoDraw=${state.unoDrawPile.length}, unoDiscard=${state.unoDiscardPile.length}, generated=${state.generatedCardsCount})`,
     };
   }
 
   const seen = new Set<string>();
   let standardCount = 0;
+  let unoCount = 0;
   let generatedCount = 0;
   for (const card of all) {
     const isStandard = VALID_STANDARD_IDS.has(card.id);
+    const isUno = isUnoCardId(card.id);
     const isGenerated = isGeneratedCardId(card.id);
-    if (!isStandard && !isGenerated) {
+    if (!isStandard && !isUno && !isGenerated) {
       return { ok: false, reason: `Unknown card id: ${card.id}` };
     }
     if (seen.has(card.id)) {
@@ -397,13 +435,14 @@ export function verifyDeckConservation(state: GameState): { ok: true } | { ok: f
     }
     seen.add(card.id);
     if (isStandard) standardCount += 1;
+    else if (isUno) unoCount += 1;
     else generatedCount += 1;
   }
 
-  if (standardCount !== 54 || generatedCount !== state.generatedCardsCount) {
+  if (standardCount !== 54 || unoCount !== expectedUno || generatedCount !== state.generatedCardsCount) {
     return {
       ok: false,
-      reason: `Card partition mismatch: standard=${standardCount}/54, generated=${generatedCount}/${state.generatedCardsCount}`,
+      reason: `Card partition mismatch: standard=${standardCount}/54, uno=${unoCount}/${expectedUno}, generated=${generatedCount}/${state.generatedCardsCount}`,
     };
   }
 

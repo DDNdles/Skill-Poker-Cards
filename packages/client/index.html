@@ -465,9 +465,14 @@
             <div class="home-options">
               <button id="choose-mode" type="button" aria-haspopup="dialog" title="模式选择">
                 <svg aria-hidden="true"><use href="#fan"/></svg>
-                <strong>标准模式</strong><span id="current-play-mode">单机人机</span>
+                <strong id="current-rule-mode">技能模式</strong><span id="current-play-mode">单机人机</span>
                 <svg aria-hidden="true" viewBox="0 0 22 14"><path fill="currentColor" d="M0 2 3 0 11 7 19 0 22 2 11 14Z"/></svg>
               </button>
+              <div class="rule-quick-tabs" role="group" aria-label="快捷玩法切换">
+                <button type="button" data-rule-mode="skill" aria-pressed="true">技能</button>
+                <button type="button" data-rule-mode="uno" aria-pressed="false">UNO</button>
+                <button type="button" data-rule-mode="skill_uno" aria-pressed="false">技能+UNO</button>
+              </div>
               <div class="round-options" role="group" aria-label="每把轮数">
                 <button type="button" data-rounds="5" aria-pressed="true">5 轮</button>
                 <button type="button" data-rounds="10" aria-pressed="false">10 轮</button>
@@ -524,14 +529,26 @@
         <div id="nickname-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
       </dialog>
 
-      <dialog id="mode-dialog" class="menu-dialog" closedby="any" aria-labelledby="mode-title">
+      <dialog id="mode-dialog" class="menu-dialog mode-dialog-wide" closedby="any" aria-labelledby="mode-title">
         <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
         <h2 id="mode-title">模式选择</h2>
-        <div class="standard-note">
-          <svg class="paper" aria-hidden="true"><use href="#fan"/></svg>
-          <div><strong>标准模式</strong><p>三人斗地主，每轮从三位角色中任选一位。</p></div>
+        <div class="mode-section-label">玩法规则</div>
+        <div class="rule-mode-grid" role="group" aria-label="玩法规则选择">
+          <button type="button" class="rule-mode-card" data-rule-mode="skill" aria-pressed="true">
+            <strong>技能模式</strong>
+            <small>经典 14 英雄三选一，靠角色技能与斗地主牌型决胜</small>
+          </button>
+          <button type="button" class="rule-mode-card is-uno" data-rule-mode="uno" aria-pressed="false">
+            <strong>UNO 模式</strong>
+            <small>无武将技能，过牌抽 UNO、双轨压制、地主多 1 张功能卡、炸弹顺位传牌</small>
+          </button>
+          <button type="button" class="rule-mode-card is-hybrid" data-rule-mode="skill_uno" aria-pressed="false">
+            <strong>技能 + UNO</strong>
+            <small>14 英雄技能与 100 张 UNO 牌堆双开，策略与爆发拉满</small>
+          </button>
         </div>
-        <div class="play-choices">
+        <div class="mode-section-label">对战方式</div>
+        <div class="play-choices" role="group" aria-label="对战方式选择">
           <button type="button" data-play-mode="local" aria-pressed="true">单机人机</button>
           <button type="button" data-play-mode="online" aria-pressed="false">多人联机</button>
         </div>
@@ -709,6 +726,31 @@
           <svg class="paper"><use href="#crown"/></svg><svg class="paper"><use href="#winged-heart"/></svg>
           <svg class="paper"><use href="#rose"/></svg><svg class="paper"><use href="#cap"/></svg>
         </div>
+        <div id="table-direction-ring" class="table-direction-ring" data-dir="1" aria-hidden="true" hidden>
+          <svg viewBox="0 0 1000 420" preserveAspectRatio="none">
+            <rect class="dir-track" x="48" y="34" width="904" height="352" rx="46" fill="none" stroke-width="5" stroke-dasharray="16 14"/>
+            <g class="dir-arrows">
+              <polygon points="500,19 524,34 500,49"/>
+              <polygon points="500,401 476,386 500,371"/>
+              <polygon points="967,210 952,234 937,210"/>
+              <polygon points="33,210 48,186 63,210"/>
+            </g>
+          </svg>
+          <span class="dir-pill" id="table-direction-pill">顺时针 ↻</span>
+        </div>
+        <div id="uno-pile" class="uno-pile" aria-label="UNO 摸牌堆" hidden>
+          <div class="uno-pile-stack" aria-hidden="true">
+            <span class="uno-stack-layer l3"></span>
+            <span class="uno-stack-layer l2"></span>
+            <span class="uno-stack-layer l1"><em>UNO</em></span>
+          </div>
+          <div class="uno-pile-meta">
+            <strong id="uno-pile-count">99</strong>
+            <span>UNO 牌堆</span>
+          </div>
+          <div id="uno-penalty-badge" class="uno-penalty-badge" hidden>+2</div>
+        </div>
+        <div id="uno-anchor-pill" class="uno-anchor-pill" hidden></div>
         <div class="multiplier" title="本局倍率" aria-label="本局倍率">
           <svg class="paper"><use href="#seal"/></svg><strong id="multiplier-value">×1</strong>
         </div>
@@ -815,6 +857,13 @@
             <button type="button" class="paper-btn primary" id="caesar-confirm" data-action="caesar-confirm" disabled>确认剪牌</button>
             <button type="button" class="paper-btn ghost" id="caesar-pass" data-action="caesar-pass">不剪</button>
           </div>
+        </div>
+
+        <div id="uno-skip-bar" class="caesar-bar uno-skip-bar" hidden>
+          <span class="caesar-badge">UNO 反制</span>
+          <span class="caesar-preview" id="uno-skip-preview">对手打出跳过！可用炸弹反制无效化</span>
+          <span class="countdown-ring countdown-ring-lg" id="uno-skip-timer-ring" hidden><strong id="uno-skip-timer-sec">5</strong></span>
+          <div class="caesar-bar-actions" id="uno-skip-actions"></div>
         </div>
       </div>
 

@@ -1,6 +1,59 @@
-import type { Card, CardId, CardRank, Combo, NormalCardRank, SeatIndex, Suit } from "./types.js";
+import type {
+  Card,
+  CardId,
+  CardRank,
+  Combo,
+  NormalCardRank,
+  SeatIndex,
+  Suit,
+  UnoActionKind,
+  UnoColor,
+} from "./types.js";
 
 export const SUITS: readonly Exclude<Suit, "JOKER">[] = ["S", "H", "D", "C"] as const;
+
+export const UNO_COLORS: readonly Exclude<UnoColor, "wild">[] = [
+  "red",
+  "yellow",
+  "blue",
+  "green",
+] as const;
+
+export const UNO_COLOR_TO_SUIT: Readonly<Record<Exclude<UnoColor, "wild">, Exclude<Suit, "JOKER">>> = {
+  red: "H",
+  yellow: "D",
+  blue: "S",
+  green: "C",
+};
+
+export const SUIT_TO_UNO_COLOR: Readonly<Record<Exclude<Suit, "JOKER">, Exclude<UnoColor, "wild">>> = {
+  H: "red",
+  D: "yellow",
+  S: "blue",
+  C: "green",
+};
+
+export const UNO_COLOR_LABEL_ZH: Readonly<Record<UnoColor, string>> = {
+  red: "红",
+  yellow: "黄",
+  blue: "蓝",
+  green: "绿",
+  wild: "黑",
+};
+
+export const UNO_ACTION_LABEL_ZH: Readonly<Record<UnoActionKind, string>> = {
+  skip: "跳过",
+  reverse: "反转",
+  draw2: "+2",
+  draw4: "+4",
+};
+
+const UNO_COLOR_CODE: Readonly<Record<Exclude<UnoColor, "wild">, string>> = {
+  red: "R",
+  yellow: "Y",
+  blue: "B",
+  green: "G",
+};
 
 export const SUIT_SYMBOL: Record<Exclude<Suit, "JOKER">, string> = {
   S: "♠",
@@ -9,7 +62,7 @@ export const SUIT_SYMBOL: Record<Exclude<Suit, "JOKER">, string> = {
   C: "♣",
 };
 
-export const NORMAL_RANKS: readonly Exclude<CardRank, "BJ" | "RJ">[] = [
+export const NORMAL_RANKS: readonly NormalCardRank[] = [
   "3",
   "4",
   "5",
@@ -41,6 +94,10 @@ export const RANK_VALUE_MAP: Record<CardRank, number> = {
   "2": 15,
   BJ: 16,
   RJ: 17,
+  UNO_REVERSE: 21,
+  UNO_SKIP: 22,
+  UNO_DRAW2: 23,
+  UNO_DRAW4: 24,
 };
 
 /** Face value used for Alexandre's 21-sum check (A=1, 2=2, 3..10=face, J=11, Q=12, K=13; Jokers not eligible). */
@@ -76,6 +133,10 @@ export const VALUE_TO_RANK_LABEL: Record<number, string> = {
   15: "2",
   16: "小王",
   17: "大王",
+  21: "反转",
+  22: "跳过",
+  23: "+2",
+  24: "+4",
 };
 
 const SUIT_ORDER: Record<Suit, number> = {
@@ -127,13 +188,105 @@ export const STANDARD_DECK: readonly Card[] = (() => {
 
 const CARD_BY_ID = new Map<CardId, Card>(STANDARD_DECK.map((card) => [card.id, card]));
 
+const UNO_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+/**
+ * 100-card UNO deck (no 0, no Wild Color):
+ * - 72 number cards: 4 colors x (1..9) x 2 copies (1=A, 2=2, 3..9=3..9)
+ * - 24 colored action cards: 4 colors x (skip, reverse, draw2) x 2 copies
+ * - 4 black +4 cards
+ */
+export const STANDARD_UNO_DECK: readonly Card[] = (() => {
+  const deck: Card[] = [];
+  for (const color of UNO_COLORS) {
+    const suit = UNO_COLOR_TO_SUIT[color];
+    const isRed = suit === "H" || suit === "D";
+    const colorCode = UNO_COLOR_CODE[color];
+    const colorZh = UNO_COLOR_LABEL_ZH[color];
+
+    for (const num of UNO_NUMBERS) {
+      const rank: NormalCardRank = num === 1 ? "A" : num === 2 ? "2" : (String(num) as NormalCardRank);
+      const rankValue = RANK_VALUE_MAP[rank];
+      for (const copy of [1, 2] as const) {
+        deck.push(
+          Object.freeze({
+            id: `UNO-${colorCode}-${num}-${copy}`,
+            suit,
+            rank,
+            rankValue,
+            isRed,
+            label: `${colorZh}${num}`,
+            isUno: true,
+            unoColor: color,
+            unoNumber: num,
+          }),
+        );
+      }
+    }
+
+    const actions: readonly {
+      readonly action: Exclude<UnoActionKind, "draw4">;
+      readonly rank: CardRank;
+      readonly code: string;
+    }[] = [
+      { action: "skip", rank: "UNO_SKIP", code: "SKIP" },
+      { action: "reverse", rank: "UNO_REVERSE", code: "REV" },
+      { action: "draw2", rank: "UNO_DRAW2", code: "D2" },
+    ];
+    for (const spec of actions) {
+      for (const copy of [1, 2] as const) {
+        deck.push(
+          Object.freeze({
+            id: `UNO-${colorCode}-${spec.code}-${copy}`,
+            suit,
+            rank: spec.rank,
+            rankValue: RANK_VALUE_MAP[spec.rank],
+            isRed,
+            label: `${colorZh}${UNO_ACTION_LABEL_ZH[spec.action]}`,
+            isUno: true,
+            unoColor: color,
+            unoAction: spec.action,
+          }),
+        );
+      }
+    }
+  }
+
+  for (const copy of [1, 2, 3, 4] as const) {
+    deck.push(
+      Object.freeze({
+        id: `UNO-W-D4-${copy}`,
+        suit: "JOKER",
+        rank: "UNO_DRAW4",
+        rankValue: RANK_VALUE_MAP.UNO_DRAW4,
+        isRed: false,
+        label: "黑+4",
+        isUno: true,
+        unoColor: "wild",
+        unoAction: "draw4",
+      }),
+    );
+  }
+  return Object.freeze(deck);
+})();
+
+const UNO_CARD_BY_ID = new Map<CardId, Card>(STANDARD_UNO_DECK.map((card) => [card.id, card]));
+
+export function createStandardUnoDeck(): Card[] {
+  return [...STANDARD_UNO_DECK];
+}
+
+export function isUnoCardId(id: CardId): boolean {
+  return UNO_CARD_BY_ID.has(id);
+}
+
 export const LETTER_RANKS: ReadonlySet<CardRank> = new Set<CardRank>(["J", "Q", "K", "A"]);
 
 export const GENERATED_CARD_ID_REGEX =
   /^GEN-([0-9]+)-([0-9]+)-(?:(S|H|D|C)-(3|4|5|6|7|8|9|10|J|Q|K|A|2)|JOKER-(BJ|RJ))$/;
 
 export function isLetterCard(card: Card): boolean {
-  return LETTER_RANKS.has(card.rank);
+  return !card.unoAction && LETTER_RANKS.has(card.rank);
 }
 
 export function isGeneratedCardId(id: CardId): boolean {
@@ -141,7 +294,7 @@ export function isGeneratedCardId(id: CardId): boolean {
 }
 
 export function isValidCardId(id: CardId): boolean {
-  return CARD_BY_ID.has(id) || isGeneratedCardId(id);
+  return CARD_BY_ID.has(id) || UNO_CARD_BY_ID.has(id) || isGeneratedCardId(id);
 }
 
 export function createGeneratedCard(
@@ -349,6 +502,8 @@ export function createStandardDeck(): Card[] {
 export function getCardById(id: CardId): Card | undefined {
   const standard = CARD_BY_ID.get(id);
   if (standard) return standard;
+  const uno = UNO_CARD_BY_ID.get(id);
+  if (uno) return uno;
   const match = GENERATED_CARD_ID_REGEX.exec(id);
   if (!match) return undefined;
   if (match[5]) {
@@ -377,11 +532,15 @@ export function getCardById(id: CardId): Card | undefined {
   });
 }
 
-/** Sort cards descending by rankValue (Big Joker -> 3), then by suit order S/H/D/C. */
+/** Sort cards descending by rankValue (UNO Actions -> Big Joker -> 3), then by suit order S/H/D/C. */
 export function sortCardsDesc(cards: readonly Card[]): Card[] {
   return cards.slice().sort((a, b) => {
     if (b.rankValue !== a.rankValue) return b.rankValue - a.rankValue;
-    return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
+    if (SUIT_ORDER[a.suit] !== SUIT_ORDER[b.suit]) return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
+    const aUno = a.isUno ? 1 : 0;
+    const bUno = b.isUno ? 1 : 0;
+    if (aUno !== bUno) return aUno - bUno;
+    return a.id.localeCompare(b.id);
   });
 }
 

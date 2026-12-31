@@ -121,6 +121,7 @@ export class ColyseusSessionAdapter implements GameSessionAdapter {
       characterId: options?.characterId ?? "lahire",
       playerName: options?.playerName,
       roundLimit: options?.roundLimit ?? 5,
+      ruleMode: options?.ruleMode ?? "skill",
       startingChips: options?.startingChips,
       startingInventory: options?.startingInventory,
     };

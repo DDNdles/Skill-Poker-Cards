@@ -15,9 +15,11 @@ import {
   decidePallasTraps,
   decideRachelPick,
   decideTurnAction,
+  decideUnoSkipBomb,
   dispatch,
   getCharacterDefinition,
   isPlayableCharacterId,
+  normalizeGameRuleMode,
   normalizeItemInventory,
   projectStateForSeat,
   sanitizeEventsForSeat,
@@ -26,6 +28,7 @@ import {
   type CharacterId,
   type ClientMessageType,
   type GameEvent,
+  type GameRuleMode,
   type GameState,
   type PlayableCharacterId,
   type RoundLimit,
@@ -72,6 +75,7 @@ export const DEFAULT_ROOM_CONFIG: SkillPokerRoomConfig = {
 
 export interface SkillPokerJoinOptions {
   readonly roundLimit?: RoundLimit;
+  readonly ruleMode?: GameRuleMode;
   readonly startingChips?: number;
   readonly startingInventory?: Readonly<Partial<TacticalItemInventory>>;
   readonly mode?: "create" | "quick";
@@ -129,10 +133,12 @@ export class SkillPokerRoom extends Room {
     this.roomCode = this.roomConfig.registry.allocateCode(this.roomId, options.roomCode);
 
     const initialSeed = options.seed ?? ((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
+    const ruleMode = normalizeGameRuleMode(options.ruleMode);
     this.gameState = createGameState({
       seed: initialSeed,
       config: {
         roundLimit: standardRoundLimit(options.roundLimit),
+        ruleMode,
         defaultResponseDurationMs: this.roomConfig.responseScheduleMs[0],
         caesarResponseDurationMs: this.roomConfig.caesarResponseTimeoutMs,
       },
@@ -152,6 +158,7 @@ export class SkillPokerRoom extends Room {
     void this.setMetadata({
       roomCode: this.roomCode,
       mode: options.mode ?? "create",
+      ruleMode,
       phase: this.gameState.phase,
     });
 
@@ -301,6 +308,15 @@ export class SkillPokerRoom extends Room {
         type: "caesar_cut",
         seat,
         removeCardIds: payload.removeCardIds,
+      });
+    });
+
+    bind("uno_skip_bomb", (client, seat, payload) => {
+      this.recordHumanResponseBudget(seat);
+      this.applyGameCommand(client, {
+        type: "uno_skip_bomb",
+        seat,
+        cardIds: payload.cardIds,
       });
     });
 
@@ -599,8 +615,12 @@ export class SkillPokerRoom extends Room {
   private syncAISeatNames(): void {
     for (const s of [0, 1, 2] as const) {
       if (this.gameState.seats[s].isAI) {
-        const def = getCharacterDefinition(this.gameState.seats[s].characterId);
-        this.gameState.seats[s].name = `AI · ${def.nameZh}`;
+        if (this.gameState.config.ruleMode === "uno") {
+          this.gameState.seats[s].name = `UNO AI ${s + 1}`;
+        } else {
+          const def = getCharacterDefinition(this.gameState.seats[s].characterId);
+          this.gameState.seats[s].name = `AI · ${def.nameZh}`;
+        }
       }
     }
   }
@@ -1133,6 +1153,40 @@ export class SkillPokerRoom extends Room {
               cardId: decision.cardId,
               timedOut: false,
             });
+          }, delayMs);
+          return;
+        }
+
+        if (pending.kind === "uno_skip_counter") {
+          const decision = decideUnoSkipBomb(view, {
+            conservative,
+            samplePolicy: !conservative,
+          });
+          const delayMs = Math.min(decision.delayMs, Math.max(20, this.roomConfig.aiThinkDelayMs * 1.1));
+          this.activeTimerInfo = {
+            kind: "pending_resolve",
+            seat,
+            startedAt: Date.now(),
+            durationMs: delayMs,
+            bufferMs: 0,
+          };
+          this.broadcastState(pendingEvents);
+          this.activeTimer = setTimeout(() => {
+            if (this.isDisposed || this.gameState.phase !== "pending_resolve") return;
+            if (decision.action === "bomb") {
+              this.applyGameCommand(null, {
+                type: "uno_skip_bomb",
+                seat,
+                cardIds: decision.cardIds,
+              });
+            } else {
+              this.applyGameCommand(null, {
+                type: "reaction_pass",
+                seat,
+                hesitated: false,
+                timedOut: false,
+              });
+            }
           }, delayMs);
           return;
         }

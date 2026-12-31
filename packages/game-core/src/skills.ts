@@ -8,16 +8,17 @@ import {
 } from "./cards.js";
 import { CHARLES_DECREES } from "./characters.js";
 import { classifyColorPattern } from "./combos.js";
-import type {
-  ArgineMission,
-  ArgineMissionKind,
-  Card,
-  CharacterId,
-  CharlesDecreeId,
-  Combo,
-  GameEvent,
-  GameState,
-  SeatIndex,
+import {
+  areHeroSkillsEnabledForMode,
+  type ArgineMission,
+  type ArgineMissionKind,
+  type Card,
+  type CharacterId,
+  type CharlesDecreeId,
+  type Combo,
+  type GameEvent,
+  type GameState,
+  type SeatIndex,
 } from "./types.js";
 
 export type SkillHookName =
@@ -55,6 +56,7 @@ export interface CharacterSkillHooks {
  */
 export function checkAlexandreSacredCut(cards: readonly Card[]): "sum_mult3" | "contains8" | null {
   if (cards.length === 0) return null;
+  if (cards.some((c) => c.unoAction !== undefined)) return null;
   let hasJoker = false;
   let sum = 0;
   let hasEight = false;
@@ -479,6 +481,7 @@ export function triggerSkillHook(
   events: GameEvent[],
   extra?: { readonly cards?: readonly Card[]; readonly combo?: Combo },
 ): void {
+  if (!areHeroSkillsEnabledForMode(state.config.ruleMode)) return;
   const order: SeatIndex[] = [0, 1, 2];
   for (const ownerSeat of order) {
     const seat = state.seats[ownerSeat];

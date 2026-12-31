@@ -7,6 +7,7 @@ import {
   type Combo,
   type TablePropKind,
   type TacticalItemId,
+  type UnoColor,
 } from "@skill-poker/game-core";
 import { resolveAssetUrl } from "./cards.js";
 import { PaperSound } from "./sound.js";
@@ -3353,6 +3354,122 @@ export class PaperVfxEngine {
       <strong>${victimLabel} 能出未出 · 直接淘汰！</strong>
     `;
     this.mountNode(this.stampLayer, verdict, 2400, 2000);
+  }
+
+  /* --------------------------------------------------------------------------
+     UNO Mode VFX: Draw Pile Flight, Action Stamping, Bomb-Pass Penalty
+     -------------------------------------------------------------------------- */
+  playUnoDrawFlight(
+    toSide: VfxSeatSide,
+    count: number,
+    reason: "pass" | "penalty" | "bomb_penalty" | "fog_miss",
+    sourceRect?: DOMRect | null,
+  ): void {
+    const anchors = this.getAnchors();
+    const reduced = this.reduced.matches;
+    const sx = sourceRect
+      ? sourceRect.left + sourceRect.width * 0.5
+      : anchors.mat.left + anchors.mat.width * 0.14;
+    const sy = sourceRect
+      ? sourceRect.top + sourceRect.height * 0.5
+      : anchors.mat.top + anchors.mat.height * 0.24;
+    const tx =
+      toSide === "player"
+        ? anchors.handBand.centerX
+        : anchors.seats[toSide].cardAnchorX;
+    const ty =
+      toSide === "player"
+        ? anchors.handBand.centerY
+        : anchors.seats[toSide].cardAnchorY;
+
+    const visualCards = Math.min(Math.max(1, count), 6);
+    const unoPalette = ["#D63B2F", "#E7A814", "#2457B2", "#1E8855"];
+    if (!reduced) {
+      for (let i = 0; i < visualCards; i += 1) {
+        const delay = i * 75;
+        this.schedule(delay, () => {
+          const cardEl = document.createElement("div");
+          cardEl.className = "vfx-uno-fly-card";
+          cardEl.style.setProperty("--uno-bg", unoPalette[i % unoPalette.length]!);
+          cardEl.innerHTML = `<span>UNO</span>`;
+          this.mountNode(this.fxLayer, cardEl, 520, 420);
+
+          const ctrlX = (sx + tx) * 0.5 + (i - (visualCards - 1) / 2) * 28;
+          const ctrlY = Math.min(sy, ty) - Math.max(60, anchors.height * 0.1);
+          const frames: Keyframe[] = [];
+          for (let step = 0; step <= 8; step += 1) {
+            const t = step / 8;
+            const inv = 1 - t;
+            const x = inv * inv * sx + 2 * inv * t * ctrlX + t * t * tx;
+            const y = inv * inv * sy + 2 * inv * t * ctrlY + t * t * ty;
+            const rot = -18 + t * (toSide === "left" ? -16 : toSide === "right" ? 16 : 22);
+            const sc = 0.72 + Math.sin(t * Math.PI) * 0.34;
+            frames.push({
+              transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) rotate(${rot.toFixed(1)}deg) scale(${sc.toFixed(3)})`,
+            });
+          }
+          cardEl.animate(frames, {
+            duration: 390,
+            easing: "cubic-bezier(0.22, 0.78, 0.32, 1)",
+            fill: "forwards",
+          });
+        });
+      }
+      if (reason === "penalty" || reason === "bomb_penalty") {
+        this.schedule(240, () => {
+          this.shake.impulse("light", toSide === "left" ? -1 : 1, 0.75);
+          this.canvas.emitCardstockBurst(tx, ty, 20, {
+            speedMin: 110,
+            speedMax: 320,
+            colors: unoPalette,
+            includeSuits: false,
+            sizeMin: 7,
+            sizeMax: 14,
+            lifeMin: 0.4,
+            lifeMax: 0.8,
+          });
+          this.wakeLoop();
+        });
+      }
+    }
+  }
+
+  playUnoActionCue(
+    text: string,
+    side: VfxSeatSide,
+    color: UnoColor = "wild",
+    heavy = false,
+  ): void {
+    const anchors = this.getAnchors();
+    const tx = anchors.centerX;
+    const ty = anchors.centerY - anchors.mat.height * 0.14;
+    const colorMap: Record<UnoColor, readonly string[]> = {
+      red: ["#D63B2F", "#FDFDFB", "#1B1C1E"],
+      yellow: ["#E7A814", "#FDFDFB", "#1B1C1E"],
+      blue: ["#2457B2", "#FDFDFB", "#A4C9B8"],
+      green: ["#1E8855", "#FDFDFB", "#A4C9B8"],
+      wild: ["#D63B2F", "#E7A814", "#2457B2", "#1E8855", "#1B1C1E"],
+    };
+    if (!this.reduced.matches) {
+      this.shake.impulse(heavy ? "medium" : "light", side === "left" ? -1 : 1, heavy ? 0.9 : 0.55);
+      this.canvas.emitCardstockBurst(tx, ty, heavy ? 28 : 16, {
+        speedMin: heavy ? 160 : 100,
+        speedMax: heavy ? 460 : 280,
+        colors: colorMap[color],
+        includeSuits: false,
+        sizeMin: 7,
+        sizeMax: 15,
+        lifeMin: 0.4,
+        lifeMax: 0.85,
+      });
+      this.wakeLoop();
+    }
+    const tag = document.createElement("div");
+    tag.className = `vfx-prop-tag vfx-uno-stamp is-uno-${color}${heavy ? " is-heavy" : ""}`;
+    tag.style.setProperty("--ax", `${tx.toFixed(1)}px`);
+    tag.style.setProperty("--ay", `${Math.max(66, ty).toFixed(1)}px`);
+    tag.textContent = text;
+    this.mountNode(this.stampLayer, tag, heavy ? 1850 : 1450, heavy ? 1520 : 1180);
   }
 
   /* --------------------------------------------------------------------------

@@ -1,5 +1,25 @@
 export type Suit = "S" | "H" | "D" | "C" | "JOKER";
 
+export type UnoColor = "red" | "yellow" | "blue" | "green" | "wild";
+
+export type UnoActionKind = "skip" | "reverse" | "draw2" | "draw4";
+
+export type UnoCardRank = "UNO_REVERSE" | "UNO_SKIP" | "UNO_DRAW2" | "UNO_DRAW4";
+
+export type GameRuleMode = "skill" | "uno" | "skill_uno";
+
+export function normalizeGameRuleMode(value: unknown): GameRuleMode {
+  return value === "uno" || value === "skill_uno" ? value : "skill";
+}
+
+export function isUnoRuleMode(mode: GameRuleMode | undefined): boolean {
+  return mode === "uno" || mode === "skill_uno";
+}
+
+export function areHeroSkillsEnabledForMode(mode: GameRuleMode | undefined): boolean {
+  return mode !== "uno";
+}
+
 export type CardRank =
   | "3"
   | "4"
@@ -15,9 +35,10 @@ export type CardRank =
   | "A"
   | "2"
   | "BJ"
-  | "RJ";
+  | "RJ"
+  | UnoCardRank;
 
-export type NormalCardRank = Exclude<CardRank, "BJ" | "RJ">;
+export type NormalCardRank = Exclude<CardRank, "BJ" | "RJ" | UnoCardRank>;
 
 export type CardId = string;
 
@@ -25,11 +46,19 @@ export interface Card {
   readonly id: CardId;
   readonly suit: Suit;
   readonly rank: CardRank;
-  /** Numeric comparison rank: 3..10, J=11, Q=12, K=13, A=14, 2=15, BJ=16, RJ=17 */
+  /** Numeric comparison rank: 3..10, J=11, Q=12, K=13, A=14, 2=15, BJ=16, RJ=17; UNO actions 21..24 */
   readonly rankValue: number;
   readonly isRed: boolean;
   readonly label: string;
   readonly isGenerated?: boolean;
+  /** Set on cards drawn from the 100-card UNO deck */
+  readonly isUno?: boolean;
+  /** UNO visual color (red=H, yellow=D, blue=S, green=C, wild=+4) */
+  readonly unoColor?: UnoColor;
+  /** Printed UNO number 1..9 (1 maps to A, 2 maps to 2, 3..9 map to 3..9) */
+  readonly unoNumber?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  /** Set on UNO action cards (skip / reverse / draw2 / draw4) */
+  readonly unoAction?: UnoActionKind;
   /** Set on table cards disguised by Red Joker 【百变小丑】 */
   readonly wildFromRank?: CardRank;
   /** Set on projected face-up disguised table cards from Black Joker 【薛定谔的暗牌】 */
@@ -577,10 +606,57 @@ export interface JudithThornPendingResolveState {
   readonly judithPrevCard: Card | null;
 }
 
+export interface UnoSkipCounterPendingResolveState {
+  readonly kind: "uno_skip_counter";
+  readonly responderSeat: SeatIndex;
+  readonly sourceSeat: SeatIndex;
+  readonly windowIndexInTurn: number;
+  readonly openedAt: number;
+  readonly durationMs: number;
+  readonly queue: SeatIndex[];
+  readonly skipCard: Card;
+}
+
 export type PendingResolveState =
   | CaesarPendingResolveState
   | BluffChallengePendingResolveState
-  | JudithThornPendingResolveState;
+  | JudithThornPendingResolveState
+  | UnoSkipCounterPendingResolveState;
+
+export interface UnoTableState {
+  /** Number of UNO cards currently remaining in the draw pile */
+  drawPileCount: number;
+  /** Number of UNO cards currently in the UNO discard pile */
+  discardPileCount: number;
+  /** Accumulated +2/+4 draw penalty (0 when inactive) */
+  pendingDraw: number;
+  /** Driver of the active draw penalty chain */
+  pendingDrawKind: "draw2" | "draw4" | "bomb" | null;
+  /** Standing UNO action card on the table ("skip" or "reverse") when non-penalty action sits on table */
+  tableActionCard: UnoActionKind | null;
+  /** Color of the standing table action card (for color/suit follow) */
+  tableActionColor: Exclude<UnoColor, "wild"> | null;
+  /** True right after a Reverse card is played so an immediate Bomb flips direction back */
+  reverseCancellable: boolean;
+  /** True when tableCards is a non-standard pure-UNO combo whose tableCombo was auto-extracted */
+  extractedComboActive: boolean;
+  /** Valid UNO anchor colors derived from the highest-rank card(s) currently on table */
+  anchorColors: Exclude<UnoColor, "wild">[];
+}
+
+export function createEmptyUnoTableState(drawPileCount = 0, discardPileCount = 0): UnoTableState {
+  return {
+    drawPileCount,
+    discardPileCount,
+    pendingDraw: 0,
+    pendingDrawKind: null,
+    tableActionCard: null,
+    tableActionColor: null,
+    reverseCancellable: false,
+    extractedComboActive: false,
+    anchorColors: [],
+  };
+}
 
 export interface SeatState {
   readonly seat: SeatIndex;
@@ -610,6 +686,8 @@ export function standardRoundLimit(value: unknown): RoundLimit {
 export interface MatchConfig {
   /** Omitted for free-running simulations and the replay studio. */
   readonly roundLimit?: RoundLimit;
+  /** Rule mode: "skill" (default), "uno" (no hero skills + UNO deck), "skill_uno" (both) */
+  readonly ruleMode?: GameRuleMode;
   readonly baseScore: number;
   readonly maxMultiplier: number | null;
   readonly startingScore: number;
@@ -672,6 +750,12 @@ export interface GameState {
   lastPlaySeat: SeatIndex | null;
   passCount: number;
   discardPile: Card[];
+  /** Hidden UNO draw pile (99 cards after landlord bonus UNO action card in UNO modes; empty in skill mode) */
+  unoDrawPile: Card[];
+  /** UNO discard pile reshuffled into unoDrawPile when empty */
+  unoDiscardPile: Card[];
+  /** Publicly mirrored UNO table state (null outside UNO modes) */
+  unoState: UnoTableState | null;
   doubleReceive: DoubleReceiveState | null;
   pendingResolve: PendingResolveState | null;
   activeTableTrap: ActiveTableTrapState | null;
@@ -769,7 +853,7 @@ export type GameEvent =
     }
   | {
       readonly type: "RESPONSE_WINDOW_OPENED";
-      readonly kind: "caesar_cut" | "bluff_challenge" | "judith_thorn";
+      readonly kind: "caesar_cut" | "bluff_challenge" | "judith_thorn" | "uno_skip_counter";
       readonly responderSeat: SeatIndex;
       readonly sourceSeat: SeatIndex;
       readonly maxRemovable: number;
@@ -792,7 +876,7 @@ export type GameEvent =
   | {
       readonly type: "RESPONSE_WINDOW_CLOSED";
       readonly responderSeat: SeatIndex;
-      readonly reason: "cut" | "pass" | "timeout" | "challenge" | "thorn";
+      readonly reason: "cut" | "pass" | "timeout" | "challenge" | "thorn" | "uno_bomb";
     }
   | {
       readonly type: "LA_HIRE_AWAKENED";
@@ -1017,6 +1101,42 @@ export type GameEvent =
       readonly item: TacticalItemId;
     }
   | {
+      readonly type: "UNO_CARDS_DRAWN";
+      readonly seat: SeatIndex;
+      readonly count: number;
+      readonly reason: "pass" | "penalty" | "bomb_penalty" | "fog_miss";
+      /** Owner-only drawn UNO cards; sanitized to null for other seats */
+      readonly cards: readonly Card[] | null;
+      readonly reshuffled?: boolean;
+    }
+  | {
+      readonly type: "UNO_ACTION_PLAYED";
+      readonly seat: SeatIndex;
+      readonly card: Card;
+      readonly action: UnoActionKind;
+      readonly pendingDraw: number;
+      readonly direction: 1 | -1;
+    }
+  | {
+      readonly type: "UNO_SEAT_SKIPPED";
+      readonly sourceSeat: SeatIndex;
+      readonly skippedSeat: SeatIndex;
+      readonly card: Card;
+    }
+  | {
+      readonly type: "UNO_ACTION_COUNTERED";
+      readonly seat: SeatIndex;
+      readonly action: "skip" | "reverse";
+      readonly direction: 1 | -1;
+    }
+  | {
+      readonly type: "UNO_PENALTY_PASSED_BY_BOMB";
+      readonly fromSeat: SeatIndex;
+      readonly targetSeat: SeatIndex;
+      readonly pendingDraw: number;
+      readonly bombKind: "bomb" | "rocket";
+    }
+  | {
       readonly type: "ROUND_SETTLED";
       readonly settlement: RoundSettlement;
     };
@@ -1044,6 +1164,7 @@ export type GameCommand =
   | { readonly type: "pass"; readonly seat: SeatIndex }
   | { readonly type: "surrender"; readonly seat: SeatIndex }
   | { readonly type: "caesar_cut"; readonly seat: SeatIndex; readonly removeCardIds: readonly CardId[] }
+  | { readonly type: "uno_skip_bomb"; readonly seat: SeatIndex; readonly cardIds: readonly CardId[] }
   | { readonly type: "challenge_bluff"; readonly seat: SeatIndex; readonly challenge: boolean; readonly timedOut?: boolean }
   | {
       readonly type: "judith_thorn";
@@ -1124,10 +1245,21 @@ export type PublicPendingResolveView =
       readonly canAct: boolean;
       readonly beaterMinCard: Card;
       readonly judithPrevCard: Card | null;
+    }
+  | {
+      readonly kind: "uno_skip_counter";
+      readonly responderSeat: SeatIndex;
+      readonly sourceSeat: SeatIndex;
+      readonly windowIndexInTurn: number;
+      readonly openedAt: number;
+      readonly durationMs: number;
+      readonly canAct: boolean;
+      readonly skipCard: Card;
     };
 
 export interface PlayerViewState {
   readonly viewerSeat: SeatIndex;
+  readonly ruleMode: GameRuleMode;
   readonly phase: GamePhase;
   readonly roundNumber: number;
   readonly roundLimit?: RoundLimit;
@@ -1162,6 +1294,7 @@ export interface PlayerViewState {
   readonly revealedBottomCards: readonly Card[];
   readonly tableCards: readonly Card[];
   readonly tableCombo: Combo | null;
+  readonly unoState: UnoTableState | null;
   readonly tableBluff: PublicTableBluffView | null;
   readonly tableRuleState: TableRuleState;
   readonly activeDecrees: readonly CharlesDecreeId[];

@@ -5,6 +5,7 @@ import {
   TACTICAL_ITEM_DEFINITIONS,
   normalizeItemInventory,
   type CharacterId,
+  type GameRuleMode,
   type PlayerViewState,
   type RoundLimit,
   type ShopItemId,
@@ -86,6 +87,7 @@ export interface RoundRecord {
 
 export interface MatchRecord {
   readonly mode: "local" | "online";
+  readonly ruleMode?: GameRuleMode;
   readonly finishedAt: number;
   readonly rounds: readonly RoundRecord[];
 }
@@ -257,7 +259,11 @@ export function tally(rounds: readonly RoundRecord[]) {
 export class StandardMatch {
   readonly rounds: RoundRecord[] = [];
 
-  constructor(readonly mode: MatchRecord["mode"], readonly limit: RoundLimit) {}
+  constructor(
+    readonly mode: MatchRecord["mode"],
+    readonly limit: RoundLimit,
+    readonly ruleMode: GameRuleMode = "skill",
+  ) {}
 
   get complete(): boolean {
     return this.rounds.length === this.limit;
@@ -273,7 +279,7 @@ export class StandardMatch {
       won: view.settlement.winnerSide === (landlord ? "landlord" : "farmers"),
     });
     const record: MatchRecord | undefined = this.complete
-      ? { mode: this.mode, finishedAt: Date.now(), rounds: this.rounds.slice() }
+      ? { mode: this.mode, ruleMode: this.ruleMode, finishedAt: Date.now(), rounds: this.rounds.slice() }
       : undefined;
     return { delta, record };
   }

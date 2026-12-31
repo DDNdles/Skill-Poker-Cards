@@ -138,6 +138,7 @@ function findTripleChains(
 export function analyzeCombo(cards: readonly Card[], ctx?: ComboRuleContext): Combo | null {
   const n = cards.length;
   if (n === 0) return null;
+  if (cards.some((c) => c.unoAction !== undefined)) return null;
 
   const counts = buildRankCounts(cards);
   if (!counts) return null;
@@ -464,6 +465,7 @@ export function buildComboFromBluffClaim(claim: BluffClaimInput, actualCardCount
 function groupByRank(cards: readonly Card[]): Map<number, Card[]> {
   const groups = new Map<number, Card[]>();
   for (const card of sortCardsAsc(cards)) {
+    if (card.unoAction !== undefined) continue;
     const list = groups.get(card.rankValue);
     if (list) list.push(card);
     else groups.set(card.rankValue, [card]);
@@ -883,10 +885,11 @@ export function hasAnyBeatingMove(
   target: Combo,
   ctx?: ComboRuleContext,
 ): boolean {
-  if (hand.length === 0) return false;
+  const numericHand = hand.filter((c) => c.unoAction === undefined);
+  if (numericHand.length === 0) return false;
   if (target.bombTier === 2) return false;
 
-  const groups = groupByRank(hand);
+  const groups = groupByRank(numericHand);
   if (groups.has(16) && groups.has(17)) return true;
 
   for (const [rank, list] of groups) {
@@ -900,11 +903,11 @@ export function hasAnyBeatingMove(
 
   const nonBombHand =
     ctx?.lockedColorPattern === "all_red"
-      ? hand.filter((c) => c.isRed)
+      ? numericHand.filter((c) => c.isRed)
       : ctx?.lockedColorPattern === "all_black"
-        ? hand.filter((c) => !c.isRed)
-        : hand;
-  const nonBombGroups = nonBombHand === hand ? groups : groupByRank(nonBombHand);
+        ? numericHand.filter((c) => !c.isRed)
+        : numericHand;
+  const nonBombGroups = nonBombHand === numericHand ? groups : groupByRank(nonBombHand);
   const moves = generateSameKindMoves(
     nonBombHand,
     nonBombGroups,
@@ -923,10 +926,11 @@ export interface GenerateMovesOptions {
 }
 
 export function generateLegalMoves(
-  hand: readonly Card[],
+  rawHand: readonly Card[],
   target: Combo | null,
   options?: GenerateMovesOptions,
 ): Card[][] {
+  const hand = rawHand.filter((c) => c.unoAction === undefined);
   if (hand.length === 0) return [];
   const maxMoves = options?.maxMoves ?? 120;
   const ctx = options?.ruleCtx;
@@ -1057,11 +1061,12 @@ export function generateLegalMoves(
  * Used for Rachel's `rachel_pick` anti-deadlock validation and AI/UI helper.
  */
 export function findMovesContainingAllCards(
-  hand: readonly Card[],
+  rawHand: readonly Card[],
   requiredIds: readonly string[],
   ctx?: ComboRuleContext,
   limit = 16,
 ): Card[][] {
+  const hand = rawHand.filter((c) => c.unoAction === undefined);
   if (requiredIds.length === 0) return [];
   const reqSet = new Set(requiredIds);
   const reqCards = hand.filter((c) => reqSet.has(c.id));

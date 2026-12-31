@@ -93,24 +93,39 @@
 #choose-mode svg:last-child { width: .84em; height: .56em; }
 #choose-mode span { color: var(--ink); font-size: .79em; margin-left: auto; margin-right: .3em; }
 #choose-mode:hover, #choose-mode:hover span { color: var(--red); }
-.round-options { display: flex; gap: 3.4%; margin-top: calc(.87 * var(--u)); }
-.round-options button, .play-choices button {
+.round-options, .rule-quick-tabs { display: flex; gap: 3.4%; margin-top: calc(.72 * var(--u)); }
+.rule-quick-tabs { margin-top: calc(.76 * var(--u)); }
+.round-options button, .rule-quick-tabs button, .play-choices button {
   flex: 1;
+  min-height: 30px;
   clip-path: polygon(3% 2%, 100% 0, 97% 98%, 0 100%);
   background: var(--paper);
   color: var(--blue);
-  padding: .43em 0;
-  font: 900 max(12px, calc(1.41 * var(--u)))/1.16 var(--sans);
+  padding: .4em .2em;
+  font: 900 max(11.5px, calc(1.32 * var(--u)))/1.16 var(--sans);
   transition: color .15s, background .15s, translate .15s var(--spring);
+  white-space: nowrap;
 }
-.round-options button[aria-pressed="true"], .play-choices button[aria-pressed="true"] {
+.rule-quick-tabs button[data-rule-mode="uno"][aria-pressed="true"] {
+  background: #d63b2f;
+  color: var(--card);
+}
+.rule-quick-tabs button[data-rule-mode="skill_uno"][aria-pressed="true"] {
+  background: #1e8855;
+  color: var(--card);
+}
+.round-options button[aria-pressed="true"], .rule-quick-tabs button[aria-pressed="true"], .play-choices button[aria-pressed="true"] {
   background: var(--blue);
   color: var(--card);
 }
-:is(.round-options, .play-choices) button:is(:hover, :focus-visible):enabled {
+:is(.round-options, .rule-quick-tabs, .play-choices) button:is(:hover, :focus-visible):enabled {
   translate: 0 -2px;
   background: var(--red);
   color: var(--card);
+}
+:is(.round-options, .rule-quick-tabs, .play-choices, .rule-mode-grid) button:focus-visible {
+  outline: 2.5px solid var(--ink);
+  outline-offset: 2px;
 }
 #start-match {
   font: 1000 calc(2.59 * var(--u))/1 var(--display);
@@ -304,9 +319,77 @@ html[data-compact-landscape="1"] #home-title { margin-bottom: calc(2 * var(--u))
 .standard-note svg { width: 4.3em; height: 4em; flex-shrink: 0; filter: url(#die) var(--object); }
 .standard-note strong { font-size: 18px; }
 .standard-note p { font-size: 13px; margin-top: .3em; }
+.mode-dialog-wide {
+  --sheet-width: 560px;
+}
+.mode-section-label {
+  text-align: left;
+  margin: 14px 0 8px;
+  font: 900 13px/1.2 var(--sans);
+  letter-spacing: .06em;
+  color: var(--blue);
+}
+.rule-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.rule-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 6px;
+  min-height: 92px;
+  padding: 12px 11px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid #cbd7e6;
+  clip-path: polygon(2% 1%, 100% 0, 98% 99%, 0 100%);
+  cursor: pointer;
+  transition: translate .16s var(--spring), background .16s ease, border-color .16s ease, color .16s ease;
+}
+.rule-mode-card strong {
+  font: 1000 16px/1.15 var(--display);
+  color: var(--blue);
+}
+.rule-mode-card.is-uno strong { color: #c62820; }
+.rule-mode-card.is-hybrid strong { color: #156c42; }
+.rule-mode-card small {
+  font: 600 12px/1.4 var(--sans);
+  color: #4a5a70;
+}
+.rule-mode-card:hover {
+  translate: 0 -2px;
+  border-color: var(--blue);
+}
+.rule-mode-card[aria-pressed="true"] {
+  background: var(--blue);
+  border-color: var(--ink);
+  color: var(--card);
+  translate: 0 -2px;
+}
+.rule-mode-card.is-uno[aria-pressed="true"] {
+  background: #d63b2f;
+}
+.rule-mode-card.is-hybrid[aria-pressed="true"] {
+  background: #1e8855;
+}
+.rule-mode-card[aria-pressed="true"] strong,
+.rule-mode-card[aria-pressed="true"] small {
+  color: var(--card);
+}
 .play-choices { display: flex; gap: .75em; }
-.play-choices button { font-size: 16px; padding-block: .7em; }
+.play-choices button { font-size: 16px; padding-block: .7em; min-height: 44px; }
 .play-choices button:disabled { opacity: .46; }
+@media (max-width: 600px) {
+  .rule-mode-grid {
+    grid-template-columns: 1fr;
+  }
+  .rule-mode-card {
+    min-height: 62px;
+  }
+}
 
 #online-dialog, #history-dialog { --sheet-width: 580px; }
 #online-dialog .paper-btn, #online-dialog input { font-size: 14px; padding-block: .75em; }

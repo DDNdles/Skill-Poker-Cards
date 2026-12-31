@@ -25,6 +25,8 @@ export const PlayableCharacterIdSchema = CharacterIdSchema;
 
 export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
 
+export const GameRuleModeSchema = z.enum(["skill", "uno", "skill_uno"]);
+
 export const BidValueSchema = z.union([
   z.literal(0),
   z.literal(1),
@@ -198,7 +200,7 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("play_cards"),
     seat: SeatIndexSchema,
-    cardIds: z.array(CardIdSchema).min(1).max(28),
+    cardIds: z.array(CardIdSchema).min(1).max(40),
     options: PlayCardsOptionsSchema,
   }),
   z.object({
@@ -213,6 +215,11 @@ export const GameCommandSchema = z.discriminatedUnion("type", [
     type: z.literal("caesar_cut"),
     seat: SeatIndexSchema,
     removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3),
+  }),
+  z.object({
+    type: z.literal("uno_skip_bomb"),
+    seat: SeatIndexSchema,
+    cardIds: z.array(CardIdSchema).min(2).max(4),
   }),
   z.object({
     type: z.literal("challenge_bluff"),
@@ -300,13 +307,16 @@ export const ClientMessageSchemas = {
     cardIds: z.array(CardIdSchema).max(3),
   }),
   play_cards: z.object({
-    cardIds: z.array(CardIdSchema).min(1).max(28),
+    cardIds: z.array(CardIdSchema).min(1).max(40),
     options: PlayCardsOptionsSchema,
   }),
   pass: z.object({}).optional().default({}),
   surrender: z.object({}).optional().default({}),
   caesar_cut: z.object({
     removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3),
+  }),
+  uno_skip_bomb: z.object({
+    cardIds: z.array(CardIdSchema).min(2).max(4),
   }),
   challenge_bluff: z.object({
     challenge: z.boolean(),
@@ -352,12 +362,13 @@ export const ClientActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rachel_pick"), cardIds: z.array(CardIdSchema).max(3) }),
   z.object({
     type: z.literal("play_cards"),
-    cardIds: z.array(CardIdSchema).min(1).max(28),
+    cardIds: z.array(CardIdSchema).min(1).max(40),
     options: PlayCardsOptionsSchema,
   }),
   z.object({ type: z.literal("pass") }),
   z.object({ type: z.literal("surrender") }),
   z.object({ type: z.literal("caesar_cut"), removeCardIds: z.array(CaesarCutCardIdSchema).min(1).max(3) }),
+  z.object({ type: z.literal("uno_skip_bomb"), cardIds: z.array(CardIdSchema).min(2).max(4) }),
   z.object({ type: z.literal("challenge_bluff"), challenge: z.boolean() }),
   z.object({ type: z.literal("judith_thorn"), choice: JudithThornChoiceSchema, cardId: CardIdSchema.optional() }),
   z.object({ type: z.literal("reaction_pass") }),
