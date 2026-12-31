@@ -371,7 +371,7 @@ export class HomeMenu {
     }
     const def = SHOP_ITEM_DEFINITIONS[item];
     PaperSound.play("shop_buy");
-    this.setShopFeedback(`已购入【${def.nameZh}】×${res.quantity}，已存入仓库`, false);
+    this.setShopFeedback(`已购入 ${def.nameZh} ×${res.quantity}`, false);
   }
 
   private renderWarehouse(): void {

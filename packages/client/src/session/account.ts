@@ -98,7 +98,7 @@ export function buyShopItem(
     return {
       ok: false,
       code: "MAX_HOLD_REACHED",
-      message: `【${def.nameZh}】已达最大持有上限 ${def.maxHold}`,
+      message: `${def.nameZh} 已达最大持有上限 ${def.maxHold}`,
     };
   }
 
@@ -112,7 +112,7 @@ export function buyShopItem(
       return {
         ok: false,
         code: "DAILY_LIMIT_REACHED",
-        message: `【${def.nameZh}】今日限购 ${def.dailyLimit} 个`,
+        message: `${def.nameZh} 今日限购 ${def.dailyLimit} 个`,
       };
     }
     qty = Math.min(qty, remainingDaily);
@@ -123,7 +123,7 @@ export function buyShopItem(
       return {
         ok: false,
         code: "INSUFFICIENT_CHIPS",
-        message: `筹码不足（需 ${def.price.toLocaleString("zh-CN")} 筹码）`,
+        message: `筹码不足，需 ${def.price.toLocaleString("zh-CN")} 筹码`,
       };
     }
     const maxAffordable = Math.floor(profile.chips / def.price);

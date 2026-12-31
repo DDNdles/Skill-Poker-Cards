@@ -2201,7 +2201,7 @@ export function dispatch(
           );
         }
         if (dyingIdSet.has(id)) {
-          return fail(currentState, "CARD_DYING", "濒死手牌无法打出，请等待大运效果结束");
+          return fail(currentState, "CARD_DYING", "濒死手牌无法打出");
         }
         playedIdSet.add(id);
         playedCards.push(owned);
@@ -3358,7 +3358,7 @@ export function dispatch(
         fromInventory = true;
       } else {
         if (baseCost > 0 && sender.score < baseCost) {
-          return fail(currentState, "INSUFFICIENT_SCORE", `筹码不足（需要 ${baseCost} 筹码）`);
+          return fail(currentState, "INSUFFICIENT_SCORE", `筹码不足，需 ${baseCost} 筹码`);
         }
         if (baseCost > 0) {
           sender.score -= baseCost;
@@ -3400,14 +3400,14 @@ export function dispatch(
           return fail(
             currentState,
             "INSUFFICIENT_CHIPS",
-            `筹码不足（直购【${def.nameZh}】需要 ${def.price} 筹码）`,
+            `筹码不足，直购 ${def.nameZh} 需 ${def.price} 筹码`,
           );
         }
         sender.score -= def.price;
         chargedCost = def.price;
         purchased = true;
       } else {
-        return fail(currentState, "ITEM_OUT_OF_STOCK", `仓库中没有【${def.nameZh}】，请先购买或选择直购`);
+        return fail(currentState, "ITEM_OUT_OF_STOCK", `仓库中没有 ${def.nameZh}，请先购买或直购`);
       }
 
       let affectedCardIds: CardId[] | null = null;

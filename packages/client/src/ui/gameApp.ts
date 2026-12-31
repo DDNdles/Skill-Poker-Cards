@@ -1572,13 +1572,13 @@ export class SkillPokerApp {
             event.item === "fog_of_war"
               ? `蒙雾 ${event.durationTurns} 回合`
               : event.item === "dayun_truck"
-                ? `${event.affectedCount ?? 0} 张濒死（${event.durationTurns} 回合）`
+                ? `${event.affectedCount ?? 0} 张濒死 · ${event.durationTurns} 回合`
                 : event.item === "zhang_xuefeng"
-                  ? `10 秒必接（${event.durationTurns} 回合）`
-                  : `打乱手牌（${event.durationTurns} 回合）`;
-          this.showSeatBubbleByAbsoluteSeat(event.targetSeat, `中了【${def.nameZh}】！`, 2400, true);
+                  ? `10 秒必接 · ${event.durationTurns} 回合`
+                  : `打乱手牌 · ${event.durationTurns} 回合`;
+          this.showSeatBubbleByAbsoluteSeat(event.targetSeat, `中了 ${def.nameZh}！`, 2400, true);
           const spentNote = event.purchased && event.cost ? `花 ${event.cost.toLocaleString("zh-CN")} 筹码` : "";
-          this.showToast(`${fromLabel}${spentNote}对${toLabel}丢【${def.nameZh}】：${detail}`, 3200);
+          this.showToast(`${fromLabel}${spentNote}对${toLabel}丢 ${def.nameZh}：${detail}`, 3200);
           break;
         }
         case "FOG_PLAY_FAILED": {
@@ -1587,7 +1587,7 @@ export class SkillPokerApp {
           this.vfx.playFogPlayFailed(side);
           this.showSeatBubbleByAbsoluteSeat(event.seat, "迷雾失手！", 2000, true);
           this.showToast(
-            `${label}在战争迷雾中盲出 ${event.attemptedCount} 张失败（${event.reason}），浪费本回合！`,
+            `${label}迷雾盲出 ${event.attemptedCount} 张失败，浪费本回合！`,
             2800,
           );
           break;
@@ -1596,10 +1596,10 @@ export class SkillPokerApp {
           const viewerSeat = this.snapshot?.viewerSeat ?? 0;
           if (event.seat === viewerSeat) {
             PaperSound.play("item_fog_reveal", { seat: "player" });
-            const suffix = event.hintLockedNow ? "，提示键已扣除！" : "";
+            const suffix = event.hintLockedNow ? "，提示已扣" : "";
             this.showToast(
               event.revealedCount > 0
-                ? `迷雾出牌成功！左右相邻 ${event.revealedCount} 张手牌解除迷雾${suffix}`
+                ? `迷雾出牌成功，揭露相邻 ${event.revealedCount} 张${suffix}`
                 : `迷雾出牌成功${suffix}`,
               2800,
             );
@@ -1615,14 +1615,14 @@ export class SkillPokerApp {
               ? "10 秒超时未出"
               : event.cause === "fog_miss_with_legal_move"
                 ? "迷雾盲出失手"
-                : "能出却选择过牌";
-          this.showToast(`${victimLabel}触发【张雪峰】裁决（${causeText}），直接淘汰！`, 3800);
+                : "能出未出";
+          this.showToast(`${victimLabel}触发张雪峰裁决，${causeText}，直接淘汰！`, 3800);
           break;
         }
         case "TACTICAL_EFFECT_EXPIRED": {
           const viewerSeat = this.snapshot?.viewerSeat ?? 0;
           if (event.seat === viewerSeat) {
-            this.showToast(`【${TACTICAL_ITEM_DEFINITIONS[event.item].nameZh}】效果已解除`, 2000);
+            this.showToast(`${TACTICAL_ITEM_DEFINITIONS[event.item].nameZh} 效果已解除`, 2000);
           }
           break;
         }
@@ -2687,7 +2687,7 @@ export class SkillPokerApp {
         s.surrenderedBy != null
           ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · `
           : s.eliminatedBy != null && s.eliminationReason === "zhang_xuefeng"
-            ? `${this.getRelativeLabelForSeat(s.eliminatedBy)}触发【张雪峰】能出未出被淘汰 · `
+            ? `${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰 · `
             : "";
       queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
       const landlordSummary = landlordWon
@@ -2910,25 +2910,25 @@ export class SkillPokerApp {
     const myFx = selfSeat.statusEffects;
     if (myFx.fogOfWar) {
       pills.push({
-        text: `迷雾（剩 ${myFx.fogOfWar.turnsLeft} 回合）：盲出揭邻${myFx.fogOfWar.hintLocked ? " · 提示已扣" : " · 首出可提示"}`,
+        text: `迷雾 · 剩 ${myFx.fogOfWar.turnsLeft} 回合 · ${myFx.fogOfWar.hintLocked ? "提示已扣" : "首出可提示"}`,
         tone: "ink",
       });
     }
     if (myFx.dayunTruck) {
       pills.push({
-        text: `大运（剩 ${myFx.dayunTruck.turnsLeft} 回合）：${myFx.dayunTruck.dyingCount} 张濒死禁出`,
+        text: `大运 · 剩 ${myFx.dayunTruck.turnsLeft} 回合 · ${myFx.dayunTruck.dyingCount} 张濒死`,
         tone: "alert",
       });
     }
     if (myFx.zhangXuefeng) {
       pills.push({
-        text: `张雪峰（剩 ${myFx.zhangXuefeng.turnsLeft} 回合）：10 秒必接 · 漏出淘汰`,
+        text: `张雪峰 · 剩 ${myFx.zhangXuefeng.turnsLeft} 回合 · 10 秒必接`,
         tone: "alert",
       });
     }
     if (myFx.troublemaker) {
       pills.push({
-        text: `捣蛋鬼（剩 ${myFx.troublemaker.turnsLeft} 回合）：手牌打乱 · 提示已扣`,
+        text: `捣蛋鬼 · 剩 ${myFx.troublemaker.turnsLeft} 回合 · 手牌打乱`,
         tone: "ink",
       });
     }
@@ -3384,10 +3384,10 @@ export class SkillPokerApp {
     this.hintButton.disabled = !isMyTurn || blockedByInlineBar || hintLocked || allCardsDying;
     this.hintButton.classList.toggle("is-locked-out", hintLocked);
     this.hintButton.title = hintLocked
-      ? "提示键已被道具扣除"
+      ? "提示键已扣"
       : myFx.fogOfWar
-        ? "迷雾首次提示（成功出牌 1 次后提示键将被扣除）"
-        : "自动抬起一组可出合法牌（不出牌）";
+        ? "迷雾首出可提示，成功出牌后扣提示"
+        : "自动抬起可出牌";
     passBtn.disabled = !isMyTurn || (isLead && !allCardsDying) || mustContinueDoubleReceive || blockedByInlineBar;
     passBtn.classList.toggle("is-zxf-danger", isMyTurn && isZxfActive && !isLead && !allCardsDying);
     passBtn.title = allCardsDying
@@ -4602,7 +4602,7 @@ export class SkillPokerApp {
     const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
     if (stock <= 0 && cost > 0 && availableScore < cost) {
       PaperSound.play("ui_invalid");
-      this.showToast(`筹码不足（需要 ${cost} 筹码）`, 1800);
+      this.showToast(`筹码不足，需 ${cost} 筹码`, 1800);
       return;
     }
 
@@ -4636,13 +4636,13 @@ export class SkillPokerApp {
       const dailyRemaining = this.home ? this.home.getDailyRemainingQuota(item) : def.dailyLimit;
       if (dailyRemaining <= 0) {
         PaperSound.play("ui_invalid");
-        this.showToast(`【${def.nameZh}】今日限购 ${def.dailyLimit} 个`, 2200);
+        this.showToast(`${def.nameZh} 今日限购 ${def.dailyLimit} 个`, 2200);
         return;
       }
       const availableScore = this.home ? this.home.balance : this.snapshot.seats[this.snapshot.viewerSeat].score;
       if (availableScore < def.price) {
         PaperSound.play("ui_invalid");
-        this.showToast(`筹码不足（直购【${def.nameZh}】需 ${def.price.toLocaleString("zh-CN")} 筹码）`, 2200);
+        this.showToast(`筹码不足，直购 ${def.nameZh} 需 ${def.price.toLocaleString("zh-CN")} 筹码`, 2200);
         return;
       }
     }
@@ -4884,10 +4884,10 @@ export class SkillPokerApp {
       capCostEl.classList.toggle("is-free", capQty > 0);
       capBtn.title =
         capQty > 0
-          ? `消耗仓库卡布奇诺库存（剩余 ${capQty}）`
+          ? `消耗仓库库存，剩 ${capQty}`
           : canUseCap
-            ? `扣 ${capCost} 筹码直接请喝卡布奇诺`
-            : `筹码不足（需要 ${capCost} 筹码）`;
+            ? `扣 ${capCost} 筹码直买卡布奇诺`
+            : `筹码不足，需 ${capCost} 筹码`;
 
       const inPlay = this.snapshot.phase === "turn_play" || this.snapshot.phase === "pending_resolve";
       const targetSeat: SeatIndex = this.inspectedSeat === "left" ? rel.left : rel.right;
@@ -4911,14 +4911,14 @@ export class SkillPokerApp {
         btn.className = `inspector-tactical-btn${canDirectBuy ? " is-direct-buy" : ""}`;
         btn.disabled = !canCast;
         btn.title = !inPlay
-          ? `${itemDef.summary}（出牌阶段可用）`
+          ? `${itemDef.summary} · 出牌阶段可用`
           : qty > 0
-            ? `${itemDef.summary}（消耗仓库库存）`
+            ? itemDef.summary
             : dailyRemaining <= 0
               ? `今日限购 ${itemDef.dailyLimit} 个已用完`
               : availableScore >= itemDef.price
-                ? `${itemDef.summary}（扣 ${itemDef.price.toLocaleString("zh-CN")} 筹码直购释放，今日剩 ${dailyRemaining}/${itemDef.dailyLimit}）`
-                : `筹码不足（直购需 ${itemDef.price.toLocaleString("zh-CN")} 筹码）`;
+                ? `${itemDef.summary} · 扣 ${itemDef.price.toLocaleString("zh-CN")} 筹码直购，今日剩 ${dailyRemaining}/${itemDef.dailyLimit}`
+                : `筹码不足，需 ${itemDef.price.toLocaleString("zh-CN")} 筹码`;
         btn.innerHTML = `
           <svg class="paper" aria-hidden="true"><use href="${SHOP_ITEM_ICON_SYMBOL[id]}"/></svg>
           <span>
@@ -5225,7 +5225,7 @@ export class SkillPokerApp {
     if (this.isCardDying(card.id)) {
       const turnsLeft = this.snapshot?.seats[this.snapshot.viewerSeat].statusEffects.dayunTruck?.turnsLeft ?? 1;
       PaperSound.play("ui_invalid");
-      this.showToast(`该牌已被【大运】撞击濒死，还剩 ${turnsLeft} 回合恢复，无法打出！`, 2200);
+      this.showToast(`该牌已被大运撞击濒死，剩 ${turnsLeft} 回合恢复`, 2200);
       return;
     }
     const pt = toStagePoint(this.app, event.clientX, event.clientY);

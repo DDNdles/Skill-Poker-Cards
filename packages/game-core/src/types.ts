@@ -107,7 +107,7 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     maxHold: 99,
     durationTurns: 3,
     tagline: "遮蔽手牌 · 盲出揭邻",
-    summary: "遮蔽对手手牌 3 回合，盲出错牌浪费回合；首出后扣提示，出牌揭露左右邻牌。",
+    summary: "遮蔽手牌，错出浪费回合，首出后扣提示，出牌揭邻。",
   },
   dayun_truck: {
     id: "dayun_truck",
@@ -117,8 +117,8 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     dailyLimit: 3,
     maxHold: 99,
     durationTurns: 2,
-    tagline: "50% 手牌濒死 · 2 回合",
-    summary: "随机撞倒 50% 手牌濒死，2 回合内无法打出。",
+    tagline: "50% 手牌濒死禁出",
+    summary: "随机撞倒 50% 手牌濒死，期间禁出。",
   },
   zhang_xuefeng: {
     id: "zhang_xuefeng",
@@ -129,7 +129,7 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     maxHold: 99,
     durationTurns: 3,
     tagline: "10 秒必接 · 漏出淘汰",
-    summary: "持续 3 回合：扣提示、限时 10 秒，有牌必接，漏出即淘汰。",
+    summary: "扣提示、限时 10 秒、有牌必接，漏出即淘汰。",
   },
   troublemaker: {
     id: "troublemaker",
@@ -139,8 +139,8 @@ export const TACTICAL_ITEM_DEFINITIONS: Readonly<Record<TacticalItemId, Tactical
     dailyLimit: 3,
     maxHold: 99,
     durationTurns: 4,
-    tagline: "打乱手牌 · 扣提示 · 4 回合",
-    summary: "随机打乱手牌排序并扣提示，持续 4 回合。",
+    tagline: "打乱手牌 · 扣提示",
+    summary: "随机打乱手牌并扣提示。",
   },
 });
 
@@ -158,8 +158,8 @@ export const SHOP_ITEM_DEFINITIONS: Readonly<Record<ShopItemId, ShopItemDefiniti
     dailyLimit: null,
     maxHold: 99,
     durationTurns: null,
-    tagline: "免费整活 · 砸向对手",
-    summary: "免费向对手丢鸡蛋，纯整活互动。",
+    tagline: "免费整活互动",
+    summary: "免费向对手丢鸡蛋。",
   },
   cappuccino: {
     id: "cappuccino",
@@ -170,8 +170,8 @@ export const SHOP_ITEM_DEFINITIONS: Readonly<Record<ShopItemId, ShopItemDefiniti
     dailyLimit: null,
     maxHold: 99,
     durationTurns: null,
-    tagline: "10 筹码 · 请喝卡布奇诺",
-    summary: "请对手喝一杯卡布奇诺，尊贵互动。",
+    tagline: "10 筹码互动",
+    summary: "请对手喝一杯卡布奇诺。",
   },
 });
 
