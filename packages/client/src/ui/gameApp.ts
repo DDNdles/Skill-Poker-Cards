@@ -82,6 +82,7 @@ import {
 } from "./viewport.js";
 import { ColyseusSessionAdapter, isOnlineServerAvailable } from "../session/colyseusAdapter.js";
 import { LocalSessionAdapter } from "../session/localAdapter.js";
+import { UnoGuidedTutorialSession } from "../session/unoTutorialSession.js";
 import type { GameSessionAdapter, SessionRoomInfo } from "../session/types.js";
 
 type RelativeSeatKey = "player" | "left" | "right";
@@ -256,6 +257,12 @@ export class SkillPokerApp {
   private readonly unoPileCountEl = queryRequired<HTMLElement>("#uno-pile-count");
   private readonly unoPenaltyBadgeEl = queryRequired<HTMLElement>("#uno-penalty-badge");
   private readonly unoAnchorPillEl = queryRequired<HTMLElement>("#uno-anchor-pill");
+  private readonly unoCoachBarEl = queryRequired<HTMLElement>("#uno-coach-bar");
+  private readonly unoCoachStepEl = queryRequired<HTMLElement>("#uno-coach-step");
+  private readonly unoCoachTitleEl = queryRequired<HTMLElement>("#uno-coach-title");
+  private readonly unoCoachDescEl = queryRequired<HTMLElement>("#uno-coach-desc");
+  private readonly unoCoachSelectBtn = queryRequired<HTMLButtonElement>("#uno-coach-select");
+  private readonly unoCoachExitBtn = queryRequired<HTMLButtonElement>("#uno-coach-exit");
 
   private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
   private readonly hintButton = queryRequired<HTMLButtonElement>("#btn-hint");
@@ -399,6 +406,7 @@ export class SkillPokerApp {
         if (nickVal && this.home) nickVal.textContent = this.home.displayNickname;
       };
       this.home.onNicknameChange(syncOnlineName);
+      this.home.onStartUnoTutorial(() => void this.startUnoGuidedTutorial());
       document.querySelector<HTMLButtonElement>("#btn-online-edit-nickname")?.addEventListener("click", () => {
         this.home?.openNicknameDialog();
       });
@@ -607,6 +615,18 @@ export class SkillPokerApp {
       if (this.spectateMode || this.unoPileEl.hidden) return;
       this.unoTutorial.open(0);
     });
+    document.querySelector<HTMLButtonElement>("#uno-tut-launch-guided")?.addEventListener("click", () => {
+      const dlg = document.querySelector<HTMLDialogElement>("#uno-tutorial-dialog");
+      if (dlg?.open) dlg.close();
+      void this.startUnoGuidedTutorial();
+    });
+    this.unoCoachSelectBtn.addEventListener("click", () => {
+      this.selectTutorialTargetCards();
+    });
+    this.unoCoachExitBtn.addEventListener("click", () => {
+      PaperSound.play("ui_tap");
+      void this.returnToSelect();
+    });
     this.app.addEventListener("pointermove", (e) => this.onPointerMove(e));
     this.app.addEventListener("pointerup", (e) => this.onPointerFinish(e, false));
     this.app.addEventListener("pointercancel", (e) => this.onPointerFinish(e, true));
@@ -797,7 +817,15 @@ export class SkillPokerApp {
         });
       },
       "judith-skip": () => void this.dispatchAction({ type: "judith_thorn", choice: "skip" }),
-      rematch: () => this.match?.complete ? void this.startMatch() : void this.dispatchAction({ type: "rematch" }),
+      rematch: () => {
+        if (this.roomInfo?.tutorialGuide?.completed) {
+          this.home?.selectRuleAndPlayMode("uno", "local");
+          void this.startMatch();
+          return;
+        }
+        if (this.match?.complete) void this.startMatch();
+        else void this.dispatchAction({ type: "rematch" });
+      },
       "change-character": () => this.requestLeave(),
       shuffle: () => this.runSandboxAction("restart"),
       deal: () => this.runSandboxAction("restart"),
@@ -895,6 +923,26 @@ export class SkillPokerApp {
     });
   }
 
+  private async startUnoGuidedTutorial(): Promise<void> {
+    if (this.spectateMode) return;
+    await this.teardownSession();
+    this.match = null;
+    const adapter = new UnoGuidedTutorialSession();
+    this.attachSession(adapter);
+    await adapter.connect({
+      playerName: this.home?.getPlayerName("我方") ?? "我方",
+      ruleMode: "uno",
+    });
+  }
+
+  private selectTutorialTargetCards(): void {
+    const guide = this.roomInfo?.tutorialGuide;
+    if (!guide || guide.waitingForAI || guide.completed || guide.targetCardIds.length === 0) return;
+    this.selectedIds = new Set(guide.targetCardIds);
+    PaperSound.play("card_select", { selectedCount: this.selectedIds.size, seat: "player" });
+    this.layout();
+  }
+
   private async connectOnline(action: "create" | "join" | "quick"): Promise<void> {
     if (!this.home || this.session || !isOnlineServerAvailable()) return;
     const code = this.roomCodeInput.value.trim();
@@ -964,7 +1012,7 @@ export class SkillPokerApp {
   }
 
   private requestLeave(): void {
-    if (this.match?.complete || this.spectateMode || !this.roomInfo) {
+    if (this.match?.complete || this.spectateMode || !this.roomInfo || this.roomInfo.tutorialGuide) {
       void this.returnToSelect();
       return;
     }
@@ -1004,6 +1052,9 @@ export class SkillPokerApp {
     this.tableDirectionRing.hidden = true;
     this.unoPileEl.hidden = true;
     this.unoAnchorPillEl.hidden = true;
+    this.unoCoachBarEl.hidden = true;
+    queryRequired<HTMLButtonElement>(".action-play").classList.remove("tut-target-btn");
+    queryRequired<HTMLButtonElement>(".action-pass").classList.remove("tut-target-btn");
     this.rulesStripEl.hidden = true;
     this.doubleEl.hidden = true;
     this.turnClockEl.hidden = true;
@@ -1050,7 +1101,8 @@ export class SkillPokerApp {
       !this.challengeBar.hidden ||
       !this.judithBar.hidden ||
       !this.caesarBar.hidden ||
-      !this.unoSkipBar.hidden;
+      !this.unoSkipBar.hidden ||
+      !this.unoCoachBarEl.hidden;
     this.app.classList.toggle("has-caesar-bar", anyBarOpen);
 
     const toastVisible = !this.toastEl.hidden;
@@ -1781,7 +1833,7 @@ export class SkillPokerApp {
       };
       this.hasInitializedScores = true;
     }
-    if (this.home && snapshot.phase !== "character_select") {
+    if (this.home && snapshot.phase !== "character_select" && !roomInfo.tutorialGuide) {
       if (this.onlineDialog.open) this.onlineDialog.close();
       if (!this.match) {
         this.match = new StandardMatch(
@@ -2260,6 +2312,7 @@ export class SkillPokerApp {
       this.isMyChallengeWindow() ||
       this.isMyJudithWindow() ||
       this.isMyTrapSetup() ||
+      Boolean(this.roomInfo?.tutorialGuide && !this.roomInfo.tutorialGuide.completed) ||
       (isMyTurn && this.wildDraft !== null && mySkill?.kind === "joker_red") ||
       (isMyTurn && this.hectorBurnMode) ||
       (isMyTurn && this.bluffDraft !== null) ||
@@ -2292,11 +2345,19 @@ export class SkillPokerApp {
           this.trapDraftIds.has(card.id) ||
           this.hectorBurnIds.has(card.id) ||
           (this.isMyRedJokerThornWindow() && this.getSelectedRedJokerGiveCardId() === card.id));
+      const isTutTarget = Boolean(
+        this.roomInfo?.tutorialGuide &&
+          !this.roomInfo.tutorialGuide.waitingForAI &&
+          !this.roomInfo.tutorialGuide.completed &&
+          this.roomInfo.tutorialGuide.targetCardIds.includes(card.id),
+      );
       const lift = raised
         ? size * (compact ? 0.24 : 0.275) + (isWildTarget ? size * 0.075 : 0)
         : focus
           ? size * 0.115
-          : 0;
+          : isTutTarget
+            ? size * 0.085
+            : 0;
       const x = (handStart + handEnd) / 2 + position * step;
       const y = height * (compact ? 0.825 : 0.83) + (isDying ? size * 0.1 : 0);
       const dyingTilt = isDying ? (index % 2 === 0 ? -9 : 9) : 0;
@@ -2430,6 +2491,10 @@ export class SkillPokerApp {
     const isMyWild = !this.spectateMode && this.wildDraft !== null && this.screen === "table";
     const judithGiveId =
       !this.spectateMode && this.isMyRedJokerThornWindow() ? this.getSelectedRedJokerGiveCardId() : null;
+    const tutGuide = this.roomInfo?.tutorialGuide ?? null;
+    const tutTargetSet = new Set<string>(
+      tutGuide && !tutGuide.waitingForAI && !tutGuide.completed ? tutGuide.targetCardIds : [],
+    );
 
     for (const zone of ["discard", "left", "right", "stock", "played", "hand"] as const) {
       const pile = this.zones[zone];
@@ -2456,6 +2521,7 @@ export class SkillPokerApp {
         const isFogRevealed = zone === "hand" && myFog !== null && fogRevealedSet.has(card.id);
         const isDying = zone === "hand" && dyingSet.has(card.id);
         const isScrambled = zone === "hand" && isScrambledHand;
+        const isTutTarget = zone === "hand" && tutTargetSet.has(card.id);
         const zStr = String(ZONE_DEPTHS[zone] + index);
         const peStr = interactive ? "auto" : "none";
         const tabIdx = interactive && !isDying ? 0 : -1;
@@ -2473,7 +2539,8 @@ export class SkillPokerApp {
           (isFogged ? 256 : 0) |
           (isFogRevealed ? 512 : 0) |
           (isDying ? 1024 : 0) |
-          (isScrambled ? 2048 : 0);
+          (isScrambled ? 2048 : 0) |
+          (isTutTarget ? 4096 : 0);
 
         const prevUi = this.cardUiCache.get(card);
         if (!prevUi || prevUi.zone !== zone) card.element.dataset.zone = zone;
@@ -2485,7 +2552,7 @@ export class SkillPokerApp {
         if (!prevUi || prevUi.ah !== ahStr) card.element.setAttribute("aria-hidden", ahStr);
         if (!prevUi || prevUi.ap !== apStr) card.element.setAttribute("aria-pressed", apStr);
         if (!prevUi || prevUi.flags !== flags) {
-          const diff = prevUi ? prevUi.flags ^ flags : 0xfff;
+          const diff = prevUi ? prevUi.flags ^ flags : 0x1fff;
           const cl = card.element.classList;
           if (diff & 1) cl.toggle("selected", isSelected);
           if (diff & 2) cl.toggle("is-trapped", isTrapped);
@@ -2502,6 +2569,7 @@ export class SkillPokerApp {
           if (diff & 512) cl.toggle("is-fog-revealed", isFogRevealed);
           if (diff & 1024) cl.toggle("is-dying", isDying);
           if (diff & 2048) cl.toggle("is-scrambled", isScrambled);
+          if (diff & 4096) cl.toggle("tut-target-card", isTutTarget);
         }
         if (prevUi) {
           prevUi.zone = zone;
@@ -2538,8 +2606,10 @@ export class SkillPokerApp {
     const round = queryRequired<HTMLElement>("#table-round");
     round.hidden = !this.match || this.screen === "draft" || this.screen === "result";
     round.textContent = roundLabel(snapshot);
+    const isTutorial = Boolean(roomInfo.tutorialGuide);
     const canSurrender =
       !this.spectateMode &&
+      !isTutorial &&
       snapshot.landlordSeat !== null &&
       snapshot.phase !== "character_select" &&
       snapshot.phase !== "dealing" &&
@@ -2547,10 +2617,10 @@ export class SkillPokerApp {
       snapshot.phase !== "round_end";
     const exit = queryRequired<HTMLButtonElement>("#back-to-select");
     exit.hidden = this.screen === "result" && !this.spectateMode;
-    exit.textContent = "离开牌桌";
+    exit.textContent = isTutorial ? "退出教学" : "离开牌桌";
     this.surrenderBtn.hidden = !canSurrender;
     if (!canSurrender) this.resetSurrenderConfirm();
-    const showItemBag = !this.spectateMode && this.screen === "table";
+    const showItemBag = !this.spectateMode && !isTutorial && this.screen === "table";
     this.itemBagBtn.hidden = !showItemBag;
     this.unoGuideBtn.hidden =
       this.spectateMode || this.screen === "select" || snapshot.ruleMode === "skill";
@@ -2790,71 +2860,110 @@ export class SkillPokerApp {
     }
 
     if (this.screen === "result" && snapshot.settlement) {
-      const s = snapshot.settlement;
-      const myRole = snapshot.landlordSeat === snapshot.viewerSeat ? "landlord" : "farmers";
-      const myDelta = s.deltas[snapshot.viewerSeat];
-      const myEffectiveMult = s.seatMultipliers[snapshot.viewerSeat];
+      const scoreboardEl = queryRequired<HTMLElement>(".result-scoreboard");
+      const summaryEl = queryRequired<HTMLElement>("#match-summary");
+      if (roomInfo.tutorialGuide?.completed) {
+        queryRequired<HTMLElement>("#result-role").textContent = "UNO 实战教学 · 全部通关";
+        queryRequired<HTMLElement>("#result-title").textContent = "教学通关";
+        queryRequired<HTMLElement>("#result-breakdown").textContent =
+          "已亲手掌握过牌摸 UNO、逐张同色与权重提取、+2 连环叠加、炸弹顺位传牌、反转转向与扑克双轨绝杀（教学局不计筹码与战绩）。";
+        scoreboardEl.hidden = true;
+        summaryEl.hidden = true;
+        this.rematchBtn.hidden = false;
+        this.rematchBtn.disabled = false;
+        this.rematchBtnLabel.textContent = "实战 UNO";
+        this.rematchBtn.title = "立即开始一局纯 UNO 模式";
+        this.rematchBtn.setAttribute("aria-label", "实战 UNO");
+      } else {
+        scoreboardEl.hidden = false;
+        const s = snapshot.settlement;
+        const myRole = snapshot.landlordSeat === snapshot.viewerSeat ? "landlord" : "farmers";
+        const myDelta = s.deltas[snapshot.viewerSeat];
 
-      queryRequired<HTMLElement>("#result-title").textContent = s.winnerSide === "landlord" ? "地主获胜" : "农民获胜";
-      queryRequired<HTMLElement>("#result-role").textContent = this.spectateMode
-        ? `${selfSeat.name}（${myRole === "landlord" ? "地主" : "农民"}）`
-        : `${roundLabel(snapshot)} · 你是${myRole === "landlord" ? "地主" : "农民"}`;
+        queryRequired<HTMLElement>("#result-title").textContent = s.winnerSide === "landlord" ? "地主获胜" : "农民获胜";
+        queryRequired<HTMLElement>("#result-role").textContent = this.spectateMode
+          ? `${selfSeat.name}（${myRole === "landlord" ? "地主" : "农民"}）`
+          : `${roundLabel(snapshot)} · 你是${myRole === "landlord" ? "地主" : "农民"}`;
 
-      const parts = [`抢倍 ${s.bid}×`];
-      if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
-        parts.unshift(`${this.getRelativeLabelForSeat(s.surrenderedBy)}投降`);
-      } else if (s.eliminatedBy !== null && s.eliminatedBy !== undefined && s.eliminationReason === "zhang_xuefeng") {
-        parts.unshift(`${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰`);
+        const parts = [`抢倍 ${s.bid}×`];
+        if (s.surrenderedBy !== null && s.surrenderedBy !== undefined) {
+          parts.unshift(`${this.getRelativeLabelForSeat(s.surrenderedBy)}投降`);
+        } else if (s.eliminatedBy !== null && s.eliminatedBy !== undefined && s.eliminationReason === "zhang_xuefeng") {
+          parts.unshift(`${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰`);
+        }
+        const totalBombs = s.bombCount + s.rocketCount;
+        if (totalBombs > 0) parts.push(`炸弹/王炸 ×${2 ** totalBombs}`);
+        if (s.longComboSurgeCount > 0) parts.push(`帝国重赏 ×${2 ** s.longComboSurgeCount}`);
+        if (s.spring) parts.push("春天 ×2");
+        else if (s.antiSpring) parts.push("反春 ×2");
+
+        const totalDouble = s.doubleFactors[0] * s.doubleFactors[1] * s.doubleFactors[2];
+        if (totalDouble > 1) {
+          parts.push(`全场加倍 ×${totalDouble}`);
+        }
+
+        const capSuffix = s.capped && s.maxMultiplier ? `（封顶 ×${s.maxMultiplier}）` : "";
+        const landlord = snapshot.landlordSeat!;
+        const farmers = ([0, 1, 2] as const).filter(seat => seat !== landlord);
+        const landlordWon = s.winnerSide === "landlord";
+        const remSummary = landlordWon
+          ? `农民剩 ${farmers.map(seat => s.remainingCards[seat]).join("、")} 张`
+          : `地主剩 ${s.remainingCards[landlord]} 张`;
+        const changes = farmers.map(seat => {
+          const points = Math.abs(s.deltas[seat]);
+          const count = Math.max(1, s.remainingCards[landlordWon ? seat : landlord]);
+          const mult = s.seatMultipliers[seat];
+          const base = s.baseScore;
+          return `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${points} 筹码（${count} 张 × ${base} × ${mult}）`;
+        });
+        const same = s.deltas[farmers[0]!] === s.deltas[farmers[1]!];
+        const outcome = same
+          ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 筹码`
+          : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 筹码`).join("，");
+        const reason =
+          s.surrenderedBy != null
+            ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · `
+            : s.eliminatedBy != null && s.eliminationReason === "zhang_xuefeng"
+              ? `${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰 · `
+              : "";
+        queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
+        const landlordSummary = landlordWon
+          ? `地主合计 ${signedChips(s.deltas[landlord])} 筹码`
+          : `地主合计 ${signedChips(s.deltas[landlord])} 筹码（${Math.max(1, s.remainingCards[landlord])} 张 × 2 × ${s.baseScore} × ${s.multiplier}，平分两家）`;
+        this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, landlordSummary].join("\n");
+
+        queryRequired<HTMLElement>("#result-delta").textContent = signedChips(myDelta);
+        queryRequired<HTMLElement>("#result-total").textContent = (this.home?.balance ?? selfSeat.score).toLocaleString("en-US");
+        queryRequired<HTMLElement>("#result-factor").textContent = `×${s.multiplier}`;
+
+        this.renderMatchResult(snapshot, roomInfo);
       }
-      const totalBombs = s.bombCount + s.rocketCount;
-      if (totalBombs > 0) parts.push(`炸弹/王炸 ×${2 ** totalBombs}`);
-      if (s.longComboSurgeCount > 0) parts.push(`帝国重赏 ×${2 ** s.longComboSurgeCount}`);
-      if (s.spring) parts.push("春天 ×2");
-      else if (s.antiSpring) parts.push("反春 ×2");
-
-      const totalDouble = s.doubleFactors[0] * s.doubleFactors[1] * s.doubleFactors[2];
-      if (totalDouble > 1) {
-        parts.push(`全场加倍 ×${totalDouble}`);
-      }
-
-      const capSuffix = s.capped && s.maxMultiplier ? `（封顶 ×${s.maxMultiplier}）` : "";
-      const landlord = snapshot.landlordSeat!;
-      const farmers = ([0, 1, 2] as const).filter(seat => seat !== landlord);
-      const landlordWon = s.winnerSide === "landlord";
-      const remSummary = landlordWon
-        ? `农民剩 ${farmers.map(seat => s.remainingCards[seat]).join("、")} 张`
-        : `地主剩 ${s.remainingCards[landlord]} 张`;
-      const changes = farmers.map(seat => {
-        const points = Math.abs(s.deltas[seat]);
-        const count = Math.max(1, s.remainingCards[landlordWon ? seat : landlord]);
-        const mult = s.seatMultipliers[seat];
-        const base = s.baseScore;
-        return `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${points} 筹码（${count} 张 × ${base} × ${mult}）`;
-      });
-      const same = s.deltas[farmers[0]!] === s.deltas[farmers[1]!];
-      const outcome = same
-        ? `两位农民各${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[farmers[0]!])} 筹码`
-        : farmers.map(seat => `${this.getRelativeLabelForSeat(seat)}${landlordWon ? "扣" : "赢"} ${Math.abs(s.deltas[seat])} 筹码`).join("，");
-      const reason =
-        s.surrenderedBy != null
-          ? `${this.getRelativeLabelForSeat(s.surrenderedBy)}投降 · `
-          : s.eliminatedBy != null && s.eliminationReason === "zhang_xuefeng"
-            ? `${this.getRelativeLabelForSeat(s.eliminatedBy)}触发张雪峰淘汰 · `
-            : "";
-      queryRequired<HTMLElement>("#result-breakdown").textContent = `${reason}${remSummary}，${outcome}`;
-      const landlordSummary = landlordWon
-        ? `地主合计 ${signedChips(s.deltas[landlord])} 筹码`
-        : `地主合计 ${signedChips(s.deltas[landlord])} 筹码（${Math.max(1, s.remainingCards[landlord])} 张 × 2 × ${s.baseScore} × ${s.multiplier}，平分两家）`;
-      this.scoreDetails = [parts.join(" · ") + capSuffix, ...changes, landlordSummary].join("\n");
-
-      queryRequired<HTMLElement>("#result-delta").textContent = signedChips(myDelta);
-      queryRequired<HTMLElement>("#result-total").textContent = (this.home?.balance ?? selfSeat.score).toLocaleString("en-US");
-      queryRequired<HTMLElement>("#result-factor").textContent = `×${s.multiplier}`;
-
-      this.renderMatchResult(snapshot, roomInfo);
     }
 
+    this.syncUnoCoachBar(roomInfo);
     this.syncInteractionControls(snapshot);
+  }
+
+  private syncUnoCoachBar(roomInfo: SessionRoomInfo): void {
+    const guide = roomInfo.tutorialGuide;
+    if (!guide || this.screen !== "table" || guide.completed) {
+      this.unoCoachBarEl.hidden = true;
+      return;
+    }
+    this.unoCoachBarEl.hidden = false;
+    this.unoCoachBarEl.classList.toggle("is-waiting", guide.waitingForAI);
+    this.unoCoachStepEl.textContent = guide.waitingForAI
+      ? `演示中 · ${guide.stepIndex + 1} / ${guide.totalSteps}`
+      : `教学 ${guide.stepIndex + 1} / ${guide.totalSteps}`;
+    this.unoCoachTitleEl.textContent = guide.title;
+    this.unoCoachDescEl.textContent =
+      guide.waitingForAI && guide.statusNote ? guide.statusNote : guide.instruction;
+    const exactSelected =
+      guide.targetCardIds.length > 0 &&
+      this.selectedIds.size === guide.targetCardIds.length &&
+      guide.targetCardIds.every((id) => this.selectedIds.has(id));
+    this.unoCoachSelectBtn.hidden =
+      guide.waitingForAI || guide.targetCardIds.length === 0 || exactSelected;
   }
 
   private syncSkillTicket(selfSeat: PlayerViewState["seats"][number]): void {
@@ -3658,6 +3767,21 @@ export class SkillPokerApp {
         ? "迷雾首出可提示，成功出牌后扣提示"
         : "自动抬起可出牌";
     passBtn.disabled = !isMyTurn || (isLead && !allCardsDying) || mustContinueDoubleReceive || blockedByInlineBar;
+    const guide = this.roomInfo?.tutorialGuide ?? null;
+    const guideExactSelected = Boolean(
+      guide &&
+        !guide.waitingForAI &&
+        guide.expectedAction === "play" &&
+        guide.targetCardIds.length > 0 &&
+        this.selectedIds.size === guide.targetCardIds.length &&
+        guide.targetCardIds.every((id) => this.selectedIds.has(id)),
+    );
+    passBtn.classList.toggle(
+      "tut-target-btn",
+      Boolean(guide && !guide.waitingForAI && guide.expectedAction === "pass" && !passBtn.disabled),
+    );
+    playBtn.classList.toggle("tut-target-btn", guideExactSelected && !playBtn.disabled);
+    if (this.roomInfo) this.syncUnoCoachBar(this.roomInfo);
     passBtn.classList.toggle("is-zxf-danger", isMyTurn && isZxfActive && !isLead && !allCardsDying);
     passBtn.classList.toggle("is-uno-penalty", isMyTurn && unoPenalty > 0);
     const passLabelSpan = passBtn.querySelector("span");
@@ -4808,6 +4932,18 @@ export class SkillPokerApp {
   private onHintClick(): void {
     if (!this.snapshot || this.snapshot.phase !== "turn_play") return;
     if (this.snapshot.currentSeat !== this.snapshot.viewerSeat) return;
+    const guide = this.roomInfo?.tutorialGuide;
+    if (guide && !guide.waitingForAI && !guide.completed) {
+      if (guide.expectedAction === "pass") {
+        PaperSound.play("ui_tap");
+        this.showToast("本步教学请点击右下角高亮的「过牌 +1」", 2200);
+        return;
+      }
+      if (guide.targetCardIds.length > 0) {
+        this.selectTutorialTargetCards();
+        return;
+      }
+    }
     if (this.snapshot.myHintLocked) {
       PaperSound.play("ui_invalid");
       this.showToast("提示键已被道具扣除，本回合无法使用提示！", 2000);

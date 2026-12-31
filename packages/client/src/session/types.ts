@@ -25,6 +25,18 @@ export interface SessionReactionBudget {
   readonly matchMuted: boolean;
 }
 
+export interface TutorialGuideState {
+  readonly stepIndex: number;
+  readonly totalSteps: number;
+  readonly title: string;
+  readonly instruction: string;
+  readonly statusNote?: string;
+  readonly waitingForAI: boolean;
+  readonly completed: boolean;
+  readonly expectedAction: "pass" | "play" | "none";
+  readonly targetCardIds: readonly string[];
+}
+
 export interface SessionRoomInfo {
   readonly mode: "local" | "online";
   readonly roomCode?: string;
@@ -36,6 +48,7 @@ export interface SessionRoomInfo {
   readonly humanCount: number;
   readonly timer: SessionTimerInfo | null;
   readonly reactionBudget?: SessionReactionBudget;
+  readonly tutorialGuide?: TutorialGuideState;
   readonly spectate?: boolean;
   readonly openHands?: Readonly<Record<SeatIndex, readonly Card[]>>;
   readonly openTrappedCardIds?: readonly string[];

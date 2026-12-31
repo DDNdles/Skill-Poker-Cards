@@ -4072,3 +4072,133 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   display: none;
 }
 
+/* ============================================================================
+   UNO Hands-On Guided Tutorial: Floating Coach Bar & Card/Button Spotlights
+   ============================================================================ */
+.uno-coach-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 10%;
+  translate: -50% 0;
+  width: min(86%, 640px);
+  z-index: 44;
+  padding: 7px 12px 8px;
+  background: rgba(253, 253, 251, 0.97);
+  border: 2px solid #1b1c1e;
+  border-left: 6px solid #d63b2f;
+  box-shadow: 4px 5px 0 rgba(16, 24, 41, 0.28);
+  clip-path: polygon(.5% 0, 99.6% 1.5%, 99.4% 100%, 0 98.5%);
+  pointer-events: auto;
+  transition: border-left-color .2s ease;
+}
+.uno-coach-bar.is-waiting {
+  border-left-color: var(--blue);
+  background: rgba(244, 248, 255, 0.96);
+}
+.uno-coach-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.uno-coach-step {
+  padding: 2px 8px;
+  background: #d63b2f;
+  color: #fdfdfb;
+  font: 1000 11.5px/1.2 var(--mono);
+  clip-path: polygon(4% 0, 100% 5%, 96% 100%, 0 95%);
+  white-space: nowrap;
+}
+.uno-coach-bar.is-waiting .uno-coach-step {
+  background: var(--blue);
+}
+.uno-coach-title {
+  font: 1000 clamp(13px, calc(1.75 * var(--sh)), 15.5px)/1.2 var(--display);
+  color: var(--ink);
+  margin-right: auto;
+}
+.uno-coach-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.uno-coach-bar .paper-btn {
+  padding: 3px 10px;
+  font-size: 12px;
+  min-height: 27px;
+}
+.uno-coach-select-btn {
+  background: #f5b91a !important;
+  color: #1b1c1e !important;
+  border-color: #1b1c1e !important;
+  font-weight: 1000 !important;
+}
+.uno-coach-select-btn:is(:hover, :focus-visible) {
+  background: #ffcf48 !important;
+}
+.uno-coach-desc {
+  margin: 4px 0 0;
+  font: 700 clamp(11.5px, calc(1.42 * var(--sh)), 13px)/1.38 var(--sans);
+  color: #263547;
+}
+.uno-coach-bar.is-waiting .uno-coach-desc {
+  color: var(--blue);
+  font-weight: 800;
+}
+
+/* Highlighted Target Hand Cards in Guided Tutorial */
+.card.tut-target-card {
+  filter: drop-shadow(0 0 11px rgba(245, 185, 26, 0.92));
+}
+.card.tut-target-card .face {
+  box-shadow: 0 0 0 3.5px #f5b91a, inset 0 0 0 2px #1b1c1e;
+}
+.card.tut-target-card::after {
+  content: "选";
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 1px 6px;
+  background: #f5b91a;
+  color: #1b1c1e;
+  border: 1.5px solid #1b1c1e;
+  font: 1000 11px/1.15 var(--sans);
+  pointer-events: none;
+  z-index: 12;
+  clip-path: polygon(5% 0, 100% 4%, 95% 100%, 0 96%);
+}
+.card.tut-target-card.selected::after {
+  content: "已选";
+  background: #1e8855;
+  color: #fdfdfb;
+}
+
+/* Highlighted Action Button in Guided Tutorial */
+.prop.tut-target-btn {
+  filter: drop-shadow(0 0 12px rgba(245, 185, 26, 0.95)) var(--raised);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prop.tut-target-btn {
+    animation: uno-tut-btn-pulse .85s ease-in-out infinite alternate;
+  }
+  @keyframes uno-tut-btn-pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.065); }
+  }
+}
+
+html[data-compact-landscape="1"] .uno-coach-bar {
+  bottom: 11%;
+  width: min(92%, 520px);
+  padding: 5px 9px 6px;
+}
+html[data-compact-landscape="1"] .uno-coach-title {
+  font-size: 12px;
+}
+html[data-compact-landscape="1"] .uno-coach-desc {
+  font-size: 10.8px;
+  line-height: 1.3;
+  margin-top: 3px;
+}
+

@@ -1086,10 +1086,15 @@ html[data-compact-landscape="1"] .item-card-desc {
   gap: 10px;
   margin-top: 12px;
 }
+.uno-tut-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .uno-tut-footer .paper-btn {
-  min-width: 96px;
+  min-width: 88px;
   min-height: 38px;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 .uno-tut-step {
   font: 900 13px/1 var(--mono);

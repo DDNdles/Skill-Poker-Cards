@@ -122,6 +122,9 @@ export class HomeMenu {
   private readonly warehouseBadge = document.querySelector<HTMLElement>("#home-warehouse-badge")!;
   private readonly unoGuideBtn = document.querySelector<HTMLButtonElement>("#home-uno-guide")!;
   readonly unoTutorial: UnoTutorialController;
+  private startUnoTutorialHandler: (() => void) | null = null;
+  private syncRuleModeUIFn: (() => void) | null = null;
+  private syncPlayModeUIFn: (() => void) | null = null;
   private midnight?: number;
   private shopFeedbackTimer?: number;
   private nicknameEdited = false;
@@ -144,11 +147,22 @@ export class HomeMenu {
     return getMatchPlayerName(this.account.profile, fallback);
   }
 
-  onNicknameChange(listener: () => void): () => void {
+    onNicknameChange(listener: () => void): () => void {
     this.nicknameListeners.add(listener);
     return () => {
       this.nicknameListeners.delete(listener);
     };
+  }
+
+  onStartUnoTutorial(handler: () => void): void {
+    this.startUnoTutorialHandler = handler;
+  }
+
+  selectRuleAndPlayMode(ruleMode: GameRuleMode, playMode: MatchRecord["mode"] = "local"): void {
+    this.ruleMode = normalizeGameRuleMode(ruleMode);
+    this.playMode = playMode;
+    this.syncRuleModeUIFn?.();
+    this.syncPlayModeUIFn?.();
   }
 
   constructor(private readonly stage: HTMLElement, online: boolean) {
@@ -198,16 +212,24 @@ export class HomeMenu {
         PaperSound.play("ui_tab");
       });
     }
+    this.syncRuleModeUIFn = syncRuleModeUI;
     syncRuleModeUI();
 
     const modes = stage.querySelectorAll<HTMLButtonElement>("[data-play-mode]");
+    const syncPlayModeUI = (): void => {
+      for (const option of modes) {
+        const active = (option.dataset.playMode === "online" ? "online" : "local") === this.playMode;
+        option.setAttribute("aria-pressed", String(active));
+        if (active) stage.querySelector("#current-play-mode")!.textContent = option.textContent;
+      }
+    };
+    this.syncPlayModeUIFn = syncPlayModeUI;
     stage.querySelector<HTMLElement>("#mode-restriction")!.hidden = online;
     for (const button of modes) {
       button.disabled = button.dataset.playMode === "online" && !online;
       button.addEventListener("click", () => {
         this.playMode = button.dataset.playMode === "online" ? "online" : "local";
-        stage.querySelector("#current-play-mode")!.textContent = button.textContent;
-        for (const option of modes) option.setAttribute("aria-pressed", String(option === button));
+        syncPlayModeUI();
         PaperSound.play("ui_tab");
       });
     }
@@ -221,10 +243,14 @@ export class HomeMenu {
     stage.querySelector("#home-edit-nickname")!.addEventListener("click", () => this.openNicknameDialog());
     this.setupNicknameForm();
     stage.querySelector("#choose-mode")!.addEventListener("click", () => this.open(this.modeDialog));
-    this.unoGuideBtn.addEventListener("click", () => this.unoTutorial.open(0));
+    this.unoGuideBtn.addEventListener("click", () => {
+      if (this.startUnoTutorialHandler) this.startUnoTutorialHandler();
+      else this.unoTutorial.open(0);
+    });
     this.modeDialog.querySelector("#mode-uno-guide")?.addEventListener("click", () => {
       this.modeDialog.close();
-      this.unoTutorial.open(0);
+      if (this.startUnoTutorialHandler) this.startUnoTutorialHandler();
+      else this.unoTutorial.open(0);
     });
     stage.querySelector("#home-shop")!.addEventListener("click", () => this.openShop());
     stage.querySelector("#home-warehouse")!.addEventListener("click", () => this.openWarehouse());
