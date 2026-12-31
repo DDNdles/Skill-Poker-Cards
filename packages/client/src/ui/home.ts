@@ -11,16 +11,23 @@ import {
 } from "@skill-poker/game-core";
 import {
   DAILY_CHIPS,
+  DEFAULT_NICKNAME,
   DeviceAccount,
+  NICKNAME_MAX_LENGTH,
   buyShopItem,
   checkIn,
   consumeItem,
   getDailyRemainingQuota,
+  getDisplayNickname,
   getInventory,
+  getMatchPlayerName,
   getMaxHoldRemaining,
   getTotalInventoryCount,
   localDay,
+  nicknameCharCount,
+  normalizeNickname,
   recordDirectBuyAndUse,
+  setNickname,
   tally,
   type MatchRecord,
 } from "../session/account.js";
@@ -86,6 +93,13 @@ export class HomeMenu {
   private readonly start = document.querySelector<HTMLButtonElement>("#start-match")!;
   private readonly daily = document.querySelector<HTMLButtonElement>("#home-check-in")!;
   private readonly modeDialog = document.querySelector<HTMLDialogElement>("#mode-dialog")!;
+  private readonly nicknameDialog = document.querySelector<HTMLDialogElement>("#nickname-dialog")!;
+  private readonly nicknameForm = document.querySelector<HTMLFormElement>("#nickname-form")!;
+  private readonly nicknameInput = document.querySelector<HTMLInputElement>("#nickname-input")!;
+  private readonly nicknameCount = document.querySelector<HTMLElement>("#nickname-count")!;
+  private readonly nicknameError = document.querySelector<HTMLElement>("#nickname-error")!;
+  private readonly nicknameAnnouncer = document.querySelector<HTMLElement>("#nickname-announcer")!;
+  private readonly nicknameReset = document.querySelector<HTMLButtonElement>("#nickname-reset")!;
   private readonly shopDialog = document.querySelector<HTMLDialogElement>("#shop-dialog")!;
   private readonly warehouseDialog = document.querySelector<HTMLDialogElement>("#warehouse-dialog")!;
   private readonly history = document.querySelector<HTMLDialogElement>("#history-dialog")!;
@@ -97,6 +111,8 @@ export class HomeMenu {
   private readonly warehouseBadge = document.querySelector<HTMLElement>("#home-warehouse-badge")!;
   private midnight?: number;
   private shopFeedbackTimer?: number;
+  private nicknameEdited = false;
+  private nicknameListeners = new Set<() => void>();
 
   roundLimit: RoundLimit = 5;
   playMode: MatchRecord["mode"] = "local";
@@ -104,6 +120,21 @@ export class HomeMenu {
 
   get inventory(): TacticalItemInventory {
     return getInventory(this.account.profile);
+  }
+
+  get displayNickname(): string {
+    return getDisplayNickname(this.account.profile);
+  }
+
+  getPlayerName(fallback: string): string {
+    return getMatchPlayerName(this.account.profile, fallback);
+  }
+
+  onNicknameChange(listener: () => void): () => void {
+    this.nicknameListeners.add(listener);
+    return () => {
+      this.nicknameListeners.delete(listener);
+    };
   }
 
   constructor(private readonly stage: HTMLElement, online: boolean) {
@@ -142,8 +173,11 @@ export class HomeMenu {
     bindLightDismissFallback(this.shopDialog);
     bindLightDismissFallback(this.warehouseDialog);
     bindLightDismissFallback(this.modeDialog);
+    bindLightDismissFallback(this.nicknameDialog);
     bindLightDismissFallback(this.history);
 
+    stage.querySelector("#home-edit-nickname")!.addEventListener("click", () => this.openNicknameDialog());
+    this.setupNicknameForm();
     stage.querySelector("#choose-mode")!.addEventListener("click", () => this.open(this.modeDialog));
     stage.querySelector("#home-shop")!.addEventListener("click", () => this.openShop());
     stage.querySelector("#home-warehouse")!.addEventListener("click", () => this.openWarehouse());
@@ -225,6 +259,8 @@ export class HomeMenu {
   private renderAccount(): void {
     const profile = this.account.profile;
     this.balance = profile.chips;
+    const displayName = getDisplayNickname(profile);
+    this.stage.querySelector("#device-nickname")!.textContent = displayName;
     this.stage.querySelector("#device-id")!.textContent = "ID " + profile.id;
     this.stage.querySelector("#home-chips")!.textContent = number.format(profile.chips);
     const totalOwned = getTotalInventoryCount(profile);
@@ -236,10 +272,114 @@ export class HomeMenu {
       ? "已签到<small>明日再来</small>" : `每日签到<small>${signedChips(DAILY_CHIPS)}</small>`;
     if (this.shopDialog.open) this.renderShop();
     if (this.warehouseDialog.open) this.renderWarehouse();
+    for (const listener of this.nicknameListeners) listener();
     clearTimeout(this.midnight);
     const next = new Date();
     next.setHours(24, 0, 0, 0);
     this.midnight = window.setTimeout(() => void this.refresh(), next.getTime() - Date.now() + 50);
+  }
+
+  openNicknameDialog(): void {
+    this.nicknameEdited = false;
+    this.nicknameInput.value = this.account.profile.nickname ?? "";
+    this.updateNicknameCounter();
+    this.setNicknameError("");
+    this.open(this.nicknameDialog);
+    this.nicknameInput.focus();
+    this.nicknameInput.select();
+  }
+
+  private setupNicknameForm(): void {
+    this.nicknameInput.addEventListener("input", () => {
+      this.nicknameEdited = true;
+      this.updateNicknameCounter();
+      if (this.nicknameInput.getAttribute("aria-invalid") === "true") {
+        const clean = normalizeNickname(this.nicknameInput.value);
+        if (nicknameCharCount(clean) <= NICKNAME_MAX_LENGTH) {
+          this.setNicknameError("");
+        }
+      }
+    });
+
+    this.nicknameInput.addEventListener("blur", () => {
+      if (!this.nicknameEdited) return;
+      const clean = normalizeNickname(this.nicknameInput.value);
+      if (nicknameCharCount(clean) > NICKNAME_MAX_LENGTH) {
+        this.setNicknameError(`昵称最多 ${NICKNAME_MAX_LENGTH} 个字符，请精简后再保存。`, true);
+      } else {
+        this.setNicknameError("");
+      }
+    });
+
+    this.nicknameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.isComposing) {
+        event.preventDefault();
+      }
+    });
+
+    this.nicknameReset.addEventListener("click", () => {
+      void this.commitNickname("");
+    });
+
+    this.nicknameForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.commitNickname(this.nicknameInput.value);
+    });
+  }
+
+  private updateNicknameCounter(): void {
+    const count = nicknameCharCount(normalizeNickname(this.nicknameInput.value));
+    this.nicknameCount.textContent = `${count}/${NICKNAME_MAX_LENGTH}`;
+    this.nicknameCount.classList.toggle("is-over", count > NICKNAME_MAX_LENGTH);
+  }
+
+  private setNicknameError(message: string, announce = false): void {
+    const hasError = message.length > 0;
+    this.nicknameError.textContent = message;
+    this.nicknameError.hidden = !hasError;
+    this.nicknameInput.setAttribute("aria-invalid", hasError ? "true" : "false");
+    const baseDescribedBy = "nickname-hint";
+    this.nicknameInput.setAttribute(
+      "aria-describedby",
+      hasError ? `${baseDescribedBy} nickname-error` : baseDescribedBy,
+    );
+    this.nicknameInput.setCustomValidity(message);
+    if (announce && hasError) {
+      this.nicknameAnnouncer.textContent = message;
+    } else if (!hasError) {
+      this.nicknameAnnouncer.textContent = "";
+    }
+  }
+
+  private async commitNickname(raw: string): Promise<void> {
+    const saveBtn = this.nicknameForm.querySelector<HTMLButtonElement>("#nickname-save")!;
+    let outcome: ReturnType<typeof setNickname> | null = null;
+    saveBtn.disabled = true;
+    try {
+      await this.account.update((current) => {
+        outcome = setNickname(current, raw);
+        return outcome.ok ? outcome.profile : current;
+      });
+    } finally {
+      saveBtn.disabled = false;
+    }
+
+    if (!outcome) return;
+    const res = outcome as ReturnType<typeof setNickname>;
+    if (!res.ok) {
+      PaperSound.play("ui_invalid");
+      this.setNicknameError(res.message, false);
+      this.nicknameInput.focus();
+      return;
+    }
+
+    this.setNicknameError("");
+    this.renderAccount();
+    PaperSound.play("ui_tap");
+    this.nicknameAnnouncer.textContent = res.nickname
+      ? `昵称已更新为 ${res.nickname}`
+      : `已恢复默认昵称 ${DEFAULT_NICKNAME}`;
+    this.nicknameDialog.close();
   }
 
   private openShop(): void {

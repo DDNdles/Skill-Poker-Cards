@@ -13,6 +13,8 @@ import {
 } from "@skill-poker/game-core";
 
 export const DAILY_CHIPS = 1000;
+export const DEFAULT_NICKNAME = "本机牌手";
+export const NICKNAME_MAX_LENGTH = 12;
 
 export interface DailyShopPurchases {
   readonly day: string;
@@ -21,10 +23,58 @@ export interface DailyShopPurchases {
 
 export interface Profile {
   readonly id: string;
+  readonly nickname?: string;
   readonly chips: number;
   readonly lastCheckIn: string | null;
   readonly inventory?: Readonly<Partial<Record<ShopItemId, number>>>;
   readonly shopPurchases?: DailyShopPurchases;
+}
+
+export type SetNicknameResult =
+  | { readonly ok: true; readonly profile: Profile; readonly nickname: string | null }
+  | { readonly ok: false; readonly code: "TOO_LONG"; readonly message: string };
+
+export function normalizeNickname(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function nicknameCharCount(value: string): number {
+  return Array.from(value).length;
+}
+
+export function getDisplayNickname(profile: Profile): string {
+  const clean = normalizeNickname(profile.nickname ?? "");
+  if (!clean) return DEFAULT_NICKNAME;
+  return Array.from(clean).slice(0, NICKNAME_MAX_LENGTH).join("");
+}
+
+export function getMatchPlayerName(profile: Profile, fallback: string): string {
+  const clean = normalizeNickname(profile.nickname ?? "");
+  if (!clean) return fallback;
+  return Array.from(clean).slice(0, NICKNAME_MAX_LENGTH).join("");
+}
+
+export function setNickname(profile: Profile, raw: string): SetNicknameResult {
+  const clean = normalizeNickname(raw);
+  if (!clean) {
+    const { nickname: _removed, ...rest } = profile;
+    return { ok: true, profile: rest, nickname: null };
+  }
+  if (nicknameCharCount(clean) > NICKNAME_MAX_LENGTH) {
+    return {
+      ok: false,
+      code: "TOO_LONG",
+      message: `昵称最多 ${NICKNAME_MAX_LENGTH} 个字符，请精简后再保存。`,
+    };
+  }
+  return {
+    ok: true,
+    profile: { ...profile, nickname: clean },
+    nickname: clean,
+  };
 }
 
 export interface RoundRecord {

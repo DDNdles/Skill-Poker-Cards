@@ -369,6 +369,16 @@ export class SkillPokerApp {
   constructor(options?: SkillPokerAppOptions) {
     this.spectateMode = Boolean(options?.spectate);
     this.home = this.spectateMode || options?.externalSession ? null : new HomeMenu(this.app, isOnlineServerAvailable());
+    if (this.home) {
+      const syncOnlineName = () => {
+        const nickVal = document.querySelector<HTMLElement>("#online-nickname-value");
+        if (nickVal && this.home) nickVal.textContent = this.home.displayNickname;
+      };
+      this.home.onNicknameChange(syncOnlineName);
+      document.querySelector<HTMLButtonElement>("#btn-online-edit-nickname")?.addEventListener("click", () => {
+        this.home?.openNicknameDialog();
+      });
+    }
     this.app.classList.toggle("spectate-mode", this.spectateMode);
     this.setupSandboxControls();
     this.render14HeroRoster();
@@ -829,6 +839,10 @@ export class SkillPokerApp {
     if (this.home.playMode === "online") {
       this.onlineBar.hidden = false;
       this.lobbyPanel.hidden = true;
+      const nickBar = document.querySelector<HTMLElement>("#online-nickname-bar");
+      if (nickBar) nickBar.hidden = false;
+      const nickVal = document.querySelector<HTMLElement>("#online-nickname-value");
+      if (nickVal) nickVal.textContent = this.home.displayNickname;
       this.onlineStatus.textContent = "";
       queryRequired("#online-rounds").textContent = `标准模式 · ${this.home.roundLimit} 轮，加入好友房时以房主设置为准`;
       this.onlineDialog.showModal();
@@ -838,7 +852,7 @@ export class SkillPokerApp {
     const adapter = new LocalSessionAdapter();
     this.attachSession(adapter);
     await adapter.connect({
-      characterId: this.selectedHero, playerName: "我方",
+      characterId: this.selectedHero, playerName: this.home.getPlayerName("我方"),
       startingChips: this.home.balance, startingInventory: this.home.inventory, roundLimit: this.home.roundLimit,
     });
   }
@@ -863,7 +877,7 @@ export class SkillPokerApp {
         startingInventory: this.home.inventory,
         roomCode: action === "join" ? code : undefined,
         characterId: this.selectedHero,
-        playerName: action === "create" ? "房主" : "牌友",
+        playerName: this.home.getPlayerName(action === "create" ? "房主" : "牌友"),
       });
       if (this.session !== adapter) {
         await adapter.disconnect();
@@ -2432,6 +2446,8 @@ export class SkillPokerApp {
 
     if (roomInfo.mode === "online" && roomInfo.waitingForPlayers) {
       this.onlineBar.hidden = true;
+      const nickBar = document.querySelector<HTMLElement>("#online-nickname-bar");
+      if (nickBar) nickBar.hidden = true;
       this.lobbyPanel.hidden = false;
       queryRequired("#online-rounds").textContent = `标准模式 · ${snapshot.roundLimit ?? this.home?.roundLimit} 轮`;
       queryRequired<HTMLElement>("#lobby-room-code").textContent = `房号 ${roomInfo.roomCode ?? "------"}`;
@@ -3991,7 +4007,13 @@ export class SkillPokerApp {
         meta.className = "hero-intro-meta";
         const seatLine = document.createElement("span");
         seatLine.className = "hero-intro-seat";
-        seatLine.textContent = `${tag} · ${def.cardCode}`;
+        const seatTag =
+          isSelf && seatView.name && seatView.name !== "我方"
+            ? seatView.name
+            : !isSelf && !seatView.isAI && seatView.name
+              ? `${tag} · ${seatView.name}`
+              : tag;
+        seatLine.textContent = `${seatTag} · ${def.cardCode}`;
         const nameLine = document.createElement("strong");
         nameLine.className = "hero-intro-name";
         nameLine.textContent = def.nameZh;

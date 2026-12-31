@@ -9,11 +9,17 @@ import {
   checkIn,
   consumeItem,
   consumeTacticalItem,
+  DEFAULT_NICKNAME,
   DeviceAccount,
   getDailyRemainingQuota,
+  getDisplayNickname,
   getInventory,
+  getMatchPlayerName,
   localDay,
+  NICKNAME_MAX_LENGTH,
+  normalizeNickname,
   recordDirectBuyAndUse,
+  setNickname,
   StandardMatch,
   tally,
   type Profile,
@@ -203,5 +209,56 @@ describe("shop and warehouse persistence", () => {
     expect(profile.chips).toBe(1500);
     expect(getInventory(profile).dayun_truck).toBe(0);
     expect(getDailyRemainingQuota(profile, "dayun_truck", day)).toBe(2);
+  });
+});
+
+describe("custom nickname", () => {
+  it("normalizes, validates length, persists, and resets to default", () => {
+    let profile: Profile = { id: "NICK01", chips: 1000, lastCheckIn: null };
+    expect(getDisplayNickname(profile)).toBe(DEFAULT_NICKNAME);
+    expect(getMatchPlayerName(profile, "我方")).toBe("我方");
+
+    expect(normalizeNickname("  江南\t  雀神\u0007  ")).toBe("江南 雀神");
+
+    const updated = setNickname(profile, "  江南雀神  ");
+    expect(updated.ok).toBe(true);
+    if (updated.ok) {
+      profile = updated.profile;
+      expect(updated.nickname).toBe("江南雀神");
+      expect(getDisplayNickname(profile)).toBe("江南雀神");
+      expect(getMatchPlayerName(profile, "我方")).toBe("江南雀神");
+      expect(getMatchPlayerName(profile, "房主")).toBe("江南雀神");
+    }
+
+    const tooLong = setNickname(profile, "一二三四五六七八九十甲乙丙");
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) {
+      expect(tooLong.code).toBe("TOO_LONG");
+      expect(tooLong.message).toContain(String(NICKNAME_MAX_LENGTH));
+    }
+
+    const reset = setNickname(profile, "   ");
+    expect(reset.ok).toBe(true);
+    if (reset.ok) {
+      profile = reset.profile;
+      expect(reset.nickname).toBeNull();
+      expect(profile.nickname).toBeUndefined();
+      expect(getDisplayNickname(profile)).toBe(DEFAULT_NICKNAME);
+      expect(getMatchPlayerName(profile, "我方")).toBe("我方");
+    }
+  });
+
+  it("passes custom playerName into LocalSessionAdapter seat 0", async () => {
+    const local = new LocalSessionAdapter();
+    let seenName = "";
+    local.subscribe({
+      onEvents: () => {},
+      onSnapshot(view) {
+        seenName = view.seats[0].name;
+      },
+    });
+    await local.connect({ playerName: "赌王阿强", roundLimit: 5 });
+    await local.disconnect();
+    expect(seenName).toBe("赌王阿强");
   });
 });

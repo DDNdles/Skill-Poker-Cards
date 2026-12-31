@@ -412,7 +412,13 @@
       <section class="home-screen" aria-labelledby="home-title" hidden>
         <div class="home-account">
           <div class="account-slip">
-            <div class="device-name">本机牌手<small id="device-id"></small></div>
+            <button type="button" class="device-name device-name-btn" id="home-edit-nickname" aria-haspopup="dialog" title="点击修改昵称">
+              <span class="device-name-row">
+                <strong id="device-nickname">本机牌手</strong>
+                <span class="device-edit-tag">改名</span>
+              </span>
+              <small id="device-id"></small>
+            </button>
             <div class="home-balance" aria-label="我的筹码" aria-live="polite">
               <svg class="paper" aria-hidden="true"><use href="#chips"/></svg>
               <strong id="home-chips">…</strong>
@@ -482,6 +488,41 @@
           </div>
         </div>
       </section>
+
+      <dialog id="nickname-dialog" class="menu-dialog nickname-dialog" closedby="any" aria-labelledby="nickname-title">
+        <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
+        <h2 id="nickname-title">自定义昵称</h2>
+        <form id="nickname-form" class="nickname-form" novalidate aria-labelledby="nickname-title">
+          <div class="nickname-field">
+            <div class="nickname-label-row">
+              <label for="nickname-input">你的牌手昵称</label>
+              <span class="nickname-count" id="nickname-count" aria-live="off">0/12</span>
+            </div>
+            <span id="nickname-hint" class="nickname-hint">1–12 个字符，留空则恢复默认昵称，单机与联机同步生效。</span>
+            <input
+              type="text"
+              id="nickname-input"
+              name="nickname"
+              maxlength="12"
+              autocomplete="nickname"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="输入昵称，例如：江南雀神"
+              aria-describedby="nickname-hint"
+              aria-invalid="false"
+              data-error="nickname-error"
+            />
+            <div id="nickname-error" class="nickname-error" hidden></div>
+          </div>
+          <div class="nickname-actions">
+            <button type="button" class="paper-btn ghost" id="nickname-reset">恢复默认</button>
+            <button type="submit" class="paper-btn primary" id="nickname-save">保存昵称</button>
+          </div>
+        </form>
+        <div id="nickname-announcer" class="visually-hidden" role="status" aria-live="polite"></div>
+      </dialog>
 
       <dialog id="mode-dialog" class="menu-dialog" closedby="any" aria-labelledby="mode-title">
         <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
@@ -597,6 +638,10 @@
         <form method="dialog"><button class="audio-mixer-close" aria-label="关闭">×</button></form>
         <h2 id="online-title">多人联机</h2>
         <p id="online-rounds"></p>
+        <div class="online-nickname-bar" id="online-nickname-bar">
+          <span>出战昵称：<strong id="online-nickname-value">本机牌手</strong></span>
+          <button type="button" class="paper-btn ghost online-edit-name-btn" id="btn-online-edit-nickname">修改昵称</button>
+        </div>
         <div class="online-bar" id="online-bar" hidden>
           <button type="button" class="paper-btn primary" id="btn-create-room" data-action="create-room">创建好友房</button>
           <div class="join-group">

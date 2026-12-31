@@ -427,7 +427,11 @@ export class SkillPokerRoom extends Room {
     seatState.score = typeof chips === "number" && Number.isSafeInteger(chips)
       ? chips : this.gameState.config.startingScore;
     seatState.itemInventory = normalizeItemInventory(options?.startingInventory);
-    seatState.name = options?.playerName?.trim() || `玩家 ${seat + 1}`;
+    const cleanName = (options?.playerName ?? "")
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    seatState.name = cleanName ? Array.from(cleanName).slice(0, 12).join("") : `玩家 ${seat + 1}`;
 
     if (options?.characterId && isPlayableCharacterId(options.characterId)) {
       const selectRes = dispatch(this.gameState, {
