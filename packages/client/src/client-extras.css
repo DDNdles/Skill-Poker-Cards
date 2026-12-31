@@ -3855,7 +3855,7 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   }
 }
 
-/* Physical UNO Draw Pile (Upper-Left of Table Felt) */
+/* Physical UNO Draw Pile (Upper-Left of Table Felt, clickable for quick tutorial) */
 .uno-pile {
   position: absolute;
   top: 8%;
@@ -3869,8 +3869,40 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   border: 2px solid #1b1c1e;
   box-shadow: 3px 4px 0 rgba(16, 24, 41, 0.38);
   clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
-  pointer-events: none;
-  transition: transform .22s var(--spring);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform .2s var(--spring), background .15s ease;
+}
+.uno-pile:is(:hover, :focus-visible) {
+  transform: translateY(-2px);
+  background: #ffffff;
+}
+.uno-pile:focus-visible {
+  outline: 2.5px solid #ffe88a;
+  outline-offset: 2px;
+}
+.uno-pile-meta span em {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: #d63b2f;
+  color: #fdfdfb;
+  font-style: normal;
+  font: 1000 10px/1 var(--mono);
+  vertical-align: middle;
+}
+.uno-guide-pill {
+  background: #fff4f2 !important;
+  color: #c62820 !important;
+  border-color: #d63b2f !important;
+  font-weight: 900 !important;
+}
+.uno-guide-pill:is(:hover, :focus-visible) {
+  background: #d63b2f !important;
+  color: #fdfdfb !important;
 }
 .uno-pile.has-penalty {
   border-color: #d63b2f;

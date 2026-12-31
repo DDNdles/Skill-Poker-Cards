@@ -34,6 +34,7 @@ import {
   type MatchRecord,
 } from "../session/account.js";
 import { PaperSound } from "../paper/sound.js";
+import { UnoTutorialController } from "./unoTutorial.js";
 
 const ITEM_ICON_SYMBOL: Readonly<Record<ShopItemId, string>> = {
   fog_of_war: "#item-fog",
@@ -119,6 +120,8 @@ export class HomeMenu {
   private readonly home = document.querySelector<HTMLElement>(".home-screen")!;
   private readonly stopped = document.querySelector<HTMLElement>(".exit-screen")!;
   private readonly warehouseBadge = document.querySelector<HTMLElement>("#home-warehouse-badge")!;
+  private readonly unoGuideBtn = document.querySelector<HTMLButtonElement>("#home-uno-guide")!;
+  readonly unoTutorial: UnoTutorialController;
   private midnight?: number;
   private shopFeedbackTimer?: number;
   private nicknameEdited = false;
@@ -149,6 +152,7 @@ export class HomeMenu {
   }
 
   constructor(private readonly stage: HTMLElement, online: boolean) {
+    this.unoTutorial = new UnoTutorialController(stage);
     this.home.hidden = false;
     this.start.disabled = true;
     void this.refresh().then(() => { this.start.disabled = false; });
@@ -185,6 +189,7 @@ export class HomeMenu {
       for (const btn of ruleButtons) {
         btn.setAttribute("aria-pressed", String(btn.dataset.ruleMode === this.ruleMode));
       }
+      this.unoGuideBtn.hidden = this.ruleMode === "skill";
     };
     for (const button of ruleButtons) {
       button.addEventListener("click", () => {
@@ -216,6 +221,11 @@ export class HomeMenu {
     stage.querySelector("#home-edit-nickname")!.addEventListener("click", () => this.openNicknameDialog());
     this.setupNicknameForm();
     stage.querySelector("#choose-mode")!.addEventListener("click", () => this.open(this.modeDialog));
+    this.unoGuideBtn.addEventListener("click", () => this.unoTutorial.open(0));
+    this.modeDialog.querySelector("#mode-uno-guide")?.addEventListener("click", () => {
+      this.modeDialog.close();
+      this.unoTutorial.open(0);
+    });
     stage.querySelector("#home-shop")!.addEventListener("click", () => this.openShop());
     stage.querySelector("#home-warehouse")!.addEventListener("click", () => this.openWarehouse());
     this.shopDialog.querySelector("#shop-open-warehouse")!.addEventListener("click", () => {

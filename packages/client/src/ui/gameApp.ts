@@ -67,6 +67,7 @@ import { bindAudioMixer, PaperSound } from "../paper/sound.js";
 import { syncBell } from "../paper/audio/mixer.js";
 import { StandardMatch, tally } from "../session/account.js";
 import { HomeMenu, RULE_MODE_LABEL, signedChips } from "./home.js";
+import { UnoTutorialController } from "./unoTutorial.js";
 import {
   PaperVfxEngine,
   type ShakeTier,
@@ -259,6 +260,7 @@ export class SkillPokerApp {
   private readonly cutButton = queryRequired<HTMLButtonElement>("#skill-action");
   private readonly hintButton = queryRequired<HTMLButtonElement>("#btn-hint");
   private readonly itemBagBtn = queryRequired<HTMLButtonElement>("#btn-item-bag");
+  private readonly unoGuideBtn = queryRequired<HTMLButtonElement>("#btn-uno-guide");
   private readonly tableBagCountEl = queryRequired<HTMLElement>("#table-bag-count");
   private readonly tableItemBagEl = queryRequired<HTMLElement>("#table-item-bag");
   private readonly tableItemBagListEl = queryRequired<HTMLElement>("#table-item-bag-list");
@@ -343,6 +345,7 @@ export class SkillPokerApp {
   private desk!: DeskMetrics;
 
   private readonly home: HomeMenu | null;
+  private readonly unoTutorial: UnoTutorialController;
   private match: StandardMatch | null = null;
   private readonly onlineDialog = queryRequired<HTMLDialogElement>("#online-dialog");
   private selectedHero: PlayableCharacterId = "lahire";
@@ -389,6 +392,7 @@ export class SkillPokerApp {
   constructor(options?: SkillPokerAppOptions) {
     this.spectateMode = Boolean(options?.spectate);
     this.home = this.spectateMode || options?.externalSession ? null : new HomeMenu(this.app, isOnlineServerAvailable());
+    this.unoTutorial = this.home ? this.home.unoTutorial : new UnoTutorialController(this.app);
     if (this.home) {
       const syncOnlineName = () => {
         const nickVal = document.querySelector<HTMLElement>("#online-nickname-value");
@@ -595,6 +599,13 @@ export class SkillPokerApp {
     });
     queryRequired("#reaction-help").addEventListener("click", () => {
       this.showToast("自动只响应他人出牌，开启也能剪自己的牌。", 4500);
+    });
+    this.unoGuideBtn.addEventListener("click", () => {
+      this.unoTutorial.open(0);
+    });
+    this.unoPileEl.addEventListener("click", () => {
+      if (this.spectateMode || this.unoPileEl.hidden) return;
+      this.unoTutorial.open(0);
     });
     this.app.addEventListener("pointermove", (e) => this.onPointerMove(e));
     this.app.addEventListener("pointerup", (e) => this.onPointerFinish(e, false));
@@ -1003,6 +1014,7 @@ export class SkillPokerApp {
     this.reactionToggle.hidden = true;
     this.roomHud.hidden = true;
     this.itemBagBtn.hidden = true;
+    this.unoGuideBtn.hidden = true;
     this.closeTableItemBag();
     this.app.classList.remove("cut-mode");
     delete this.app.dataset.ruleMode;
@@ -2540,6 +2552,8 @@ export class SkillPokerApp {
     if (!canSurrender) this.resetSurrenderConfirm();
     const showItemBag = !this.spectateMode && this.screen === "table";
     this.itemBagBtn.hidden = !showItemBag;
+    this.unoGuideBtn.hidden =
+      this.spectateMode || this.screen === "select" || snapshot.ruleMode === "skill";
     if (showItemBag) {
       const totalItems = SHOP_ITEM_IDS.reduce((sum, id) => sum + (snapshot.myItemInventory[id] ?? 0), 0);
       this.tableBagCountEl.textContent = String(totalItems);
