@@ -695,7 +695,7 @@ export function decideUnoBid(view: PlayerViewState, options?: UnoDecisionOptions
   const scores = candidates.map((b) => (b === desired ? 8 : -Math.abs(b - desired) * 3.8));
   const pick = selectSoftmaxAction(
     scores,
-    Math.max(0.8, policy.temperature * 0.85),
+    Math.max(0.45, policy.temperature * 0.55),
     !options?.conservative && options?.samplePolicy !== false,
     rng,
   );
@@ -708,17 +708,17 @@ export function decideUnoDouble(view: PlayerViewState, options?: UnoDecisionOpti
   const isLandlord = view.landlordSeat === view.viewerSeat;
   const score = evaluateUnoHandStrength(view.myHand) + policy.doubleBias;
 
-  const superThresh = isLandlord ? 14.8 : 13.2;
-  const doubleThresh = isLandlord ? 10.2 : 9.0;
+  const superThresh = isLandlord ? 15.8 : 14.2;
+  const doubleThresh = isLandlord ? 11.0 : 9.6;
   const desired: DoubleFactor = score >= superThresh ? 4 : score >= doubleThresh ? 2 : 1;
 
   const candidates = [1, 2, 4] as const;
   const scores = candidates.map((f) =>
-    f === desired ? 8 : -Math.abs(Math.log2(f) - Math.log2(desired)) * 4.2,
+    f === desired ? 8 : -Math.abs(Math.log2(f) - Math.log2(desired)) * 4.5,
   );
   const pick = selectSoftmaxAction(
     scores,
-    Math.max(0.75, policy.temperature * 0.8),
+    Math.max(0.45, policy.temperature * 0.55),
     !options?.conservative && options?.samplePolicy !== false,
     rng,
   );

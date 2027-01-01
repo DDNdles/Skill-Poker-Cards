@@ -337,7 +337,7 @@ function main() {
         }
 
         // Smooth bounded reward combining win/loss outcome + actual score magnitude
-        const reward = (won ? 0.65 : -0.65) + 0.35 * Math.tanh(delta / 120);
+        const reward = (won ? 0.55 : -0.55) + 0.45 * Math.tanh(delta / 100);
         const advantage = reward - runningBaseline[charId];
         runningBaseline[charId] = runningBaseline[charId] * 0.96 + reward * 0.04;
 
