@@ -26,6 +26,7 @@ import {
   generateUnoLegalMoves,
   hasAnyUnoLegalMove,
   isUnoTableEmpty,
+  pickPreferredUnoColorForHand,
   validateUnoPlay,
 } from "../uno.js";
 import { CHARACTER_AI_POLICIES } from "./character-policies.js";
@@ -1060,6 +1061,20 @@ function decideUnoTurnAction(
   const prevIsEnemy = !isSameTeam(view, view.viewerSeat, prevSeatInOrder);
   const opponentDanger = getOpponentMinHandCount(view) <= 3;
 
+  const buildUnoPlayDecision = (move: readonly Card[]): TurnDecision => {
+    const cardIds = move.map((c) => c.id);
+    if (move.length === 1 && move[0]?.unoAction === "draw4") {
+      const idSet = new Set<string>(cardIds);
+      const remaining = hand.filter((c) => !idSet.has(c.id));
+      return {
+        type: "play_cards",
+        cardIds,
+        options: { unoChosenColor: pickPreferredUnoColorForHand(remaining) },
+      };
+    }
+    return { type: "play_cards", cardIds };
+  };
+
   // Active +2/+4 or bomb-pass penalty chain
   if (unoState.pendingDraw > 0) {
     let bestMove: Card[] | null = null;
@@ -1068,7 +1083,7 @@ function decideUnoTurnAction(
       const cls = validateUnoPlay(move, unoCtx);
       if (!cls.ok) continue;
       const remainingLen = hand.length - move.length;
-      if (remainingLen === 0) return { type: "play_cards", cardIds: move.map((c) => c.id) };
+      if (remainingLen === 0) return buildUnoPlayDecision(move);
 
       let score = 0;
       if (cls.mode === "uno_action") {
@@ -1089,7 +1104,7 @@ function decideUnoTurnAction(
       }
     }
     if (bestMove && (bestScore >= 10 || fx.zhangXuefeng !== null || unoState.pendingDraw >= 4)) {
-      return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
+      return buildUnoPlayDecision(bestMove);
     }
     return { type: "pass" };
   }
@@ -1103,7 +1118,7 @@ function decideUnoTurnAction(
     isSameTeam(view, view.viewerSeat, view.lastPlaySeat)
   ) {
     const winMove = legalMoves.find((m) => m.length === hand.length);
-    if (winMove) return { type: "play_cards", cardIds: winMove.map((c) => c.id) };
+    if (winMove) return buildUnoPlayDecision(winMove);
     const teammate = view.seats[view.lastPlaySeat];
     if (teammate.handCount <= 3 || (beatTarget && beatTarget.bombTier >= 1)) {
       return { type: "pass" };
@@ -1123,7 +1138,7 @@ function decideUnoTurnAction(
     const moveIds = new Set<string>(move.map((c) => c.id));
     const remaining = hand.filter((c) => !moveIds.has(c.id));
     if (remaining.length === 0) {
-      return { type: "play_cards", cardIds: move.map((c) => c.id) };
+      return buildUnoPlayDecision(move);
     }
 
     if (
@@ -1191,7 +1206,7 @@ function decideUnoTurnAction(
 
   if (!bestMove) {
     return isLead
-      ? { type: "play_cards", cardIds: [sortCardsAsc(hand)[0]!.id] }
+      ? buildUnoPlayDecision([sortCardsAsc(hand)[0]!])
       : { type: "pass" };
   }
 
@@ -1202,14 +1217,14 @@ function decideUnoTurnAction(
       if (!conservative && options?.samplePolicy !== false && bestScore < passThreshold) {
         if (rng() < (fx.troublemaker !== null ? 0.25 : 0.12)) return { type: "pass" };
       }
-      return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
+      return buildUnoPlayDecision(bestMove);
     }
     if (bestScore < passThreshold) {
       return { type: "pass" };
     }
   }
 
-  return { type: "play_cards", cardIds: bestMove.map((c) => c.id) };
+  return buildUnoPlayDecision(bestMove);
 }
 
 export function decideUnoSkipBomb(

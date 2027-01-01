@@ -632,9 +632,9 @@ export interface UnoTableState {
   pendingDraw: number;
   /** Driver of the active draw penalty chain */
   pendingDrawKind: "draw2" | "draw4" | "bomb" | null;
-  /** Standing UNO action card on the table ("skip" or "reverse") when non-penalty action sits on table */
+  /** Standing UNO action card on the table ("skip", "reverse", or post-penalty "draw4") */
   tableActionCard: UnoActionKind | null;
-  /** Color of the standing table action card (for color/suit follow) */
+  /** Color of the standing table action card or declared Black +4 color (for color/suit follow) */
   tableActionColor: Exclude<UnoColor, "wild"> | null;
   /** True right after a Reverse card is played so an immediate Bomb flips direction back */
   reverseCancellable: boolean;
@@ -791,6 +791,8 @@ export interface PlayCardsOptions {
   readonly hectorBurnCardIds?: readonly CardId[];
   readonly bluffClaim?: BluffClaimInput;
   readonly jokerRedWild?: JokerRedWildInput;
+  /** Chosen UNO color / suit declared when playing a Black +4 card */
+  readonly unoChosenColor?: Exclude<UnoColor, "wild">;
 }
 
 export type GameEvent =
@@ -1116,6 +1118,7 @@ export type GameEvent =
       readonly action: UnoActionKind;
       readonly pendingDraw: number;
       readonly direction: 1 | -1;
+      readonly chosenColor?: Exclude<UnoColor, "wild">;
     }
   | {
       readonly type: "UNO_SEAT_SKIPPED";

@@ -50,6 +50,36 @@ export function getCardUnoColor(card: Card): ConcreteUnoColor | null {
   return SUIT_TO_UNO_COLOR[card.suit];
 }
 
+const UNO_COLOR_ORDER: readonly ConcreteUnoColor[] = ["red", "yellow", "blue", "green"];
+
+/**
+ * Picks the most abundant concrete UNO color / suit in `hand` (used by AI and as a fallback
+ * when a Black +4 card is played without an explicit `unoChosenColor`).
+ */
+export function pickPreferredUnoColorForHand(hand: readonly Card[]): ConcreteUnoColor {
+  const counts: Record<ConcreteUnoColor, number> = {
+    red: 0,
+    yellow: 0,
+    blue: 0,
+    green: 0,
+  };
+  for (const card of hand) {
+    const col = getCardUnoColor(card);
+    if (!col) continue;
+    // Slightly weight UNO cards higher since they can be played on pure-UNO track too
+    counts[col] += card.isUno ? 1.15 : 1;
+  }
+  let best: ConcreteUnoColor = "red";
+  let bestScore = -1;
+  for (const col of UNO_COLOR_ORDER) {
+    if (counts[col] > bestScore) {
+      bestScore = counts[col];
+      best = col;
+    }
+  }
+  return best;
+}
+
 export function getCardUnoNumber(card: Card): number | null {
   if (card.unoAction !== undefined) return null;
   if (card.unoNumber !== undefined) return card.unoNumber;
@@ -614,7 +644,10 @@ export function validateUnoPlay(
         return {
           ok: false,
           code: "UNO_COLOR_MISMATCH",
-          message: `不炸需按花色接牌：请出${colorZh}色 UNO 牌、对应花色扑克单牌或炸弹`,
+          message:
+            unoState.tableActionCard === "draw4"
+              ? `黑 +4 已指定${colorZh}色花色：请出${colorZh}色单牌、${colorZh}色功能牌、+4 或炸弹`
+              : `不炸需按花色接牌：请出${colorZh}色 UNO 牌、对应花色扑克单牌或炸弹`,
         };
       }
       if (card.suit === reqSuit && combo) {
@@ -627,14 +660,20 @@ export function validateUnoPlay(
       return {
         ok: false,
         code: "UNO_COLOR_MISMATCH",
-        message: `不炸需按花色接牌：请出${colorZh}色（对应花色）单牌、+4 或炸弹`,
+        message:
+          unoState.tableActionCard === "draw4"
+            ? `黑 +4 已指定${colorZh}色花色：请出${colorZh}色（对应花色）单牌、+4 或炸弹`
+            : `不炸需按花色接牌：请出${colorZh}色（对应花色）单牌、+4 或炸弹`,
       };
     }
 
     return {
       ok: false,
       code: "UNO_COLOR_MISMATCH",
-      message: `接功能牌只能出${colorZh}色单牌、同功能牌、+4 或炸弹`,
+      message:
+        unoState.tableActionCard === "draw4"
+          ? `黑 +4 已指定${colorZh}色花色：只能出${colorZh}色单牌、${colorZh}色功能牌、+4 或炸弹`
+          : `接功能牌只能出${colorZh}色单牌、同功能牌、+4 或炸弹`,
     };
   }
 

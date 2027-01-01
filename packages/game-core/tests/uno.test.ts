@@ -447,6 +447,87 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     expect(verifyDeckConservation(state2)).toEqual({ ok: true });
   });
 
+  it("allows Black +4 to declare a color/suit that persists after penalty acceptance and updates on +4 stacking", () => {
+    let state = setupUnoTurnPlay({ seed: 901 });
+    giveCardsToSeat(state, 0, ["UNO-W-D4-1", "H-5", "C-5", "UNO-G-3-1"]);
+    giveCardsToSeat(state, 1, ["UNO-W-D4-2", "D-6"]);
+    giveCardsToSeat(state, 2, ["S-6", "D-9", "UNO-B-4-1"]);
+
+    // Seat 0 leads Black +4 declaring Blue (♠)
+    let res = dispatch(state, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["UNO-W-D4-1"],
+      options: { unoChosenColor: "blue" },
+    });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(state.unoState?.pendingDraw).toBe(4);
+    expect(state.unoState?.pendingDrawKind).toBe("draw4");
+    expect(state.unoState?.tableActionCard).toBe("draw4");
+    expect(state.unoState?.tableActionColor).toBe("blue");
+    expect(state.unoState?.anchorColors).toEqual(["blue"]);
+    const ev1 = res.events.find((e) => e.type === "UNO_ACTION_PLAYED");
+    expect(ev1 && ev1.type === "UNO_ACTION_PLAYED" && ev1.chosenColor).toBe("blue");
+
+    // Seat 1 stacks a second Black +4 declaring Green (♣) -> pendingDraw = 8, declared color updates to green
+    res = dispatch(state, {
+      type: "play_cards",
+      seat: 1,
+      cardIds: ["UNO-W-D4-2"],
+      options: { unoChosenColor: "green" },
+    });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(state.unoState?.pendingDraw).toBe(8);
+    expect(state.unoState?.tableActionColor).toBe("green");
+    expect(state.currentSeat).toBe(2);
+
+    // Seat 2 accepts the +8 penalty -> draws 8 UNO cards, loses turn, +4 stays on table locked to Green (♣) for Seat 0!
+    const seat2Before = state.seats[2].hand.length;
+    res = dispatch(state, { type: "pass", seat: 2 });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(state.seats[2].hand.length).toBe(seat2Before + 8);
+    expect(state.unoState?.pendingDraw).toBe(0);
+    expect(state.unoState?.tableActionCard).toBe("draw4");
+    expect(state.unoState?.tableActionColor).toBe("green");
+    expect(state.currentSeat).toBe(0);
+    expect(state.lastPlaySeat).toBe(1);
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+
+    // Seat 0 CANNOT follow with Heart (red) poker card H-5
+    expect(dispatch(state, { type: "play_cards", seat: 0, cardIds: ["H-5"] }).ok).toBe(false);
+
+    // Seat 0 CAN follow with Club (green) poker card C-5!
+    res = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["C-5"] });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(state.unoState?.tableActionCard).toBeNull();
+    expect(state.unoState?.tableActionColor).toBeNull();
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
+
+    // Verify pass-to-clear conservation: Seat 0 leads +4 (yellow), Seat 1 takes +4, Seat 2 passes -> clears to Seat 0!
+    let state2 = setupUnoTurnPlay({ seed: 902 });
+    giveCardsToSeat(state2, 0, ["UNO-W-D4-1", "H-3"]);
+    giveCardsToSeat(state2, 1, ["S-4"]);
+    giveCardsToSeat(state2, 2, ["S-5"]);
+    state2 = dispatch(state2, {
+      type: "play_cards",
+      seat: 0,
+      cardIds: ["UNO-W-D4-1"],
+      options: { unoChosenColor: "yellow" },
+    }).state;
+    state2 = dispatch(state2, { type: "pass", seat: 1 }).state;
+    expect(state2.currentSeat).toBe(2);
+    expect(state2.unoState?.tableActionColor).toBe("yellow");
+    state2 = dispatch(state2, { type: "pass", seat: 2 }).state;
+    expect(state2.currentSeat).toBe(0);
+    expect(state2.tableCards).toHaveLength(0);
+    expect(state2.unoState?.tableActionColor).toBeNull();
+    expect(verifyDeckConservation(state2)).toEqual({ ok: true });
+  });
+
   it("handles Reverse (direction flip, bomb cancels reverse, color/suit follow) and Skip (smart bomb counter)", () => {
     let state = setupUnoTurnPlay({ seed: 888 });
     giveCardsToSeat(state, 0, ["H-7", "S-7", "UNO-R-REV-1", "UNO-B-SKIP-1", "H-3"]);

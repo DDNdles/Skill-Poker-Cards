@@ -47,7 +47,9 @@ import {
   hasAnyBombOrRocket,
   hasAnyUnoLegalMove,
   isUnoTableEmpty,
+  pickPreferredUnoColorForHand,
   validateUnoPlay,
+  type ConcreteUnoColor,
 } from "./uno.js";
 import {
   TABLE_PROP_COSTS,
@@ -1384,6 +1386,91 @@ function settleRound(
     type: "ROUND_SETTLED",
     settlement,
   });
+}
+
+function resolveUnoPenaltyAcceptance(
+  state: GameState,
+  seat: SeatIndex,
+  events: GameEvent[],
+  fireOnPassHook: boolean,
+): void {
+  const unoState = state.unoState;
+  if (!unoState || unoState.pendingDraw <= 0) return;
+
+  const drawCount = unoState.pendingDraw;
+  const wasBombPass = unoState.pendingDrawKind === "bomb";
+  const wasDraw4WithColor =
+    !wasBombPass && unoState.pendingDrawKind === "draw4" && unoState.tableActionColor !== null;
+  const declaredColor = wasDraw4WithColor ? unoState.tableActionColor : null;
+  const draw4Card = wasDraw4WithColor ? state.tableCards[0] ?? null : null;
+  const draw4Owner = state.lastPlaySeat;
+  const bombWinner = state.lastPlaySeat;
+
+  drawUnoCardsForSeat(
+    state,
+    seat,
+    drawCount,
+    wasBombPass ? "bomb_penalty" : "penalty",
+    events,
+  );
+  if (fireOnPassHook) {
+    triggerSkillHook(state, "onPass", seat, events);
+  }
+
+  let nextSeatAfterPenalty =
+    wasBombPass && bombWinner !== null
+      ? bombWinner
+      : stepSeat(seat, state.turnDirection);
+  if (!wasBombPass) {
+    let guard = 0;
+    while (
+      draw4Owner !== null &&
+      nextSeatAfterPenalty !== draw4Owner &&
+      state.tableRuleState.lockedOutSeats.includes(nextSeatAfterPenalty) &&
+      guard < 3
+    ) {
+      nextSeatAfterPenalty = stepSeat(nextSeatAfterPenalty, state.turnDirection);
+      guard += 1;
+    }
+  }
+
+  if (
+    wasDraw4WithColor &&
+    declaredColor &&
+    draw4Card &&
+    draw4Owner !== null &&
+    nextSeatAfterPenalty !== draw4Owner
+  ) {
+    state.tableCards = [draw4Card];
+    state.tableCombo = null;
+    state.lastPlaySeat = draw4Owner;
+    state.passCount = 1;
+    unoState.pendingDraw = 0;
+    unoState.pendingDrawKind = null;
+    unoState.tableActionCard = "draw4";
+    unoState.tableActionColor = declaredColor;
+    unoState.reverseCancellable = false;
+    unoState.extractedComboActive = false;
+    unoState.anchorColors = [declaredColor];
+    events.push({
+      type: "PASSED",
+      seat,
+      trickCleared: false,
+    });
+  } else {
+    clearTrickState(state);
+    events.push({
+      type: "PASSED",
+      seat,
+      trickCleared: true,
+    });
+  }
+
+  tickSeatStatusEffectsAfterTurn(state, seat, events);
+  state.phase = "turn_advance";
+  state.currentSeat = nextSeatAfterPenalty;
+  state.phase = "turn_play";
+  triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
 }
 
 function advanceTurn(state: GameState, events: GameEvent[]): void {
@@ -2749,13 +2836,15 @@ export function dispatch(
               unoState.anchorColors =
                 actionCard.unoColor && actionCard.unoColor !== "wild" ? [actionCard.unoColor] : [];
             } else if (actionKind === "draw4") {
+              const chosenColor: ConcreteUnoColor =
+                command.options?.unoChosenColor ?? pickPreferredUnoColorForHand(remainingHand);
               unoState.pendingDraw += 4;
               unoState.pendingDrawKind = "draw4";
-              unoState.tableActionCard = null;
-              unoState.tableActionColor = null;
+              unoState.tableActionCard = "draw4";
+              unoState.tableActionColor = chosenColor;
               unoState.reverseCancellable = false;
               unoState.extractedComboActive = false;
-              unoState.anchorColors = [];
+              unoState.anchorColors = [chosenColor];
             } else if (actionKind === "reverse") {
               state.turnDirection = state.turnDirection === 1 ? -1 : 1;
               const col = (actionCard.unoColor && actionCard.unoColor !== "wild"
@@ -2792,6 +2881,9 @@ export function dispatch(
               action: actionKind,
               pendingDraw: unoState.pendingDraw,
               direction: state.turnDirection,
+              ...(actionKind === "draw4" && unoState.tableActionColor
+                ? { chosenColor: unoState.tableActionColor }
+                : {}),
             });
             if (actionKind === "reverse") {
               events.push({
@@ -3391,34 +3483,7 @@ export function dispatch(
 
       // UNO Mode: accepting an accumulated +2/+4 or bomb-passed penalty
       if (state.unoState !== null && state.unoState.pendingDraw > 0) {
-        const drawCount = state.unoState.pendingDraw;
-        const wasBombPass = state.unoState.pendingDrawKind === "bomb";
-        const bombWinner = state.lastPlaySeat;
-
-        drawUnoCardsForSeat(
-          state,
-          command.seat,
-          drawCount,
-          wasBombPass ? "bomb_penalty" : "penalty",
-          events,
-        );
-        triggerSkillHook(state, "onPass", command.seat, events);
-        clearTrickState(state);
-        events.push({
-          type: "PASSED",
-          seat: command.seat,
-          trickCleared: true,
-        });
-        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
-
-        const nextSeatAfterPenalty =
-          wasBombPass && bombWinner !== null
-            ? bombWinner
-            : stepSeat(command.seat, state.turnDirection);
-        state.phase = "turn_advance";
-        state.currentSeat = nextSeatAfterPenalty;
-        state.phase = "turn_play";
-        triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
+        resolveUnoPenaltyAcceptance(state, command.seat, events, true);
         return { ok: true, state, events };
       }
 
@@ -4220,31 +4285,7 @@ export function dispatch(
         return { ok: true, state, events };
       }
       if (state.unoState !== null && state.unoState.pendingDraw > 0) {
-        const drawCount = state.unoState.pendingDraw;
-        const wasBombPass = state.unoState.pendingDrawKind === "bomb";
-        const bombWinner = state.lastPlaySeat;
-        drawUnoCardsForSeat(
-          state,
-          command.seat,
-          drawCount,
-          wasBombPass ? "bomb_penalty" : "penalty",
-          events,
-        );
-        clearTrickState(state);
-        events.push({
-          type: "PASSED",
-          seat: command.seat,
-          trickCleared: true,
-        });
-        tickSeatStatusEffectsAfterTurn(state, command.seat, events);
-        const nextSeatAfterPenalty =
-          wasBombPass && bombWinner !== null
-            ? bombWinner
-            : stepSeat(command.seat, state.turnDirection);
-        state.phase = "turn_advance";
-        state.currentSeat = nextSeatAfterPenalty;
-        state.phase = "turn_play";
-        triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
+        resolveUnoPenaltyAcceptance(state, command.seat, events, false);
         return { ok: true, state, events };
       }
       // If no legal play (or cannot beat), safely pass/skip turn

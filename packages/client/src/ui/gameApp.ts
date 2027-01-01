@@ -26,6 +26,7 @@ import {
   generateLegalMoves,
   generateUnoLegalMoves,
   getActiveBeatTarget,
+  getCardUnoColor,
   getCharacterDefinition,
   getCharlesDecreeInfo,
   getPlayableHandCards,
@@ -33,6 +34,7 @@ import {
   hasAnyBeatingMove,
   isPlayableCharacterId,
   isUnoTableEmpty,
+  pickPreferredUnoColorForHand,
   previewCaesarCut,
   sortCardsAsc,
   validateUnoPlay,
@@ -43,6 +45,7 @@ import {
   type CharacterId,
   type CharlesDecreeId,
   type ComboKind,
+  type ConcreteUnoColor,
   type DoubleFactor,
   type GameEvent,
   type NormalCardRank,
@@ -252,8 +255,15 @@ export class SkillPokerApp {
   private readonly unoSkipTimerRing = queryRequired<HTMLElement>("#uno-skip-timer-ring");
   private readonly unoSkipTimerSec = queryRequired<HTMLElement>("#uno-skip-timer-sec");
   private readonly tableDirectionRing = queryRequired<HTMLElement>("#table-direction-ring");
-  private readonly tableDirectionPill = queryRequired<HTMLElement>("#table-direction-pill");
+  private readonly tableDirectionKicker = queryRequired<HTMLElement>("#table-direction-kicker");
+  private readonly tableDirectionLabel = queryRequired<HTMLElement>("#table-direction-label");
   private readonly unoAnchorPillEl = queryRequired<HTMLElement>("#uno-anchor-pill");
+  private readonly unoAnchorEmblemUse = queryRequired<SVGUseElement>("#uno-anchor-emblem-use");
+  private readonly unoAnchorCopyEl = queryRequired<HTMLElement>("#uno-anchor-copy");
+  private readonly unoAnchorSwatchesEl = queryRequired<HTMLElement>("#uno-anchor-swatches");
+  private readonly unoColorBar = queryRequired<HTMLElement>("#uno-color-bar");
+  private readonly unoColorPreviewEl = queryRequired<HTMLElement>("#uno-color-preview");
+  private readonly unoColorChoicesEl = queryRequired<HTMLElement>("#uno-color-choices");
   private readonly unoCoachBarEl = queryRequired<HTMLElement>("#uno-coach-bar");
   private readonly unoCoachStepEl = queryRequired<HTMLElement>("#uno-coach-step");
   private readonly unoCoachTitleEl = queryRequired<HTMLElement>("#uno-coach-title");
@@ -623,6 +633,14 @@ export class SkillPokerApp {
       PaperSound.play("ui_tap");
       void this.returnToSelect();
     });
+    for (const btn of this.unoColorChoicesEl.querySelectorAll<HTMLButtonElement>("[data-uno-pick-color]")) {
+      btn.addEventListener("click", () => {
+        const col = btn.dataset.unoPickColor as ConcreteUnoColor | undefined;
+        if (!col) return;
+        PaperSound.play("ui_tap");
+        void this.playDraw4WithColor(col);
+      });
+    }
     this.app.addEventListener("pointermove", (e) => this.onPointerMove(e));
     this.app.addEventListener("pointerup", (e) => this.onPointerFinish(e, false));
     this.app.addEventListener("pointercancel", (e) => this.onPointerFinish(e, true));
@@ -796,6 +814,13 @@ export class SkillPokerApp {
       "decree-switch-cancel": () => this.cancelCharlesSwitch(),
       "wild-confirm": () => void this.confirmJokerRedWildPlay(),
       "wild-cancel": () => this.cancelJokerRedWildDraft(),
+      "uno-color-cancel": () => {
+        this.selectedIds.clear();
+        if (this.snapshot && this.roomInfo) {
+          this.syncInteractionControls(this.snapshot);
+          this.layout();
+        }
+      },
       "bluff-kind-cycle": () => this.cycleBluffKind(),
       "bluff-rank-dec": () => this.stepBluffRank(-1),
       "bluff-rank-inc": () => this.stepBluffRank(1),
@@ -1084,6 +1109,7 @@ export class SkillPokerApp {
     this.judithBar.hidden = true;
     this.caesarBar.hidden = true;
     this.unoSkipBar.hidden = true;
+    this.unoColorBar.hidden = true;
     this.syncTableUiClasses();
   }
 
@@ -1099,6 +1125,7 @@ export class SkillPokerApp {
       !this.judithBar.hidden ||
       !this.caesarBar.hidden ||
       !this.unoSkipBar.hidden ||
+      !this.unoColorBar.hidden ||
       !this.unoCoachBarEl.hidden;
     this.app.classList.toggle("has-caesar-bar", anyBarOpen);
 
@@ -1801,14 +1828,16 @@ export class SkillPokerApp {
         }
         case "UNO_ACTION_PLAYED": {
           const side = this.getRelativeSeatKey(event.seat);
-          const color = event.card.unoColor ?? "wild";
+          const color = event.action === "draw4" && event.chosenColor ? event.chosenColor : (event.card.unoColor ?? "wild");
           const colorZh = UNO_COLOR_LABEL_ZH[color];
           const actionZh = UNO_ACTION_LABEL_ZH[event.action];
           const cueText =
             event.action === "draw2"
               ? `${colorZh}+2！累计 +${event.pendingDraw}`
               : event.action === "draw4"
-                ? `黑 +4！累计 +${event.pendingDraw}`
+                ? event.chosenColor
+                  ? `黑 +4 · 指定${UNO_COLOR_LABEL_ZH[event.chosenColor]}${SUIT_SYMBOL[UNO_COLOR_TO_SUIT[event.chosenColor]]}！+${event.pendingDraw}`
+                  : `黑 +4！累计 +${event.pendingDraw}`
                 : event.action === "reverse"
                   ? `${colorZh}反转 · ${event.direction === 1 ? "逆时针" : "顺时针"}`
                   : `${colorZh}${actionZh}！`;
@@ -2394,6 +2423,7 @@ export class SkillPokerApp {
       this.isMyJudithWindow() ||
       this.isMyTrapSetup() ||
       Boolean(this.roomInfo?.tutorialGuide && !this.roomInfo.tutorialGuide.completed) ||
+      this.getSelectedPlayableDraw4(this.snapshot) !== null ||
       (isMyTurn && this.wildDraft !== null && mySkill?.kind === "joker_red") ||
       (isMyTurn && this.hectorBurnMode) ||
       (isMyTurn && this.bluffDraft !== null) ||
@@ -3312,42 +3342,84 @@ export class SkillPokerApp {
     if (this.tableDirectionRing.dataset.dir !== dirStr) {
       this.tableDirectionRing.dataset.dir = dirStr;
     }
+    const dirKicker = snapshot.turnDirection === 1 ? "出牌方向" : "方向反转";
     const dirLabel = snapshot.turnDirection === 1 ? "逆时针 ↺" : "顺时针 ↻";
-    if (this.tableDirectionPill.textContent !== dirLabel) {
-      this.tableDirectionPill.textContent = dirLabel;
+    if (this.tableDirectionKicker.textContent !== dirKicker) {
+      this.tableDirectionKicker.textContent = dirKicker;
+    }
+    if (this.tableDirectionLabel.textContent !== dirLabel) {
+      this.tableDirectionLabel.textContent = dirLabel;
     }
 
     if (snapshot.phase === "round_end") {
       this.unoAnchorPillEl.hidden = true;
-      this.unoAnchorPillEl.classList.remove("is-extracted", "is-penalty");
       return;
     }
 
-    const buildColorDots = (colors: readonly ("red" | "yellow" | "blue" | "green")[]): string =>
+    const buildColorDots = (colors: readonly ConcreteUnoColor[]): string =>
       colors
-        .map((c) => `<span class="uno-color-dot c-${c}">${UNO_COLOR_LABEL_ZH[c]}${SUIT_SYMBOL[UNO_COLOR_TO_SUIT[c]]}</span>`)
+        .map((c) => {
+          const suitId = UNO_COLOR_TO_SUIT[c];
+          return `<span class="uno-color-dot c-${c}"><svg class="uno-suit-svg" viewBox="0 0 32 32" aria-hidden="true"><use href="#${suitId}"/></svg>${UNO_COLOR_LABEL_ZH[c]}</span>`;
+        })
         .join("");
 
-    this.unoAnchorPillEl.classList.remove("is-extracted", "is-penalty");
+    const setAnchorBadge = (
+      kind: "color" | "extracted" | "penalty",
+      emblemHref: "#uno-anchor-fan" | "#uno-anchor-crown" | "#uno-anchor-burst",
+      copyText: string,
+      colors: readonly ConcreteUnoColor[] = [],
+    ): void => {
+      this.unoAnchorPillEl.hidden = false;
+      this.unoAnchorPillEl.dataset.kind = kind;
+      if (this.unoAnchorEmblemUse.getAttribute("href") !== emblemHref) {
+        this.unoAnchorEmblemUse.setAttribute("href", emblemHref);
+      }
+      if (this.unoAnchorCopyEl.textContent !== copyText) {
+        this.unoAnchorCopyEl.textContent = copyText;
+      }
+      const nextHtml = colors.length > 0 ? buildColorDots(colors) : "";
+      if (this.unoAnchorSwatchesEl.innerHTML !== nextHtml) {
+        this.unoAnchorSwatchesEl.innerHTML = nextHtml;
+      }
+    };
+
     if (uno.pendingDraw > 0) {
-      this.unoAnchorPillEl.hidden = false;
-      this.unoAnchorPillEl.classList.add("is-penalty");
-      this.unoAnchorPillEl.textContent =
-        uno.pendingDrawKind === "bomb"
-          ? `炸弹传 +${uno.pendingDraw} · 出更大炸弹传给下家，否则领罚`
-          : `必须接 +${uno.pendingDraw} · 叠 +2/+4 或出炸弹传给下家`;
+      if (uno.pendingDrawKind === "bomb") {
+        setAnchorBadge(
+          "penalty",
+          "#uno-anchor-burst",
+          `炸弹传 +${uno.pendingDraw} · 出更大炸弹传下家或领罚`,
+        );
+      } else if (uno.pendingDrawKind === "draw4" && uno.tableActionColor) {
+        setAnchorBadge(
+          "penalty",
+          "#uno-anchor-burst",
+          `必须接 +${uno.pendingDraw} · 指定花色`,
+          [uno.tableActionColor],
+        );
+      } else {
+        setAnchorBadge(
+          "penalty",
+          "#uno-anchor-burst",
+          `必须接 +${uno.pendingDraw} · 叠 +2/+4 或出炸弹传下家`,
+        );
+      }
     } else if (uno.tableActionCard && uno.tableActionColor) {
-      this.unoAnchorPillEl.hidden = false;
-      const revHint = uno.reverseCancellable ? "（炸弹可取消反转）" : "";
-      this.unoAnchorPillEl.innerHTML = `<span>不炸按花色接${revHint}：</span>${buildColorDots([uno.tableActionColor])}`;
+      const label =
+        uno.tableActionCard === "draw4"
+          ? "黑 +4 指定花色"
+          : `不炸按花色接${uno.reverseCancellable ? "（炸弹撤反转）" : ""}`;
+      setAnchorBadge("color", "#uno-anchor-fan", label, [uno.tableActionColor]);
     } else if (uno.extractedComboActive && snapshot.tableCombo) {
-      this.unoAnchorPillEl.hidden = false;
-      this.unoAnchorPillEl.classList.add("is-extracted");
-      const anchorHtml = uno.anchorColors.length > 0 ? ` · 功能色 ${buildColorDots(uno.anchorColors)}` : "";
-      this.unoAnchorPillEl.innerHTML = `<span>斗地主压制目标：${formatComboLabel(snapshot.tableCombo)}</span>${anchorHtml}`;
+      setAnchorBadge(
+        "extracted",
+        "#uno-anchor-crown",
+        `斗地主目标：${formatComboLabel(snapshot.tableCombo)}`,
+        uno.anchorColors,
+      );
     } else if (uno.anchorColors.length > 0 && snapshot.tableCards.length > 0) {
-      this.unoAnchorPillEl.hidden = false;
-      this.unoAnchorPillEl.innerHTML = `<span>功能牌可接色：</span>${buildColorDots(uno.anchorColors)}`;
+      setAnchorBadge("color", "#uno-anchor-fan", "功能牌可接色", uno.anchorColors);
     } else {
       this.unoAnchorPillEl.hidden = true;
     }
@@ -3791,6 +3863,38 @@ export class SkillPokerApp {
       this.lastUnoSkipKey = "";
     }
 
+    // 10. Black +4 Inline Color / Suit Picker Bar
+    const selectedDraw4 =
+      this.screen === "table" &&
+      !isRachelPicking &&
+      !this.hectorBurnMode &&
+      this.bluffDraft === null &&
+      !this.charlesSwitchMode &&
+      this.wildDraft === null
+        ? this.getSelectedPlayableDraw4(snapshot)
+        : null;
+    if (selectedDraw4) {
+      this.unoColorBar.hidden = false;
+      const nextDraw = (snapshot.unoState?.pendingDraw ?? 0) + 4;
+      this.unoColorPreviewEl.textContent = `点选指定花色立即打出（累计 +${nextDraw}）`;
+      const remaining = snapshot.myHand.filter((c) => c.id !== selectedDraw4.id);
+      const counts: Record<ConcreteUnoColor, number> = { red: 0, yellow: 0, blue: 0, green: 0 };
+      for (const c of remaining) {
+        const col = getCardUnoColor(c);
+        if (col) counts[col] += 1;
+      }
+      const recommended = pickPreferredUnoColorForHand(remaining);
+      for (const btn of this.unoColorChoicesEl.querySelectorAll<HTMLButtonElement>("[data-uno-pick-color]")) {
+        const col = btn.dataset.unoPickColor as ConcreteUnoColor | undefined;
+        if (!col) continue;
+        btn.classList.toggle("is-recommended", col === recommended && counts[col] > 0);
+        const cntEl = btn.querySelector<HTMLElement>(`[data-uno-color-count="${col}"]`);
+        if (cntEl) cntEl.textContent = counts[col] > 0 ? `×${counts[col]}` : "";
+      }
+    } else {
+      this.unoColorBar.hidden = true;
+    }
+
     // Double-receive banner
     if (snapshot.doubleReceive && this.screen === "table") {
       const dr = snapshot.doubleReceive;
@@ -3950,7 +4054,10 @@ export class SkillPokerApp {
         } else if (snapshot.unoState && snapshot.unoState.tableActionCard && snapshot.unoState.tableActionColor) {
           const cZh = UNO_COLOR_LABEL_ZH[snapshot.unoState.tableActionColor];
           const sSym = SUIT_SYMBOL[UNO_COLOR_TO_SUIT[snapshot.unoState.tableActionColor]];
-          this.statusEl.textContent = `轮到你接牌 · 不炸按花色出 ${cZh}${sSym} 牌、同功能牌、+4 或炸弹`;
+          this.statusEl.textContent =
+            snapshot.unoState.tableActionCard === "draw4"
+              ? `轮到你接牌 · 黑 +4 指定 ${cZh}${sSym}，不炸请出 ${cZh}${sSym} 牌、同色功能牌、+4 或炸弹`
+              : `轮到你接牌 · 不炸按花色出 ${cZh}${sSym} 牌、同功能牌、+4 或炸弹`;
         } else {
           this.statusEl.textContent = isLead
             ? "轮到你先手出牌"
@@ -4933,11 +5040,13 @@ export class SkillPokerApp {
               ? snapshot.unoState.pendingDraw + 4
               : 0;
         const extra =
-          nextDraw > 0
-            ? `（累计 +${nextDraw}）`
-            : unoRes.action === "reverse"
-              ? "（反转方向）"
-              : "（跳过下家）";
+          unoRes.action === "draw4"
+            ? `（累计 +${nextDraw} · 点上方花色指定颜色打出）`
+            : nextDraw > 0
+              ? `（累计 +${nextDraw}）`
+              : unoRes.action === "reverse"
+                ? "（反转方向）"
+                : "（跳过下家）";
         return { ok: true, message: `UNO 功能牌：${unoRes.card.label}${extra}` };
       }
       if (unoRes.mode === "uno_pure") {
@@ -4982,6 +5091,56 @@ export class SkillPokerApp {
     return { ok: true, message: `准备打出：${formatComboLabel(combo)}${suffix}` };
   }
 
+  private getSelectedPlayableDraw4(snapshot: PlayerViewState): Card | null {
+    if (
+      this.spectateMode ||
+      snapshot.phase !== "turn_play" ||
+      snapshot.currentSeat !== snapshot.viewerSeat ||
+      snapshot.unoState === null ||
+      snapshot.myHand.length <= 1 ||
+      this.selectedIds.size !== 1
+    ) {
+      return null;
+    }
+    const onlyId = [...this.selectedIds][0];
+    const card = snapshot.myHand.find((c) => c.id === onlyId);
+    if (!card || card.unoAction !== "draw4") return null;
+    const myFx = snapshot.seats[snapshot.viewerSeat].statusEffects;
+    if (myFx.dayunTruck?.dyingCardIds.includes(card.id)) return null;
+    const ctx = buildComboRuleContextFromView(snapshot);
+    const target = getActiveBeatTarget(snapshot, snapshot.viewerSeat);
+    const check = validateUnoPlay([card], {
+      tableCards: snapshot.tableCards,
+      tableCombo: snapshot.tableCombo,
+      beatTarget: target,
+      unoState: snapshot.unoState,
+      ruleCtx: ctx,
+    });
+    return check.ok && check.mode === "uno_action" && check.action === "draw4" ? card : null;
+  }
+
+  private async playDraw4WithColor(chosenColor: ConcreteUnoColor): Promise<void> {
+    if (!this.snapshot) return;
+    const draw4 = this.getSelectedPlayableDraw4(this.snapshot);
+    if (!draw4) return;
+    const options = {
+      ...(this.ogierRevolutionArmed ? { ogierRevolution: true } : {}),
+      unoChosenColor: chosenColor,
+    };
+    const prevRev = this.ogierRevolutionArmed;
+    this.ogierRevolutionArmed = false;
+    const res = await this.session?.dispatch({
+      type: "play_cards",
+      cardIds: [draw4.id],
+      options,
+    });
+    if (res && !res.ok) {
+      this.ogierRevolutionArmed = prevRev;
+      this.syncHUD(this.snapshot, this.roomInfo!);
+      PaperSound.play("ui_invalid");
+    }
+  }
+
   private async playSelectedCards(): Promise<void> {
     if (!this.snapshot || this.snapshot.phase !== "turn_play") return;
     if (this.snapshot.currentSeat !== this.snapshot.viewerSeat) {
@@ -4999,6 +5158,17 @@ export class SkillPokerApp {
 
     if (queryRequired<HTMLButtonElement>(".action-play").disabled) {
       PaperSound.play("ui_invalid");
+      return;
+    }
+
+    if (this.getSelectedPlayableDraw4(this.snapshot) !== null) {
+      this.popElement(this.unoColorBar);
+      this.showToast("请点选上方花色（红♥ / 黄♦ / 蓝♠ / 绿♣）以打出黑 +4", 2400);
+      const rec =
+        this.unoColorChoicesEl.querySelector<HTMLButtonElement>(".uno-color-btn.is-recommended") ??
+        this.unoColorChoicesEl.querySelector<HTMLButtonElement>(".uno-color-btn");
+      rec?.focus({ preventScroll: true });
+      PaperSound.play("ui_tap");
       return;
     }
     const options = this.ogierRevolutionArmed ? { ogierRevolution: true } : undefined;

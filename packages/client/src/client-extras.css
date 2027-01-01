@@ -3819,25 +3819,88 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   fill: #ff7961;
   transform: scaleX(-1);
 }
+
+/* Paper-Cut Direction Compass Medallion + Swallowtail Ribbon (Upper-Right of Table Felt) */
 .table-direction-ring .dir-pill {
   position: absolute;
-  top: 8%;
-  right: 4.2%;
+  top: 5.5%;
+  right: 3.4%;
   z-index: 16;
-  padding: 3px 11px;
-  background: rgba(27, 28, 30, 0.86);
-  color: #e4f5ec;
-  border: 1.5px solid rgba(164, 201, 184, 0.9);
-  font: 900 clamp(10px, calc(1.35 * var(--sh)), 13px)/1.25 var(--mono);
-  letter-spacing: .06em;
-  clip-path: polygon(4% 0, 100% 4%, 96% 100%, 0 96%);
+  display: inline-flex;
+  align-items: center;
+  filter: drop-shadow(2px 4px 0 rgba(16, 24, 41, 0.34));
+  --dir-accent: var(--blue);
+  --dir-trim: var(--mint);
+  --dir-arrow: var(--blue);
+  --dir-arrow-alt: var(--red);
+}
+.table-direction-ring .dir-emblem {
+  position: relative;
+  z-index: 2;
+  width: clamp(36px, calc(5.2 * var(--sh)), 48px);
+  height: clamp(36px, calc(5.2 * var(--sh)), 48px);
+  margin-right: -12px;
+  flex: none;
+  filter: url(#die);
+  transition: transform .36s var(--spring);
+}
+.table-direction-ring .dir-ribbon {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 5px 18px 5px 18px;
+  background: var(--card);
+  color: var(--blue);
+  border: 2px solid var(--blue);
+  box-shadow: 3px 3px 0 var(--mint);
+  clip-path: polygon(0 4%, 100% 0, 92% 50%, 100% 100%, 0 96%);
   white-space: nowrap;
+  transition: background .24s ease, color .24s ease, border-color .24s ease, box-shadow .24s ease;
+}
+.table-direction-ring .dir-ribbon::before {
+  content: "";
+  position: absolute;
+  inset: 3px 9px 3px 5px;
+  border-top: 1.5px dashed rgba(40, 84, 150, 0.36);
+  border-bottom: 1.5px dashed rgba(40, 84, 150, 0.36);
+  pointer-events: none;
+}
+.table-direction-ring .dir-kicker {
+  font-style: normal;
+  font: 800 clamp(8.5px, calc(1.05 * var(--sh)), 10px)/1.05 var(--sans);
+  letter-spacing: .08em;
+  color: #4b678f;
+}
+.table-direction-ring .dir-label {
+  font: 1000 clamp(11.5px, calc(1.55 * var(--sh)), 14.5px)/1.12 var(--display);
+  letter-spacing: .05em;
 }
 .table-direction-ring[data-dir="-1"] .dir-pill {
+  --dir-accent: #b91c1c;
+  --dir-trim: #ffe88a;
+  --dir-arrow: #b91c1c;
+  --dir-arrow-alt: #d9820b;
+}
+.table-direction-ring[data-dir="-1"] .dir-emblem {
+  transform: scaleX(-1);
+}
+.table-direction-ring[data-dir="-1"] .dir-ribbon {
   background: #b91c1c;
   color: #ffe88a;
   border-color: #ffe88a;
+  box-shadow: 3px 3px 0 #1b1c1e;
 }
+.table-direction-ring[data-dir="-1"] .dir-ribbon::before {
+  border-color: rgba(255, 232, 138, 0.52);
+}
+.table-direction-ring[data-dir="-1"] .dir-kicker {
+  color: rgba(255, 241, 184, 0.88);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .table-direction-ring .dir-track {
     animation: uno-dir-flow 12s linear infinite;
@@ -3866,48 +3929,173 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   color: #fdfdfb !important;
 }
 
-/* Live Anchor Color / Extracted DDZ Target / Penalty Pill (Upper-Left of Table Felt) */
+/* Paper-Cut Suit-Fan Crest + Layered Ticket (Upper-Left of Table Felt) */
 .uno-anchor-pill {
   position: absolute;
-  top: 8%;
-  left: 4.2%;
+  top: 5.5%;
+  left: 3.4%;
   z-index: 16;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  background: rgba(27, 28, 30, 0.86);
-  color: #fdfdfb;
-  border: 1.5px solid rgba(253, 253, 251, 0.65);
-  font: 800 clamp(10px, calc(1.32 * var(--sh)), 13px)/1.25 var(--sans);
-  clip-path: polygon(2% 0, 100% 3%, 98% 100%, 0 97%);
   pointer-events: none;
-  max-width: 38%;
+  max-width: 42%;
+  filter: drop-shadow(2px 4px 0 rgba(16, 24, 41, 0.34));
 }
-.uno-anchor-pill.is-extracted {
+.uno-anchor-pill[hidden] {
+  display: none;
+}
+.uno-anchor-pill .anchor-emblem {
+  position: relative;
+  z-index: 2;
+  width: clamp(40px, calc(5.6 * var(--sh)), 52px);
+  height: clamp(36px, calc(5.0 * var(--sh)), 46px);
+  margin-right: -13px;
+  flex: none;
+  filter: url(#die);
+}
+.uno-anchor-ticket {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 14px 6px 19px;
+  background: var(--card);
+  color: var(--ink);
+  border: 2px solid var(--blue);
+  box-shadow: -3px 3px 0 var(--mint);
+  clip-path: polygon(0 2%, 98% 0, 100% 50%, 98% 100%, 0 98%);
+  font: 900 clamp(10.5px, calc(1.36 * var(--sh)), 13px)/1.22 var(--sans);
+}
+.uno-anchor-ticket::before {
+  content: "";
+  position: absolute;
+  inset: 3px 6px 3px 10px;
+  border-top: 1.5px dashed rgba(40, 84, 150, 0.32);
+  border-bottom: 1.5px dashed rgba(40, 84, 150, 0.32);
+  pointer-events: none;
+}
+.uno-anchor-copy {
+  position: relative;
+  z-index: 1;
+  letter-spacing: .02em;
+}
+.uno-anchor-swatches {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.uno-anchor-swatches:empty {
+  display: none;
+}
+.uno-anchor-pill[data-kind="extracted"] .uno-anchor-ticket {
   background: #1e4b8a;
   border-color: #ffe88a;
   color: #ffe88a;
+  box-shadow: -3px 3px 0 var(--mint);
 }
-.uno-anchor-pill.is-penalty {
+.uno-anchor-pill[data-kind="extracted"] .uno-anchor-ticket::before {
+  border-color: rgba(255, 232, 138, 0.45);
+}
+.uno-anchor-pill[data-kind="penalty"] .uno-anchor-ticket {
   background: #b91c1c;
   border-color: #ffe88a;
   color: #ffe88a;
-  box-shadow: 2px 3px 0 rgba(27, 28, 30, 0.65);
+  box-shadow: -3px 3px 0 #1b1c1e;
 }
+.uno-anchor-pill[data-kind="penalty"] .uno-anchor-ticket::before {
+  border-color: rgba(255, 232, 138, 0.52);
+}
+
+/* Die-Cut Miniature Paper Suit Medallions */
 .uno-color-dot {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font: 900 .92em/1.15 var(--sans);
-  border: 1px solid rgba(255, 255, 255, 0.55);
+  gap: 3px;
+  padding: 2px 7px 2px 6px;
+  border-radius: 4px;
+  font: 1000 .94em/1.12 var(--sans);
+  border: 1.8px solid #fdfdfb;
+  box-shadow: 1.5px 2px 0 rgba(16, 24, 41, 0.34);
+  clip-path: polygon(3% 0, 100% 3%, 97% 100%, 0 97%);
+}
+.uno-color-dot .uno-suit-svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  fill: currentColor;
 }
 .uno-color-dot.c-red { background: #d63b2f; color: #fdfdfb; }
 .uno-color-dot.c-yellow { background: #e7a814; color: #1b1c1e; border-color: #1b1c1e; }
 .uno-color-dot.c-blue { background: #2457b2; color: #fdfdfb; }
 .uno-color-dot.c-green { background: #1e8855; color: #fdfdfb; }
+
+/* Black +4 Paper-Cut Inline Color / Suit Picker Bar */
+.uno-color-bar {
+  gap: 8px;
+  max-width: min(96%, 640px);
+  padding: .46em .9em;
+  border-left: 5px solid #1b1c1e;
+}
+.uno-color-bar .is-wild-badge {
+  background: #1b1c1e;
+  color: #ffe88a;
+  border: 1.5px solid #ffe88a;
+}
+.uno-color-choices {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.uno-color-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 2px solid #1b1c1e;
+  box-shadow: 2px 3px 0 rgba(16, 24, 41, 0.32);
+  clip-path: polygon(3% 0, 99% 4%, 97% 100%, 0 96%);
+  font: 1000 13px/1 var(--sans);
+  cursor: pointer;
+  transition: transform .16s var(--spring), box-shadow .16s ease;
+}
+.uno-color-btn .uno-pick-suit {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: currentColor;
+}
+.uno-color-btn small {
+  font: 900 11px/1 var(--mono);
+  opacity: .84;
+}
+.uno-color-btn small:empty {
+  display: none;
+}
+.uno-color-btn.c-red { background: #d63b2f; color: #fdfdfb; }
+.uno-color-btn.c-yellow { background: #e7a814; color: #1b1c1e; }
+.uno-color-btn.c-blue { background: #2457b2; color: #fdfdfb; }
+.uno-color-btn.c-green { background: #1e8855; color: #fdfdfb; }
+.uno-color-btn.is-recommended {
+  box-shadow: 0 0 0 2px #ffe88a, 2px 3px 0 #1b1c1e;
+}
+.uno-color-btn:hover {
+  transform: translateY(-2px);
+}
+.uno-color-btn:active {
+  transform: translateY(1px);
+}
+.uno-color-btn:focus-visible {
+  outline: 2.5px solid #ffe88a;
+  outline-offset: 2px;
+}
 
 /* UNO Penalty Pass Button State */
 .action-pass.is-uno-penalty {

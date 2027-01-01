@@ -101,6 +101,8 @@ export const JokerRedWildSchema = z.object({
   asRank: NormalCardRankSchema,
 });
 
+export const ConcreteUnoColorSchema = z.enum(["red", "yellow", "blue", "green"]);
+
 export const PlayCardsOptionsSchema = z
   .object({
     ogierRevolution: z.boolean().optional(),
@@ -108,6 +110,7 @@ export const PlayCardsOptionsSchema = z
     hectorBurnCardIds: z.array(CardIdSchema).min(1).max(2).optional(),
     bluffClaim: BluffClaimSchema.optional(),
     jokerRedWild: JokerRedWildSchema.optional(),
+    unoChosenColor: ConcreteUnoColorSchema.optional(),
   })
   .optional();
 
