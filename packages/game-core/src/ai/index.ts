@@ -21,16 +21,48 @@ import {
   getPlayableHandCards,
 } from "../engine.js";
 import { checkAlexandreSacredCut, matchesArgineMission } from "../skills.js";
-import {
-  findBombsAndRockets,
-  generateUnoLegalMoves,
-  hasAnyUnoLegalMove,
-  isUnoTableEmpty,
-  pickPreferredUnoColorForHand,
-  validateUnoPlay,
-} from "../uno.js";
+import { isUnoTableEmpty } from "../uno.js";
 import { CHARACTER_AI_POLICIES } from "./character-policies.js";
 import { MEDIUM_AI_POLICY } from "./trained-policy.js";
+import {
+  chooseUnoBlackDraw4Color,
+  decideUnoBid,
+  decideUnoDouble,
+  decideUnoSkipBombAction,
+  decideUnoTurnAction,
+  estimateUnoHandTurns,
+  evaluateUnoHandStrength,
+  getUnoAIPolicy,
+  type UnoPolicyTrace,
+} from "./uno-ai.js";
+import {
+  UNO_AI_POLICIES,
+  UNO_AI_PRIOR_POLICIES,
+  UNO_FEATURE_COUNT,
+  UNO_FEATURE_NAMES,
+  UNO_TRAINING_SUMMARY,
+  type UnoAIPolicy,
+  type UnoFeatureVector,
+  type UnoTrainingStyleReport,
+  type UnoTrainingSummary,
+} from "./uno-policies.js";
+
+export {
+  UNO_AI_POLICIES,
+  UNO_AI_PRIOR_POLICIES,
+  UNO_FEATURE_COUNT,
+  UNO_FEATURE_NAMES,
+  UNO_TRAINING_SUMMARY,
+  chooseUnoBlackDraw4Color,
+  estimateUnoHandTurns,
+  evaluateUnoHandStrength,
+  getUnoAIPolicy,
+  type UnoAIPolicy,
+  type UnoFeatureVector,
+  type UnoPolicyTrace,
+  type UnoTrainingStyleReport,
+  type UnoTrainingSummary,
+};
 import {
   TABLE_PROP_COSTS,
   TACTICAL_ITEM_DEFINITIONS,
@@ -171,8 +203,11 @@ export interface AIDecisionOptions {
   readonly rng?: () => number;
   readonly policy?: AIPlayPolicy;
   readonly characterPolicies?: Partial<Record<CharacterId, AIPlayPolicy>>;
+  readonly unoPolicy?: UnoAIPolicy;
+  readonly unoCharacterPolicies?: Partial<Record<CharacterId, UnoAIPolicy>>;
   readonly samplePolicy?: boolean;
   readonly onPolicyDecision?: (trace: AIPlayPolicyTrace) => void;
+  readonly onUnoPolicyDecision?: (trace: UnoPolicyTrace) => void;
 }
 
 function isSameTeam(view: PlayerViewState, a: SeatIndex, b: SeatIndex): boolean {
@@ -271,6 +306,9 @@ function evaluateHandStrength(hand: readonly Card[]): number {
 }
 
 export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): BidValue {
+  if (view.ruleMode === "uno" || view.ruleMode === "skill_uno" || view.unoState !== null) {
+    return decideUnoBid(view, options);
+  }
   const score = evaluateHandStrength(view.myHand) + getPersonality(view).ambition * 0.8;
   const desired: BidValue =
     score >= 14.5
@@ -312,6 +350,9 @@ export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): B
 }
 
 export function decideDouble(view: PlayerViewState, options?: AIDecisionOptions): DoubleFactor {
+  if (view.ruleMode === "uno" || view.ruleMode === "skill_uno" || view.unoState !== null) {
+    return decideUnoDouble(view, options);
+  }
   const personality = getPersonality(view);
   const score = evaluateHandStrength(view.myHand) + personality.ambition * 0.8;
   const isLandlord = view.landlordSeat === view.viewerSeat;
@@ -978,297 +1019,11 @@ function choosePolicyAction(
   return { index, scores, probabilities };
 }
 
-function decideUnoTurnAction(
-  view: PlayerViewState,
-  hand: readonly Card[],
-  ruleCtx: ComboRuleContext,
-  options?: AIDecisionOptions,
-): TurnDecision {
-  const unoState = view.unoState!;
-  const conservative = options?.conservative ?? false;
-  const rng = options?.rng ?? Math.random;
-  const mySeat = view.seats[view.viewerSeat];
-  const fx = mySeat.statusEffects;
-  const isLead = isUnoTableEmpty(view.tableCards, view.tableCombo, unoState);
-  const beatTarget = getActiveBeatTarget(view, view.viewerSeat);
-
-  if (!isLead && view.tableRuleState.lockedOutSeats.includes(view.viewerSeat)) {
-    return { type: "pass" };
-  }
-
-  const unoCtx = {
-    tableCards: view.tableCards,
-    tableCombo: view.tableCombo,
-    beatTarget,
-    unoState,
-    ruleCtx,
-  };
-
-  // Fog of War blind play after 1st free hint locked
-  if (!conservative && options?.samplePolicy !== false && fx.fogOfWar?.hintLocked) {
-    const revealedSet = new Set(fx.fogOfWar.revealedCardIds);
-    const visibleCards = hand.filter((c) => revealedSet.has(c.id));
-    const visibleMoves =
-      visibleCards.length > 0 ? generateUnoLegalMoves(visibleCards, unoCtx, 16) : [];
-    if (visibleMoves.length > 0) {
-      return { type: "play_cards", cardIds: visibleMoves[0]!.map((c) => c.id) };
-    }
-    if (!isLead && !fx.zhangXuefeng && unoState.pendingDraw === 0 && rng() < 0.35) {
-      return { type: "pass" };
-    }
-    const desiredCount = isLead ? 1 : Math.min(hand.length, Math.max(1, view.tableCards.length));
-    const pool = hand.slice();
-    const picked: CardId[] = [];
-    for (let i = 0; i < desiredCount && pool.length > 0; i += 1) {
-      const idx = Math.floor(rng() * pool.length);
-      picked.push(pool.splice(idx, 1)[0]!.id);
-    }
-    if (picked.length > 0) return { type: "play_cards", cardIds: picked };
-  }
-
-  const rawMoves = generateUnoLegalMoves(hand, unoCtx, 96);
-  const isDoubleReceiveFirst =
-    view.doubleReceive !== null &&
-    view.doubleReceive.targetSeat === view.viewerSeat &&
-    view.doubleReceive.completed === 0;
-  const isDoubleReceiveSecond =
-    view.doubleReceive !== null &&
-    view.doubleReceive.targetSeat === view.viewerSeat &&
-    view.doubleReceive.completed === 1;
-
-  // Enforce Rachel mandatory cards on lead if in skill_uno
-  let legalMoves = rawMoves;
-  if (ruleCtx.mandatoryCardIds && ruleCtx.mandatoryCardIds.length > 0) {
-    const reqSet = new Set(ruleCtx.mandatoryCardIds);
-    const filtered = rawMoves.filter((m) => {
-      const mSet = new Set(m.map((c) => c.id));
-      for (const req of reqSet) if (!mSet.has(req)) return false;
-      return true;
-    });
-    if (filtered.length > 0) legalMoves = filtered;
-  }
-
-  if (legalMoves.length === 0) {
-    if (isLead) {
-      return { type: "play_cards", cardIds: [sortCardsAsc(hand)[0]!.id] };
-    }
-    return { type: "pass" };
-  }
-
-  const nextSeatInOrder = stepSeat(view.viewerSeat, view.turnDirection);
-  const prevSeatInOrder = stepSeat(view.viewerSeat, view.turnDirection === 1 ? -1 : 1);
-  const nextIsEnemy = !isSameTeam(view, view.viewerSeat, nextSeatInOrder);
-  const prevIsEnemy = !isSameTeam(view, view.viewerSeat, prevSeatInOrder);
-  const opponentDanger = getOpponentMinHandCount(view) <= 3;
-
-  const buildUnoPlayDecision = (move: readonly Card[]): TurnDecision => {
-    const cardIds = move.map((c) => c.id);
-    if (move.length === 1 && move[0]?.unoAction === "draw4") {
-      const idSet = new Set<string>(cardIds);
-      const remaining = hand.filter((c) => !idSet.has(c.id));
-      return {
-        type: "play_cards",
-        cardIds,
-        options: { unoChosenColor: pickPreferredUnoColorForHand(remaining) },
-      };
-    }
-    return { type: "play_cards", cardIds };
-  };
-
-  // Active +2/+4 or bomb-pass penalty chain
-  if (unoState.pendingDraw > 0) {
-    let bestMove: Card[] | null = null;
-    let bestScore = -Infinity;
-    for (const move of legalMoves) {
-      const cls = validateUnoPlay(move, unoCtx);
-      if (!cls.ok) continue;
-      const remainingLen = hand.length - move.length;
-      if (remainingLen === 0) return buildUnoPlayDecision(move);
-
-      let score = 0;
-      if (cls.mode === "uno_action") {
-        score = cls.action === "draw2" ? 72 : 54;
-        score += nextIsEnemy ? 22 : -18;
-        score += unoState.pendingDraw * 5;
-      } else if (cls.mode === "ddz") {
-        // Bomb / Rocket passing the penalty forward!
-        score = cls.combo.bombTier === 2 ? 24 : 44;
-        score += unoState.pendingDraw * 12;
-        score += nextIsEnemy ? 28 : -16;
-        score -= cls.combo.mainRank * 1.1;
-        if (conservative && unoState.pendingDraw <= 2 && remainingLen > 4) score -= 45;
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestMove = move;
-      }
-    }
-    if (bestMove && (bestScore >= 10 || fx.zhangXuefeng !== null || unoState.pendingDraw >= 4)) {
-      return buildUnoPlayDecision(bestMove);
-    }
-    return { type: "pass" };
-  }
-
-  // Teammate cooperation (when not facing penalty or Zhang Xuefeng)
-  if (
-    !isLead &&
-    !isDoubleReceiveSecond &&
-    !fx.zhangXuefeng &&
-    view.lastPlaySeat !== null &&
-    isSameTeam(view, view.viewerSeat, view.lastPlaySeat)
-  ) {
-    const winMove = legalMoves.find((m) => m.length === hand.length);
-    if (winMove) return buildUnoPlayDecision(winMove);
-    const teammate = view.seats[view.lastPlaySeat];
-    if (teammate.handCount <= 3 || (beatTarget && beatTarget.bombTier >= 1)) {
-      return { type: "pass" };
-    }
-  }
-
-  const policy = conservative ? DEFAULT_MEDIUM_AI_POLICY : getPolicyForView(view, options);
-  const scrambleJitter = !conservative && options?.samplePolicy !== false && fx.troublemaker !== null;
-
-  let bestMove: Card[] | null = null;
-  let bestScore = -Infinity;
-
-  for (const move of legalMoves) {
-    const cls = validateUnoPlay(move, unoCtx);
-    if (!cls.ok) continue;
-
-    const moveIds = new Set<string>(move.map((c) => c.id));
-    const remaining = hand.filter((c) => !moveIds.has(c.id));
-    if (remaining.length === 0) {
-      return buildUnoPlayDecision(move);
-    }
-
-    if (
-      isDoubleReceiveFirst &&
-      view.doubleReceive &&
-      cls.mode !== "uno_action" &&
-      cls.combo.bombTier === 0
-    ) {
-      const hasFollow = hasAnyUnoLegalMove(remaining, {
-        ...unoCtx,
-        beatTarget: view.doubleReceive.baseCombo,
-      });
-      if (!hasFollow) continue;
-    }
-
-    let score = 0;
-    if (cls.mode === "uno_action") {
-      const turnGain = estimateHandTurns(hand) - estimateHandTurns(remaining);
-      score = turnGain * 18 + 14;
-      if (cls.action === "draw2") {
-        score += nextIsEnemy ? 30 + (opponentDanger ? 22 : 0) : -32;
-      } else if (cls.action === "draw4") {
-        score += nextIsEnemy ? 22 + (opponentDanger ? 30 : 0) : -38;
-        if (isLead && hand.length > 8 && !opponentDanger) score -= 18;
-      } else if (cls.action === "skip") {
-        score += nextIsEnemy ? 24 + (view.seats[nextSeatInOrder].handCount <= 4 ? 24 : 0) : -30;
-      } else if (cls.action === "reverse") {
-        // Flipping shifts turn to prevSeatInOrder: great if prev is teammate or next is enemy with low cards!
-        score += !prevIsEnemy ? 26 : nextIsEnemy && view.seats[nextSeatInOrder].handCount <= 4 ? 18 : 6;
-      }
-      if (!isLead && beatTarget && beatTarget.mainRank >= 14) {
-        score += 18; // Breaking high card with action card is high value!
-      }
-    } else if (cls.mode === "uno_pure") {
-      const turnGain = estimateHandTurns(hand) - estimateHandTurns(remaining);
-      score = turnGain * 24 + move.length * 6.5;
-      if (!isLead && beatTarget && beatTarget.mainRank >= 14) {
-        // Crushing an Ace/2 with a cheap color-matched UNO card is huge!
-        score += 24 - cls.combo.mainRank * 0.8;
-      } else {
-        score -= cls.combo.mainRank * 0.9;
-      }
-      if (cls.extracted) {
-        // Shedding messy non-consecutive UNO cards via 1-to-1 match is great tempo
-        score += 12;
-      }
-    } else {
-      const base = scoreMove(hand, move, cls.combo, view, isLead, conservative);
-      const features = extractMoveFeatures(hand, move, cls.combo, view);
-      score = policyScore(base, features, policy);
-      if (cls.cancelsReverse && nextIsEnemy) score += 16;
-    }
-
-    if (scrambleJitter) {
-      score += (rng() - 0.5) * 18;
-    } else if (!conservative && options?.samplePolicy !== false) {
-      score += (rng() - 0.5) * 3.5;
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = move;
-    }
-  }
-
-  if (!bestMove) {
-    return isLead
-      ? buildUnoPlayDecision([sortCardsAsc(hand)[0]!])
-      : { type: "pass" };
-  }
-
-  if (!isLead && !isDoubleReceiveSecond) {
-    // Passing in UNO draws +1 card, so AI is more proactive than classic DDZ
-    const passThreshold = conservative ? -18 : opponentDanger ? -72 : -34;
-    if (fx.zhangXuefeng !== null) {
-      if (!conservative && options?.samplePolicy !== false && bestScore < passThreshold) {
-        if (rng() < (fx.troublemaker !== null ? 0.25 : 0.12)) return { type: "pass" };
-      }
-      return buildUnoPlayDecision(bestMove);
-    }
-    if (bestScore < passThreshold) {
-      return { type: "pass" };
-    }
-  }
-
-  return buildUnoPlayDecision(bestMove);
-}
-
 export function decideUnoSkipBomb(
   view: PlayerViewState,
   options?: AIDecisionOptions,
 ): UnoSkipBombDecision {
-  const rng = options?.rng ?? Math.random;
-  const conservative = options?.conservative ?? false;
-  const pending = view.pendingResolve;
-  if (!pending || pending.kind !== "uno_skip_counter" || pending.responderSeat !== view.viewerSeat) {
-    return { action: "pass", delayMs: 0 };
-  }
-
-  const delayMs = Math.round(700 + rng() * 550);
-  if (conservative || isSameTeam(view, view.viewerSeat, pending.sourceSeat)) {
-    return { action: "pass", delayMs: 360 };
-  }
-
-  const playable = getPlayableHandCards(
-    view.myHand,
-    view.seats[view.viewerSeat].statusEffects.dayunTruck?.dyingCardIds,
-  );
-  const bombs = findBombsAndRockets(playable);
-  if (bombs.length === 0) {
-    return { action: "pass", delayMs: 300 };
-  }
-
-  const sourceCount = view.seats[pending.sourceSeat].handCount;
-  const myCount = view.myHand.length;
-  // Prefer smallest 4-bomb over rocket unless we can win right away or opponent has <= 3 cards
-  const chosen = bombs[0]!;
-  const isRocket = chosen.length === 2;
-  const canWinImmediately = myCount <= chosen.length;
-  const shouldBomb =
-    canWinImmediately ||
-    sourceCount <= 4 ||
-    (myCount <= 6 && !isRocket) ||
-    (!isRocket && bombs.length >= 2) ||
-    (!isRocket && rng() < 0.38);
-
-  if (shouldBomb) {
-    return { action: "bomb", cardIds: chosen.map((c) => c.id), delayMs };
-  }
-  return { action: "pass", delayMs: 420 };
+  return decideUnoSkipBombAction(view, options);
 }
 
 export function decideTurnAction(view: PlayerViewState, options?: AIDecisionOptions): TurnDecision {

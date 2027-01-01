@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  PLAYABLE_CHARACTER_IDS,
   STANDARD_UNO_DECK,
+  UNO_AI_POLICIES,
+  UNO_FEATURE_COUNT,
+  UNO_TRAINING_SUMMARY,
   canMatchPureUnoCards,
+  chooseUnoBlackDraw4Color,
   createGameState,
   decideBid,
   decideBluffChallenge,
@@ -17,6 +22,7 @@ import {
   dispatch,
   extractHighestWeightCombo,
   getCardById,
+  getUnoAIPolicy,
   projectStateForSeat,
   sanitizeEventsForSeat,
   verifyDeckConservation,
@@ -797,5 +803,69 @@ describe("UNO & Skill+UNO AI-vs-AI stress simulation", () => {
     for (let i = 1; i <= 50; i += 1) {
       runSimulatedMatch("skill_uno", 20000 + i * 193);
     }
+  });
+});
+
+describe("14-Style Dedicated UNO AI & 1,000-Match Iterated Policies", () => {
+  it("provides 14 distinct iterated UNO AI policies with 1,000-match training summary and non-collapsed style separation", () => {
+    expect(PLAYABLE_CHARACTER_IDS).toHaveLength(14);
+    expect(UNO_TRAINING_SUMMARY.totalMatches).toBe(1000);
+    expect(UNO_TRAINING_SUMMARY.iterations).toBe(10);
+    expect(UNO_TRAINING_SUMMARY.styles).toHaveLength(14);
+    expect(UNO_TRAINING_SUMMARY.benchmarkVsPriorWinRate).toBeGreaterThan(0.5);
+
+    const seenTags = new Set<string>();
+    const seenNames = new Set<string>();
+    for (const id of PLAYABLE_CHARACTER_IDS) {
+      const pol = getUnoAIPolicy(id);
+      expect(pol.styleId).toBe(id);
+      expect(pol.version).toBeGreaterThan(1);
+      expect(pol.weights).toHaveLength(UNO_FEATURE_COUNT);
+      for (const w of pol.weights) expect(Number.isFinite(w)).toBe(true);
+      seenTags.add(pol.styleTag);
+      seenNames.add(pol.styleNameZh);
+    }
+    expect(seenTags.size).toBe(14);
+    expect(seenNames.size).toBe(14);
+
+    // Ensure all 14 styles remain genuinely distinct after iteration
+    let minDist = Infinity;
+    for (let i = 0; i < PLAYABLE_CHARACTER_IDS.length; i += 1) {
+      for (let j = i + 1; j < PLAYABLE_CHARACTER_IDS.length; j += 1) {
+        const a = UNO_AI_POLICIES[PLAYABLE_CHARACTER_IDS[i]!].weights;
+        const b = UNO_AI_POLICIES[PLAYABLE_CHARACTER_IDS[j]!].weights;
+        let sq = 0;
+        for (let k = 0; k < UNO_FEATURE_COUNT; k += 1) {
+          const d = a[k]! - b[k]!;
+          sq += d * d;
+        }
+        minDist = Math.min(minDist, Math.sqrt(sq));
+      }
+    }
+    expect(minDist).toBeGreaterThan(0.5);
+  });
+
+  it("adapts Black +4 color declaration to style color-starvation weight using public discard info only", () => {
+    const state = setupUnoTurnPlay({ seed: 303 });
+    // Seat 0 has 1 red card and 1 blue card remaining, while 12 blue cards are already in the public discard pile
+    const remaining = [c("UNO-R-5-1"), c("UNO-B-5-1")];
+    state.discardPile = [
+      c("S-3"),
+      c("S-4"),
+      c("S-5"),
+      c("S-6"),
+      c("S-7"),
+      c("S-8"),
+      c("S-9"),
+      c("S-10"),
+      c("UNO-B-1-1"),
+      c("UNO-B-2-1"),
+      c("UNO-B-3-1"),
+      c("UNO-B-4-1"),
+    ];
+    const view = projectStateForSeat(state, 0);
+    // Cold counter (joker_black) has high starveColorWeight -> picks depleted blue to starve opponents!
+    const blackPick = chooseUnoBlackDraw4Color(remaining, view, UNO_AI_POLICIES.joker_black);
+    expect(blackPick).toBe("blue");
   });
 });
