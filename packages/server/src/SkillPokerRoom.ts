@@ -121,7 +121,11 @@ export class SkillPokerRoom extends Room {
   private lastPropThrownAt: [number, number, number] = [0, 0, 0];
   private aiTacticalUsedRound: [number, number, number] = [0, 0, 0];
   private aiTacticalUsedMatch: [number, number, number] = [0, 0, 0];
+  private aiTableTacticalUsedRound = 0;
+  private aiPropsUsedRound: [number, number, number] = [0, 0, 0];
+  private aiTablePropsUsedRound = 0;
   private aiLastItemAt: [number, number, number] = [0, 0, 0];
+  private aiLastTableItemAt = 0;
 
   override onCreate(options: Partial<SkillPokerJoinOptions> & { config?: Partial<SkillPokerRoomConfig> }): void {
     this.roomConfig = {
@@ -627,6 +631,12 @@ export class SkillPokerRoom extends Room {
 
   private resetRoundBudgets(): void {
     this.aiTacticalUsedRound = [0, 0, 0];
+    this.aiTableTacticalUsedRound = 0;
+    this.aiPropsUsedRound = [0, 0, 0];
+    this.aiTablePropsUsedRound = 0;
+    if (this.gameState && this.gameState.roundNumber <= 1) {
+      this.aiTacticalUsedMatch = [0, 0, 0];
+    }
     for (const meta of this.seatMeta) {
       meta.turnBudgetUsedMs = 0;
       meta.matchBudgetUsedMs = 0;
@@ -1033,13 +1043,20 @@ export class SkillPokerRoom extends Room {
         // Real AI bots (never disconnected human auto-play) may spend chips to throw tactical items or props
         if (automated && !conservative && this.gameState.seats[seat].isAI) {
           const now = Date.now();
-          const cooldownMs = Math.min(5000, this.roomConfig.aiThinkDelayMs * 4);
-          if (now - this.aiLastItemAt[seat] >= cooldownMs) {
+          const seatCooldownMs = Math.min(22_000, this.roomConfig.aiThinkDelayMs * 16);
+          const tableCooldownMs = Math.min(15_000, this.roomConfig.aiThinkDelayMs * 11);
+          if (
+            now - this.aiLastItemAt[seat] >= seatCooldownMs &&
+            now - this.aiLastTableItemAt >= tableCooldownMs
+          ) {
             const preView = projectStateForSeat(this.gameState, seat);
             const itemAction = decideAIItemAction(preView, {
               conservative: false,
               tacticalUsedThisRound: this.aiTacticalUsedRound[seat],
               tacticalUsedThisMatch: this.aiTacticalUsedMatch[seat],
+              tableTacticalUsedThisRound: this.aiTableTacticalUsedRound,
+              propsUsedThisRound: this.aiPropsUsedRound[seat],
+              tablePropsUsedThisRound: this.aiTablePropsUsedRound,
             });
             if (itemAction !== null) {
               const itemRes =
@@ -1060,9 +1077,14 @@ export class SkillPokerRoom extends Room {
               if (itemRes.ok) {
                 this.gameState = itemRes.state;
                 this.aiLastItemAt[seat] = now;
+                this.aiLastTableItemAt = now;
                 if (itemAction.type === "use_tactical_item") {
                   this.aiTacticalUsedRound[seat] += 1;
                   this.aiTacticalUsedMatch[seat] += 1;
+                  this.aiTableTacticalUsedRound += 1;
+                } else {
+                  this.aiPropsUsedRound[seat] += 1;
+                  this.aiTablePropsUsedRound += 1;
                 }
                 this.broadcastState(itemRes.events);
                 const followDelay = Math.min(

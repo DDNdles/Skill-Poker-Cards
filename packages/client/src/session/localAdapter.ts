@@ -39,7 +39,8 @@ import type {
 
 const LOCAL_ACTION_TIMEOUT_MS = 30_000;
 const LOCAL_AI_STARTING_CHIPS = 4_000;
-const LOCAL_AI_ITEM_COOLDOWN_MS = 5_000;
+const LOCAL_AI_ITEM_COOLDOWN_MS = 22_000;
+const LOCAL_AI_TABLE_ITEM_COOLDOWN_MS = 15_000;
 
 function pickDistinctOpponents(hero: PlayableCharacterId): readonly [PlayableCharacterId, PlayableCharacterId] {
   const pool = PLAYABLE_CHARACTER_IDS.filter((id) => id !== hero);
@@ -67,7 +68,11 @@ export class LocalSessionAdapter implements GameSessionAdapter {
   private heroDraftStartedAt: number | null = null;
   private aiTacticalUsedRound: [number, number, number] = [0, 0, 0];
   private aiTacticalUsedMatch: [number, number, number] = [0, 0, 0];
+  private aiTableTacticalUsedRound = 0;
+  private aiPropsUsedRound: [number, number, number] = [0, 0, 0];
+  private aiTablePropsUsedRound = 0;
   private aiLastItemAt: [number, number, number] = [0, 0, 0];
+  private aiLastTableItemAt = 0;
   private disposed = false;
 
   async connect(options?: SessionConnectOptions): Promise<void> {
@@ -76,7 +81,11 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     this.heroDraftStartedAt = null;
     this.aiTacticalUsedRound = [0, 0, 0];
     this.aiTacticalUsedMatch = [0, 0, 0];
+    this.aiTableTacticalUsedRound = 0;
+    this.aiPropsUsedRound = [0, 0, 0];
+    this.aiTablePropsUsedRound = 0;
     this.aiLastItemAt = [0, 0, 0];
+    this.aiLastTableItemAt = 0;
     const hero: PlayableCharacterId = options?.characterId ?? "lahire";
     const [rightHero, leftHero] = pickDistinctOpponents(hero);
 
@@ -335,6 +344,9 @@ export class LocalSessionAdapter implements GameSessionAdapter {
       case "rematch": {
         this.heroDraftStartedAt = null;
         this.aiTacticalUsedRound = [0, 0, 0];
+        this.aiTableTacticalUsedRound = 0;
+        this.aiPropsUsedRound = [0, 0, 0];
+        this.aiTablePropsUsedRound = 0;
         result = engineDispatch(this.state, {
           type: "rematch",
           seed: (Date.now() ^ (Math.random() * 0xffffffff)) >>> 0,
@@ -359,6 +371,12 @@ export class LocalSessionAdapter implements GameSessionAdapter {
     if (result.events.some((ev) => ev.type === "DEALT")) {
       this.syncAISeatNames();
       this.aiTacticalUsedRound = [0, 0, 0];
+      this.aiTableTacticalUsedRound = 0;
+      this.aiPropsUsedRound = [0, 0, 0];
+      this.aiTablePropsUsedRound = 0;
+      if (this.state.roundNumber <= 1) {
+        this.aiTacticalUsedMatch = [0, 0, 0];
+      }
     }
     this.scheduleAndEmit(result.events);
     return { ok: true };
@@ -739,11 +757,17 @@ export class LocalSessionAdapter implements GameSessionAdapter {
             return;
           }
           const now = Date.now();
-          if (now - this.aiLastItemAt[seat] >= LOCAL_AI_ITEM_COOLDOWN_MS) {
+          if (
+            now - this.aiLastItemAt[seat] >= LOCAL_AI_ITEM_COOLDOWN_MS &&
+            now - this.aiLastTableItemAt >= LOCAL_AI_TABLE_ITEM_COOLDOWN_MS
+          ) {
             const preView = projectStateForSeat(this.state, seat);
             const itemAction = decideAIItemAction(preView, {
               tacticalUsedThisRound: this.aiTacticalUsedRound[seat],
               tacticalUsedThisMatch: this.aiTacticalUsedMatch[seat],
+              tableTacticalUsedThisRound: this.aiTableTacticalUsedRound,
+              propsUsedThisRound: this.aiPropsUsedRound[seat],
+              tablePropsUsedThisRound: this.aiTablePropsUsedRound,
             });
             if (itemAction !== null) {
               const itemRes =
@@ -764,9 +788,14 @@ export class LocalSessionAdapter implements GameSessionAdapter {
               if (itemRes.ok) {
                 this.state = itemRes.state;
                 this.aiLastItemAt[seat] = now;
+                this.aiLastTableItemAt = now;
                 if (itemAction.type === "use_tactical_item") {
                   this.aiTacticalUsedRound[seat] += 1;
                   this.aiTacticalUsedMatch[seat] += 1;
+                  this.aiTableTacticalUsedRound += 1;
+                } else {
+                  this.aiPropsUsedRound[seat] += 1;
+                  this.aiTablePropsUsedRound += 1;
                 }
                 this.emit(itemRes.events);
                 const followDelay = itemAction.type === "use_tactical_item" ? 900 : 650;

@@ -169,7 +169,7 @@ describe("tactical shop items (战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼)", 
     expect(evDirect && evDirect.type === "PROP_THROWN" && evDirect.cost).toBe(10);
   });
 
-  it("decideAIItemAction spends AI chips on tactical items / props against opponents and skips conservative auto-play", () => {
+  it("decideAIItemAction stays restrained in opening turns, respects round/table caps, avoids debuff stacking, and skips conservative auto-play", () => {
     const state = setupTurnPlay(31);
     state.seats[1].score = 4000;
     state.seats[1].itemInventory = {
@@ -180,10 +180,18 @@ describe("tactical shop items (战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼)", 
       egg: 0,
       cappuccino: 0,
     };
+
+    // Opening hand (opponent has 20 cards, 0 discards): neither tactical items nor props fire
+    const v1Opening = projectStateForSeat(state, 1);
+    expect(decideAIItemAction(v1Opening, { rng: () => 0.005 })).toBeNull();
+
+    // Advance into mid-round: landlord down to 8 cards with 8 discarded cards
+    const discarded = state.seats[0].hand.splice(0, 12);
+    state.discardPile.push(...discarded);
     const v1 = projectStateForSeat(state, 1);
 
     // Conservative mode (disconnected human auto-play) never spends chips
-    expect(decideAIItemAction(v1, { conservative: true, rng: () => 0.01 })).toBeNull();
+    expect(decideAIItemAction(v1, { conservative: true, rng: () => 0.005 })).toBeNull();
 
     // With low rng roll, AI farmer chooses a tactical item targeting the landlord (seat 0), never teammate (seat 2)
     const tacDecision = decideAIItemAction(v1, { rng: () => 0.01 });
@@ -191,13 +199,40 @@ describe("tactical shop items (战争迷雾 / 大运 / 张雪峰 / 捣蛋鬼)", 
     expect(tacDecision?.type).toBe("use_tactical_item");
     expect(tacDecision?.targetSeat).toBe(0);
 
-    // When AI is out of chips for tactical items (score=20), it falls back to prop (cappuccino/egg)
+    // Table-wide per-round tactical cap (default 1) prevents a second AI from piling on another tactical item
+    expect(
+      decideAIItemAction(v1, {
+        tableTacticalUsedThisRound: 1,
+        tablePropsUsedThisRound: 1,
+        rng: () => 0.005,
+      }),
+    ).toBeNull();
+
+    // Already-debuffed target is never stacked with a second tactical item
+    state.seats[0].statusEffects.fogOfWar = {
+      turnsLeft: 2,
+      revealedCardIds: [],
+      hintLocked: false,
+      sourceSeat: 2,
+    };
+    const v1Debuffed = projectStateForSeat(state, 1);
+    expect(
+      decideAIItemAction(v1Debuffed, { tablePropsUsedThisRound: 1, rng: () => 0.005 }),
+    ).toBeNull();
+    state.seats[0].statusEffects.fogOfWar = null;
+
+    // When AI is out of chips for tactical items (score=20), prop rate is restrained (0.05 stays quiet, 0.01 throws prop)
     state.seats[1].score = 20;
     const v1Low = projectStateForSeat(state, 1);
-    const propDecision = decideAIItemAction(v1Low, { rng: () => 0.05 });
+    expect(decideAIItemAction(v1Low, { rng: () => 0.05 })).toBeNull();
+    const propDecision = decideAIItemAction(v1Low, { rng: () => 0.01 });
     expect(propDecision).not.toBeNull();
     expect(propDecision?.type).toBe("throw_prop");
     expect(propDecision?.targetSeat).toBe(0);
+
+    // Per-round / table-wide prop cap stops repeat egg/cappuccino spam in the same round
+    expect(decideAIItemAction(v1Low, { propsUsedThisRound: 1, rng: () => 0.005 })).toBeNull();
+    expect(decideAIItemAction(v1Low, { tablePropsUsedThisRound: 1, rng: () => 0.005 })).toBeNull();
   });
 
   it("rejects using items without stock or targeting self", () => {

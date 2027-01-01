@@ -2120,14 +2120,21 @@ export type AIItemDecision =
 export interface AIItemDecisionOptions extends AIDecisionOptions {
   readonly tacticalUsedThisRound?: number;
   readonly tacticalUsedThisMatch?: number;
+  readonly tableTacticalUsedThisRound?: number;
+  readonly propsUsedThisRound?: number;
+  readonly tablePropsUsedThisRound?: number;
   readonly maxTacticalPerRound?: number;
   readonly maxTacticalPerMatch?: number;
+  readonly maxTableTacticalPerRound?: number;
+  readonly maxPropsPerRound?: number;
+  readonly maxTablePropsPerRound?: number;
 }
 
 /**
  * Decides whether an AI bot should spend chips (or warehouse stock) to throw a tactical item
  * or fun interaction prop (egg / cappuccino) at an opponent during `turn_play`.
  * Never triggers in `conservative` (disconnected human auto-play) mode and never targets teammates.
+ * Kept intentionally restrained so tactical debuffs and eggs remain occasional highlights rather than spam.
  */
 export function decideAIItemAction(
   view: PlayerViewState,
@@ -2157,52 +2164,62 @@ export function decideAIItemAction(
 
   const usedRound = options?.tacticalUsedThisRound ?? 0;
   const usedMatch = options?.tacticalUsedThisMatch ?? 0;
+  const tableUsedRound = options?.tableTacticalUsedThisRound ?? 0;
   const maxRound = options?.maxTacticalPerRound ?? 1;
-  const maxMatch = options?.maxTacticalPerMatch ?? 3;
+  const maxMatch = options?.maxTacticalPerMatch ?? 2;
+  const maxTableRound = options?.maxTableTacticalPerRound ?? 1;
 
-  // 1) Tactical items (consume chips if out of stock, capped per round/match so gameplay stays fun)
-  if (usedRound < maxRound && usedMatch < maxMatch && activeDebuffCount < 2) {
+  // 1) Tactical items: only when an opponent is genuinely threatening (<= 12 cards),
+  // not already debuffed, round has progressed past opening hands, and AI isn't about to win.
+  const pastOpening = view.discardCards.length >= 6 || primaryTarget.handCount <= 8;
+  if (
+    usedRound < maxRound &&
+    usedMatch < maxMatch &&
+    tableUsedRound < maxTableRound &&
+    activeDebuffCount === 0 &&
+    mySeat.handCount > 2 &&
+    primaryTarget.handCount <= 12 &&
+    pastOpening
+  ) {
     const canUse = (item: TacticalItemId): boolean =>
       (view.myItemInventory[item] ?? 0) > 0 || mySeat.score >= TACTICAL_ITEM_DEFINITIONS[item].price;
 
     const weighted: Array<{ item: TacticalItemId; weight: number }> = [];
-    if (fx.zhangXuefeng === null && canUse("zhang_xuefeng")) {
+    if (fx.zhangXuefeng === null && primaryTarget.handCount <= 9 && canUse("zhang_xuefeng")) {
       weighted.push({
         item: "zhang_xuefeng",
-        weight: primaryTarget.handCount <= 7 ? 3.2 : 1.1,
+        weight: primaryTarget.handCount <= 6 ? 3.0 : 1.3,
       });
     }
     if (fx.dayunTruck === null && primaryTarget.handCount >= 3 && canUse("dayun_truck")) {
       weighted.push({
         item: "dayun_truck",
-        weight: primaryTarget.handCount <= 10 ? 2.8 : 1.9,
+        weight: primaryTarget.handCount <= 9 ? 2.6 : 1.7,
       });
     }
     if (fx.fogOfWar === null && primaryTarget.handCount >= 4 && canUse("fog_of_war")) {
       weighted.push({
         item: "fog_of_war",
-        weight: primaryTarget.handCount >= 6 ? 2.2 : 1.2,
+        weight: primaryTarget.handCount >= 6 ? 2.1 : 1.1,
       });
     }
     if (fx.troublemaker === null && primaryTarget.handCount >= 5 && canUse("troublemaker")) {
       weighted.push({
         item: "troublemaker",
-        weight: primaryTarget.handCount >= 8 ? 2.0 : 1.0,
+        weight: primaryTarget.handCount >= 8 ? 1.8 : 1.0,
       });
     }
 
     if (weighted.length > 0) {
       const personality = getPersonality(view);
-      // Higher chance as the opponent gets closer to winning
+      // Restrained per-turn probability (~25%-35% total chance across a full round)
       const baseChance =
-        primaryTarget.handCount <= 5
-          ? 0.42
-          : primaryTarget.handCount <= 10
-            ? 0.28
-            : primaryTarget.handCount <= 15
-              ? 0.18
-              : 0.1;
-      const triggerChance = Math.max(0.06, Math.min(0.65, baseChance + personality.risk * 0.08));
+        primaryTarget.handCount <= 4
+          ? 0.11
+          : primaryTarget.handCount <= 8
+            ? 0.065
+            : 0.03;
+      const triggerChance = Math.max(0.02, Math.min(0.15, baseChance + personality.risk * 0.025));
       if (rng() < triggerChance) {
         const totalWeight = weighted.reduce((sum, x) => sum + x.weight, 0);
         let roll = rng() * totalWeight;
@@ -2223,18 +2240,25 @@ export function decideAIItemAction(
     }
   }
 
-  // 2) Lighthearted interaction props (egg / cappuccino)
-  const propRoll = rng();
-  if (propRoll < 0.16) {
-    const target = opponents[Math.floor(rng() * opponents.length)] ?? primaryTarget;
-    const canAffordCap =
-      (view.myItemInventory.cappuccino ?? 0) > 0 || mySeat.score >= TABLE_PROP_COSTS.cappuccino;
-    const prop: TablePropKind = canAffordCap && rng() < 0.52 ? "cappuccino" : "egg";
-    return {
-      type: "throw_prop",
-      targetSeat: target.seat,
-      prop,
-    };
+  // 2) Lighthearted interaction props (egg / cappuccino): rare, capped per round & table-wide
+  const propsUsedRound = options?.propsUsedThisRound ?? 0;
+  const tablePropsUsedRound = options?.tablePropsUsedThisRound ?? 0;
+  const maxPropsRound = options?.maxPropsPerRound ?? 1;
+  const maxTablePropsRound = options?.maxTablePropsPerRound ?? 1;
+  const hasActionYet = view.discardCards.length >= 4 || view.bombCount > 0 || view.rocketCount > 0;
+  if (propsUsedRound < maxPropsRound && tablePropsUsedRound < maxTablePropsRound && hasActionYet) {
+    const propChance = view.bombCount > 0 || view.rocketCount > 0 ? 0.04 : 0.022;
+    if (rng() < propChance) {
+      const target = opponents[Math.floor(rng() * opponents.length)] ?? primaryTarget;
+      const canAffordCap =
+        (view.myItemInventory.cappuccino ?? 0) > 0 || mySeat.score >= TABLE_PROP_COSTS.cappuccino;
+      const prop: TablePropKind = canAffordCap && rng() < 0.45 ? "cappuccino" : "egg";
+      return {
+        type: "throw_prop",
+        targetSeat: target.seat,
+        prop,
+      };
+    }
   }
 
   return null;
