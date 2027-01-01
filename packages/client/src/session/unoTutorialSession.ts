@@ -1,4 +1,5 @@
 import {
+  PLAYABLE_CHARACTER_IDS,
   STANDARD_DECK,
   STANDARD_UNO_DECK,
   createGameState,
@@ -113,14 +114,27 @@ const TUTORIAL_STEPS: readonly TutorialStepSpec[] = [
       {
         seat: 1,
         type: "pass",
-        note: "右家没有更大炸弹，连吃 6 张 UNO 罚牌！牌权直接归你！",
-        delayMs: 1180,
+        note: "右家没有更大炸弹，连吃 6 张 UNO 罚牌！吃到 + 牌的人成为新先手…",
+        delayMs: 1120,
+      },
+      {
+        seat: 1,
+        type: "play_cards",
+        cardIds: ["H-4"],
+        note: "右家先手打出 ♥4（红桃），轮到左家…",
+        delayMs: 920,
+      },
+      {
+        seat: 2,
+        type: "pass",
+        note: "左家过牌摸 1 张 UNO，现在轮到你应对 ♥4！",
+        delayMs: 820,
       },
     ],
   },
   {
     title: "反转转向：改变出牌顺序",
-    instruction: "你拿回了先手！打出高亮的「红反转」，桌沿方向光环会立即变红并翻转为顺时针，改由左家先接牌。",
+    instruction: "桌上 ♥4 对应红色！打出高亮的「红反转」，桌沿方向光环会立即变红并翻转为顺时针，改由左家先接牌。",
     expectedAction: "play",
     targetCardIds: ["UNO-R-REV-1"],
     wrongHint: "请选中高亮的「红反转」牌并点击「出牌」，感受顺时针转向！",
@@ -158,16 +172,32 @@ function mustCard(id: CardId): Card {
   return card;
 }
 
+function pickThreeRandomTutorialHeroes(): [
+  (typeof PLAYABLE_CHARACTER_IDS)[number],
+  (typeof PLAYABLE_CHARACTER_IDS)[number],
+  (typeof PLAYABLE_CHARACTER_IDS)[number],
+] {
+  const pool = [...PLAYABLE_CHARACTER_IDS];
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+  return [pool[0]!, pool[1]!, pool[2]!];
+}
+
 function buildCuratedTutorialState(playerName: string): GameState {
+  const [hero0, hero1, hero2] = pickThreeRandomTutorialHeroes();
   const state = createGameState({
     seed: 20260777,
     config: {
       ruleMode: "uno",
     },
     seats: [
-      { name: playerName || "我方", characterId: "lahire", score: 1000, isAI: false, connected: true, ready: true },
-      { name: "教学陪练甲", characterId: "caesar", score: 1000, isAI: true, connected: true, ready: true },
-      { name: "教学陪练乙", characterId: "s_q_pallas", score: 1000, isAI: true, connected: true, ready: true },
+      { name: playerName || "我方", characterId: hero0, score: 1000, isAI: false, connected: true, ready: true },
+      { name: "教学陪练甲", characterId: hero1, score: 1000, isAI: true, connected: true, ready: true },
+      { name: "教学陪练乙", characterId: hero2, score: 1000, isAI: true, connected: true, ready: true },
     ],
   });
 

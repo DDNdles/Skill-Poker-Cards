@@ -410,16 +410,16 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     expect(state.unoState?.pendingDrawKind).toBe("bomb");
     expect(state.currentSeat).toBe(0);
 
-    // A has no bigger bomb -> passes -> A draws 4 UNO cards (not 5!) and C gets free lead!
+    // A has no bigger bomb -> passes -> A draws 4 UNO cards (not 5!) and A (who ate +4) becomes free lead!
     const seat0Before = state.seats[0].hand.length;
     res = dispatch(state, { type: "pass", seat: 0 });
     expect(res.ok).toBe(true);
     state = res.state;
     expect(state.seats[0].hand.length).toBe(seat0Before + 4);
     expect(state.unoState?.pendingDraw).toBe(0);
-    expect(state.currentSeat).toBe(2);
+    expect(state.currentSeat).toBe(0);
 
-    // Scenario 2: A +2, B +2, C Bomb 7777, A counter-bombs 9999 -> B passes -> B eats +4, A leads!
+    // Scenario 2: A +2, B +2, C Bomb 7777, A counter-bombs 9999 -> B passes -> B eats +4 and B becomes free lead!
     let state2 = setupUnoTurnPlay({ seed: 555 });
     giveCardsToSeat(state2, 0, ["UNO-R-D2-1", "S-9", "H-9", "D-9", "C-9", "H-3"]);
     giveCardsToSeat(state2, 1, ["UNO-B-D2-1", "D-3"]);
@@ -443,15 +443,23 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     state2 = res.state;
     expect(state2.seats[1].hand.length).toBe(seat1Before + 4);
     expect(state2.unoState?.pendingDraw).toBe(0);
-    expect(state2.currentSeat).toBe(0);
+    expect(state2.currentSeat).toBe(1);
     expect(verifyDeckConservation(state2)).toEqual({ ok: true });
   });
 
-  it("allows Black +4 to declare a color/suit that persists after penalty acceptance and updates on +4 stacking", () => {
+  it("allows Black +4 to declare a color/suit while whoever eats + cards acts first, and randomizes pure UNO portraits", () => {
     let state = setupUnoTurnPlay({ seed: 901 });
-    giveCardsToSeat(state, 0, ["UNO-W-D4-1", "H-5", "C-5", "UNO-G-3-1"]);
+    // Pure UNO assigns 3 distinct randomized character portraits
+    const portraitsA = state.seats.map((s) => s.characterId);
+    expect(new Set(portraitsA).size).toBe(3);
+    const stateOtherSeed = setupUnoTurnPlay({ seed: 902 });
+    const portraitsB = stateOtherSeed.seats.map((s) => s.characterId);
+    expect(new Set(portraitsB).size).toBe(3);
+    expect(portraitsA).not.toEqual(portraitsB);
+
+    giveCardsToSeat(state, 0, ["UNO-W-D4-1", "H-5"]);
     giveCardsToSeat(state, 1, ["UNO-W-D4-2", "D-6"]);
-    giveCardsToSeat(state, 2, ["S-6", "D-9", "UNO-B-4-1"]);
+    giveCardsToSeat(state, 2, ["H-9", "C-5", "UNO-B-4-1"]);
 
     // Seat 0 leads Black +4 declaring Blue (♠)
     let res = dispatch(state, {
@@ -483,7 +491,7 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     expect(state.unoState?.tableActionColor).toBe("green");
     expect(state.currentSeat).toBe(2);
 
-    // Seat 2 accepts the +8 penalty -> draws 8 UNO cards, loses turn, +4 stays on table locked to Green (♣) for Seat 0!
+    // Seat 2 eats the +8 penalty -> draws 8 UNO cards AND acts immediately next (吃到+牌就是先手) under declared Green (♣)!
     const seat2Before = state.seats[2].hand.length;
     res = dispatch(state, { type: "pass", seat: 2 });
     expect(res.ok).toBe(true);
@@ -492,22 +500,22 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     expect(state.unoState?.pendingDraw).toBe(0);
     expect(state.unoState?.tableActionCard).toBe("draw4");
     expect(state.unoState?.tableActionColor).toBe("green");
-    expect(state.currentSeat).toBe(0);
+    expect(state.currentSeat).toBe(2);
     expect(state.lastPlaySeat).toBe(1);
     expect(verifyDeckConservation(state)).toEqual({ ok: true });
 
-    // Seat 0 CANNOT follow with Heart (red) poker card H-5
-    expect(dispatch(state, { type: "play_cards", seat: 0, cardIds: ["H-5"] }).ok).toBe(false);
+    // Seat 2 CANNOT follow with Heart (red) poker card H-9
+    expect(dispatch(state, { type: "play_cards", seat: 2, cardIds: ["H-9"] }).ok).toBe(false);
 
-    // Seat 0 CAN follow with Club (green) poker card C-5!
-    res = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["C-5"] });
+    // Seat 2 CAN follow with Club (green) poker card C-5!
+    res = dispatch(state, { type: "play_cards", seat: 2, cardIds: ["C-5"] });
     expect(res.ok).toBe(true);
     state = res.state;
     expect(state.unoState?.tableActionCard).toBeNull();
     expect(state.unoState?.tableActionColor).toBeNull();
     expect(verifyDeckConservation(state)).toEqual({ ok: true });
 
-    // Verify pass-to-clear conservation: Seat 0 leads +4 (yellow), Seat 1 takes +4, Seat 2 passes -> clears to Seat 0!
+    // Verify pass-to-clear conservation: Seat 0 leads +4 (yellow), Seat 1 eats +4 -> Seat 1 acts first, passes -> Seat 2 passes -> clears to Seat 0!
     let state2 = setupUnoTurnPlay({ seed: 902 });
     giveCardsToSeat(state2, 0, ["UNO-W-D4-1", "H-3"]);
     giveCardsToSeat(state2, 1, ["S-4"]);
@@ -518,6 +526,9 @@ describe("UNO pass draw, reshuffle & action cards", () => {
       cardIds: ["UNO-W-D4-1"],
       options: { unoChosenColor: "yellow" },
     }).state;
+    state2 = dispatch(state2, { type: "pass", seat: 1 }).state;
+    expect(state2.currentSeat).toBe(1);
+    expect(state2.unoState?.tableActionColor).toBe("yellow");
     state2 = dispatch(state2, { type: "pass", seat: 1 }).state;
     expect(state2.currentSeat).toBe(2);
     expect(state2.unoState?.tableActionColor).toBe("yellow");

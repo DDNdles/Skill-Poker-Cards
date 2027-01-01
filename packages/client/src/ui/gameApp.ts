@@ -1090,6 +1090,7 @@ export class SkillPokerApp {
     this.unoGuideBtn.hidden = true;
     this.closeTableItemBag();
     this.app.classList.remove("cut-mode");
+    this.vfx.setPureUnoMode(false);
     delete this.app.dataset.ruleMode;
     this.app.dataset.screen = "select";
     this.app.dataset.mode = "select";
@@ -1225,6 +1226,9 @@ export class SkillPokerApp {
 
   private handleGameEvents(events: readonly GameEvent[]): void {
     const hasBombEvent = events.some((ev) => ev.type === "BOMB_TRIGGERED");
+    const hasUnoReverseEvent = events.some(
+      (ev) => ev.type === "UNO_ACTION_PLAYED" && ev.action === "reverse",
+    );
     const hasHeavyFinishEvent = events.some(
       (ev) =>
         ev.type === "BOMB_TRIGGERED" ||
@@ -1576,6 +1580,8 @@ export class SkillPokerApp {
           break;
         }
         case "DIRECTION_REVERSED": {
+          // UNO Reverse has its own dedicated paper-cut vortex VFX; reserve playDirectionReversed for Red Joker only
+          if (hasUnoReverseEvent) break;
           const dirText = event.direction === 1 ? "逆时针" : "顺时针";
           this.vfx.playDirectionReversed(this.getRelativeSeatKey(event.seat), event.direction);
           this.showSeatBubbleByAbsoluteSeat(event.seat, dirText, 1400, true);
@@ -1841,7 +1847,13 @@ export class SkillPokerApp {
                 : event.action === "reverse"
                   ? `${colorZh}反转 · ${event.direction === 1 ? "逆时针" : "顺时针"}`
                   : `${colorZh}${actionZh}！`;
-          this.vfx.playUnoActionCue(cueText, side, color, event.action === "draw4" || event.pendingDraw >= 4);
+          if (event.action === "reverse") {
+            const revColor = color === "wild" ? "red" : color;
+            this.vfx.playUnoReverse(side, revColor, event.direction);
+            this.popElement(this.tableDirectionRing.querySelector<HTMLElement>("#table-direction-pill")!);
+          } else {
+            this.vfx.playUnoActionCue(cueText, side, color, event.action === "draw4" || event.pendingDraw >= 4);
+          }
           this.showSeatBubbleByAbsoluteSeat(event.seat, cueText, 1800, true);
           break;
         }
@@ -2003,6 +2015,7 @@ export class SkillPokerApp {
     if (this.app.dataset.screen !== this.screen) this.app.dataset.screen = this.screen;
     if (this.app.dataset.mode !== this.visualMode) this.app.dataset.mode = this.visualMode;
     if (this.app.dataset.ruleMode !== snapshot.ruleMode) this.app.dataset.ruleMode = snapshot.ruleMode;
+    this.vfx.setPureUnoMode(snapshot.ruleMode === "uno");
 
     const mySeatView = snapshot.seats[snapshot.viewerSeat];
     if (isPlayableCharacterId(mySeatView.characterId)) {

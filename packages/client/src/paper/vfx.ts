@@ -991,6 +991,11 @@ export class PaperVfxEngine {
   private rafId = 0;
   private lastTick = 0;
   private skillSpeed: SkillVfxSpeed = loadStoredSkillSpeed();
+  private pureUnoMode = false;
+
+  setPureUnoMode(enabled: boolean): void {
+    this.pureUnoMode = enabled;
+  }
 
   constructor(options: {
     readonly tableEl: HTMLElement;
@@ -1197,6 +1202,7 @@ export class PaperVfxEngine {
      HeroCutInBanner — Reusable P5 Ultimate (780-900ms) & Snap (460-540ms)
      -------------------------------------------------------------------------- */
   playHeroCutIn(spec: HeroCutInSpec): void {
+    if (this.pureUnoMode) return;
     PaperSound.playHeroStinger(spec.characterId, spec.side ?? "center");
     if (this.activeCutIn && this.activeCutIn.isConnected) {
       const prev = this.activeCutIn;
@@ -1407,8 +1413,8 @@ export class PaperVfxEngine {
     characterId?: CharacterId,
     side: VfxSeatSide = "player",
   ): void {
-    // ♠K David exclusive Harp Step-Straight spectacle!
-    if (kind === "straight" && characterId === "s_k_david") {
+    // ♠K David exclusive Harp Step-Straight spectacle (disabled in pure UNO mode)
+    if (!this.pureUnoMode && kind === "straight" && characterId === "s_k_david") {
       this.playDavidHarpStraight(cards, side);
       return;
     }
@@ -1788,25 +1794,35 @@ export class PaperVfxEngine {
       return;
     }
 
-    // bid === 5 or 6 -> P5 Snap Character Cut-In + Coral Red declaration + Light Table Shake
+    // bid === 5 or 6 -> P5 Snap Character Cut-In (or generic paper stamp in pure UNO mode)
     this.kickShake("light", side === "right" ? -1 : 1, 1);
 
-    this.playHeroCutIn({
-      characterId,
-      tier: "snap",
-      tone: "red",
-      kicker: `BID ${bid}× · ALL IN`,
-      titleTokens: [
-        { text: `${bid}×`, tone: "card", tilt: -6, scale: 1.15, mono: true },
-        { text: "·", tone: "ink", tilt: 4, scale: 0.85 },
-        { text: "抢", tone: "ink", tilt: 5, scale: 1.1 },
-        { text: "地", tone: "card", tilt: -3, scale: 1.1 },
-        { text: "主!!", tone: "red", tilt: 5, scale: 1.16 },
-      ],
-      side,
-      holdMs: 460,
-      scaleWithSkillSpeed: false,
-    });
+    if (this.pureUnoMode) {
+      const stamp = document.createElement("div");
+      stamp.className = "vfx-bid-stamp";
+      stamp.style.setProperty("--ax", `${ax}px`);
+      stamp.style.setProperty("--ay", `${ay}px`);
+      stamp.style.setProperty("--stamp-tilt", side === "left" ? "6deg" : "-6deg");
+      stamp.innerHTML = `<span class="vfx-bid-card bid-2">抢 ${bid}×!!</span>`;
+      this.mountNode(this.stampLayer, stamp, 980, 780);
+    } else {
+      this.playHeroCutIn({
+        characterId,
+        tier: "snap",
+        tone: "red",
+        kicker: `BID ${bid}× · ALL IN`,
+        titleTokens: [
+          { text: `${bid}×`, tone: "card", tilt: -6, scale: 1.15, mono: true },
+          { text: "·", tone: "ink", tilt: 4, scale: 0.85 },
+          { text: "抢", tone: "ink", tilt: 5, scale: 1.1 },
+          { text: "地", tone: "card", tilt: -3, scale: 1.1 },
+          { text: "主!!", tone: "red", tilt: 5, scale: 1.16 },
+        ],
+        side,
+        holdMs: 460,
+        scaleWithSkillSpeed: false,
+      });
+    }
 
     this.canvas.emitCardstockBurst(ax, ay, 24, {
       speedMin: 220,
@@ -1822,27 +1838,42 @@ export class PaperVfxEngine {
   playLandlordDecided(side: VfxSeatSide, characterId: CharacterId, bid: number): void {
     // The landlord event already schedules its coronation cue in gameApp.
     const anchors = this.getAnchors();
-    const def = getCharacterDefinition(characterId);
-
     this.kickShake("light", 1, -1);
 
-    // 1. P5 Landlord Coronation Banner
-    this.playHeroCutIn({
-      characterId,
-      tier: "ultimate",
-      tone: "red",
-      kicker: `LANDLORD · ${bid} 分登基`,
-      titleTokens: [
-        { text: "LANDLORD", tone: "ink", tilt: -5, mono: true },
-        { text: "·", tone: "card", tilt: 3, scale: 0.85 },
-        { text: "地主", tone: "card", tilt: 4, scale: 1.12 },
-        { text: "加冕", tone: "blue", tilt: -4, scale: 1.14 },
-      ],
-      subtitle: `${def.cardCode} ${def.nameZh} 执掌三张底牌`,
-      motifSvg: `<svg viewBox="0 0 102 78" color="${PALETTE.card}" aria-hidden="true"><use href="#crown"/></svg>`,
-      holdMs: 560,
-      scaleWithSkillSpeed: false,
-    });
+    if (this.pureUnoMode) {
+      // Pure UNO mode: festive paper-cut crown coronation stamp with ZERO hero portrait / hero stinger
+      const stamp = document.createElement("div");
+      stamp.className = "vfx-uno-landlord-stamp";
+      stamp.style.setProperty("--ax", `${anchors.centerX}px`);
+      stamp.style.setProperty("--ay", `${anchors.centerY - anchors.mat.height * 0.08}px`);
+      stamp.innerHTML = `
+        <svg class="vfx-uno-crown-svg" viewBox="0 0 102 78" color="${PALETTE.red}" aria-hidden="true"><use href="#crown"/></svg>
+        <div class="vfx-uno-landlord-body">
+          <em>LANDLORD · ${bid}×</em>
+          <strong>地主加冕 · 执掌底牌</strong>
+        </div>
+      `;
+      this.mountNode(this.stampLayer, stamp, 1380, 1120);
+    } else {
+      const def = getCharacterDefinition(characterId);
+      // 1. P5 Landlord Coronation Banner
+      this.playHeroCutIn({
+        characterId,
+        tier: "ultimate",
+        tone: "red",
+        kicker: `LANDLORD · ${bid} 分登基`,
+        titleTokens: [
+          { text: "LANDLORD", tone: "ink", tilt: -5, mono: true },
+          { text: "·", tone: "card", tilt: 3, scale: 0.85 },
+          { text: "地主", tone: "card", tilt: 4, scale: 1.12 },
+          { text: "加冕", tone: "blue", tilt: -4, scale: 1.14 },
+        ],
+        subtitle: `${def.cardCode} ${def.nameZh} 执掌三张底牌`,
+        motifSvg: `<svg viewBox="0 0 102 78" color="${PALETTE.card}" aria-hidden="true"><use href="#crown"/></svg>`,
+        holdMs: 560,
+        scaleWithSkillSpeed: false,
+      });
+    }
 
     // 2. Paper-fan confetti burst at center for the 3 bottom cards
     this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 34, {
@@ -3432,6 +3463,77 @@ export class PaperVfxEngine {
         });
       }
     }
+  }
+
+  playUnoReverse(
+    side: VfxSeatSide,
+    color: Exclude<UnoColor, "wild">,
+    direction: 1 | -1,
+  ): void {
+    PaperSound.playUnoReverse(side, direction);
+    const anchors = this.getAnchors();
+    const isCcw = direction === 1;
+    const themeMap: Record<
+      Exclude<UnoColor, "wild">,
+      { readonly main: string; readonly dark: string; readonly ink: string; readonly particles: readonly string[] }
+    > = {
+      red: { main: "#D63B2F", dark: "#8E1F18", ink: "#FDFDFB", particles: ["#D63B2F", "#FFE88A", "#FDFDFB"] },
+      yellow: { main: "#E7A814", dark: "#996A04", ink: "#1B1C1E", particles: ["#E7A814", "#FDFDFB", "#1B1C1E"] },
+      blue: { main: "#2457B2", dark: "#153673", ink: "#FDFDFB", particles: ["#2457B2", "#A4C9B8", "#FDFDFB"] },
+      green: { main: "#1E8855", dark: "#105534", ink: "#FDFDFB", particles: ["#1E8855", "#A4C9B8", "#FDFDFB"] },
+    };
+    const palette = themeMap[color];
+    const colorZh = color === "red" ? "红" : color === "yellow" ? "黄" : color === "blue" ? "蓝" : "绿";
+    const dirLabel = isCcw ? "逆时针 ↺" : "顺时针 ↻";
+
+    // Bespoke Origami Double-Ribbon Paper Vortex + Spinning UNO Reverse Diamond
+    const vortex = document.createElement("div");
+    vortex.className = `vfx-uno-reverse-vortex${isCcw ? " is-ccw" : " is-cw"}`;
+    vortex.style.setProperty("--ax", `${anchors.centerX}px`);
+    vortex.style.setProperty("--ay", `${anchors.centerY}px`);
+    vortex.innerHTML = `
+      <svg class="vfx-uno-rev-ribbons" viewBox="0 0 280 280" aria-hidden="true">
+        <g ${isCcw ? "" : 'transform="translate(280 0) scale(-1 1)"'}>
+          <path d="M236 124A98 98 0 0 0 70 68L54 44L42 108L108 102L91 84A70 70 0 0 1 208 126Z" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M230 124A92 92 0 0 0 74 72L61 54L51 101L98 97L85 83A74 74 0 0 1 211 126Z" fill="${palette.main}" stroke="${palette.dark}" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M219 124A82 82 0 0 0 80 78" fill="none" stroke="#FDFDFB" stroke-width="2.4" stroke-dasharray="7 6" stroke-linecap="round" opacity=".88"/>
+          <path d="M44 156A98 98 0 0 0 210 212L226 236L238 172L172 178L189 196A70 70 0 0 1 72 154Z" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="4" stroke-linejoin="round"/>
+          <path d="M50 156A92 92 0 0 0 206 208L219 226L229 179L182 183L195 197A74 74 0 0 1 69 154Z" fill="${palette.main}" stroke="${palette.dark}" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M61 156A82 82 0 0 0 200 202" fill="none" stroke="#FDFDFB" stroke-width="2.4" stroke-dasharray="7 6" stroke-linecap="round" opacity=".88"/>
+        </g>
+        <g class="vfx-uno-rev-diamond">
+          <rect x="103" y="103" width="74" height="74" rx="14" transform="rotate(45 140 140)" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="4"/>
+          <rect x="109" y="109" width="62" height="62" rx="10" transform="rotate(45 140 140)" fill="${palette.main}" stroke="${palette.dark}" stroke-width="2"/>
+          <g transform="translate(140 140) rotate(-22)">
+            <path d="M-20 -7L5 -26V-14H20V-1H5V11Z" fill="${palette.ink}"/>
+            <path d="M20 7L-5 26V14H-20V1H-5V-11Z" fill="${palette.ink}"/>
+          </g>
+        </g>
+      </svg>
+    `;
+    this.mountNode(this.fxLayer, vortex, 1080, 860);
+
+    if (!this.reduced.matches) {
+      this.kickShake("light", isCcw ? -1 : 1, 0.7);
+      this.canvas.emitCardstockBurst(anchors.centerX, anchors.centerY, 26, {
+        speedMin: 150,
+        speedMax: 440,
+        colors: palette.particles,
+        includeSuits: true,
+        sizeMin: 7,
+        sizeMax: 15,
+        lifeMin: 0.45,
+        lifeMax: 0.9,
+      });
+      this.wakeLoop();
+    }
+
+    const tag = document.createElement("div");
+    tag.className = `vfx-prop-tag vfx-uno-stamp is-uno-${color} is-heavy`;
+    tag.style.setProperty("--ax", `${anchors.centerX}px`);
+    tag.style.setProperty("--ay", `${Math.max(66, anchors.centerY - anchors.mat.height * 0.24)}px`);
+    tag.textContent = `${colorZh}反转 · ${dirLabel}`;
+    this.mountNode(this.stampLayer, tag, 1620, 1320);
   }
 
   playUnoActionCue(

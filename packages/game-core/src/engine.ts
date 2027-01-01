@@ -777,6 +777,22 @@ function dealRoundInternal(
   state.multiplier = 1;
   state.settlement = null;
 
+  if (!skillsEnabled && !options.isRedeal) {
+    // Pure UNO mode: randomize 3 distinct character portraits from all 14 Paris-Canon heroes each round
+    const pool = [...PLAYABLE_CHARACTER_IDS];
+    for (let i = pool.length - 1; i > 0; i -= 1) {
+      const [nextRng, randVal] = nextRandom(state.rngState);
+      state.rngState = nextRng;
+      const j = Math.floor(randVal * (i + 1));
+      const tmp = pool[i]!;
+      pool[i] = pool[j]!;
+      pool[j] = tmp;
+    }
+    state.seats[0].characterId = pool[0]!;
+    state.seats[1].characterId = pool[1]!;
+    state.seats[2].characterId = pool[2]!;
+  }
+
   for (const seat of state.seats) {
     seat.skillState = skillsEnabled ? createInitialSkillState(seat.characterId) : { kind: "none" };
     seat.statusEffects = createEmptySeatStatusEffects();
@@ -1404,7 +1420,6 @@ function resolveUnoPenaltyAcceptance(
   const declaredColor = wasDraw4WithColor ? unoState.tableActionColor : null;
   const draw4Card = wasDraw4WithColor ? state.tableCards[0] ?? null : null;
   const draw4Owner = state.lastPlaySeat;
-  const bombWinner = state.lastPlaySeat;
 
   drawUnoCardsForSeat(
     state,
@@ -1417,34 +1432,22 @@ function resolveUnoPenaltyAcceptance(
     triggerSkillHook(state, "onPass", seat, events);
   }
 
-  let nextSeatAfterPenalty =
-    wasBombPass && bombWinner !== null
-      ? bombWinner
-      : stepSeat(seat, state.turnDirection);
-  if (!wasBombPass) {
-    let guard = 0;
-    while (
-      draw4Owner !== null &&
-      nextSeatAfterPenalty !== draw4Owner &&
-      state.tableRuleState.lockedOutSeats.includes(nextSeatAfterPenalty) &&
-      guard < 3
-    ) {
-      nextSeatAfterPenalty = stepSeat(nextSeatAfterPenalty, state.turnDirection);
-      guard += 1;
-    }
-  }
+  // Rule: Whoever eats the '+' penalty cards becomes the lead (next active seat)!
+  // - For +2 or bomb-passed +N: trick clears and `seat` leads freely.
+  // - For Black +4 with declared color: `seat` acts immediately under the declared color/suit.
+  const nextSeatAfterPenalty: SeatIndex = seat;
 
   if (
     wasDraw4WithColor &&
     declaredColor &&
     draw4Card &&
     draw4Owner !== null &&
-    nextSeatAfterPenalty !== draw4Owner
+    seat !== draw4Owner
   ) {
     state.tableCards = [draw4Card];
     state.tableCombo = null;
     state.lastPlaySeat = draw4Owner;
-    state.passCount = 1;
+    state.passCount = 0;
     unoState.pendingDraw = 0;
     unoState.pendingDrawKind = null;
     unoState.tableActionCard = "draw4";

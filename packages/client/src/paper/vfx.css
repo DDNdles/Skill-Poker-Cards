@@ -1988,6 +1988,115 @@
   }
 }
 
+/* Bespoke Origami UNO Reverse Double-Ribbon Vortex & Pure-UNO Landlord Coronation */
+.vfx-uno-reverse-vortex {
+  position: absolute;
+  left: var(--ax, 50%);
+  top: var(--ay, 46%);
+  width: clamp(200px, calc(31 * var(--sh)), 290px);
+  height: clamp(200px, calc(31 * var(--sh)), 290px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(3px 6px 0 rgba(16, 24, 41, 0.36));
+  will-change: transform, opacity;
+}
+.vfx-uno-reverse-vortex .vfx-uno-rev-ribbons {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.vfx-uno-reverse-vortex.is-cw {
+  animation: vfx-uno-rev-spin-cw 980ms cubic-bezier(0.18, 1.24, 0.26, 1) forwards;
+}
+.vfx-uno-reverse-vortex.is-ccw {
+  animation: vfx-uno-rev-spin-ccw 980ms cubic-bezier(0.18, 1.24, 0.26, 1) forwards;
+}
+.vfx-uno-reverse-vortex .vfx-uno-rev-diamond {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vfx-uno-rev-diamond-flip 680ms cubic-bezier(0.22, 1.28, 0.32, 1) both;
+}
+.vfx-uno-reverse-vortex.is-out {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+@keyframes vfx-uno-rev-spin-cw {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.36) rotate(-170deg); }
+  26% { opacity: 1; transform: translate(-50%, -50%) scale(1.08) rotate(24deg); }
+  58% { opacity: 1; transform: translate(-50%, -50%) scale(0.98) rotate(168deg); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1.04) rotate(192deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.26) rotate(230deg); }
+}
+@keyframes vfx-uno-rev-spin-ccw {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.36) rotate(170deg); }
+  26% { opacity: 1; transform: translate(-50%, -50%) scale(1.08) rotate(-24deg); }
+  58% { opacity: 1; transform: translate(-50%, -50%) scale(0.98) rotate(-168deg); }
+  82% { opacity: 1; transform: translate(-50%, -50%) scale(1.04) rotate(-192deg); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.26) rotate(-230deg); }
+}
+@keyframes vfx-uno-rev-diamond-flip {
+  0% { transform: scale(0.4) rotate(0deg); }
+  45% { transform: scale(1.16) rotate(190deg); }
+  100% { transform: scale(1) rotate(180deg); }
+}
+
+.vfx-uno-landlord-stamp {
+  position: absolute;
+  left: var(--ax, 50%);
+  top: var(--ay, 42%);
+  transform: translate(-50%, -50%) rotate(-3deg);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 22px 10px 14px;
+  background: var(--card);
+  color: var(--ink);
+  border: 3px solid var(--red);
+  box-shadow: 5px 6px 0 var(--blue);
+  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
+  pointer-events: none;
+  animation: vfx-pass-slam 240ms cubic-bezier(0.14, 1.32, 0.24, 1) both;
+}
+.vfx-uno-landlord-stamp.is-out {
+  animation: vfx-pass-whip 180ms ease-in forwards;
+}
+.vfx-uno-crown-svg {
+  width: clamp(36px, calc(5.5 * var(--sh)), 54px);
+  height: clamp(28px, calc(4.2 * var(--sh)), 42px);
+  flex: none;
+  filter: url(#die);
+}
+.vfx-uno-landlord-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vfx-uno-landlord-body em {
+  font-style: normal;
+  font: 900 clamp(10px, calc(1.3 * var(--sh)), 12px)/1 var(--mono);
+  letter-spacing: 0.12em;
+  color: var(--red);
+}
+.vfx-uno-landlord-body strong {
+  font: 1000 clamp(17px, calc(2.4 * var(--sh)), 24px)/1.1 var(--display);
+  color: var(--blue);
+  letter-spacing: 0.04em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vfx-uno-reverse-vortex,
+  .vfx-uno-reverse-vortex .vfx-uno-rev-diamond,
+  .vfx-uno-landlord-stamp {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  .vfx-uno-reverse-vortex.is-out,
+  .vfx-uno-landlord-stamp.is-out {
+    opacity: 0 !important;
+    transition: opacity 80ms linear !important;
+  }
+}
+
 /* Responsive polish for 1280x720 and compact mobile landscape screens */
 @media (max-width: 900px) and (orientation: landscape), (max-height: 520px), (orientation: portrait) and (max-width: 768px) {
   .vfx-cutin {

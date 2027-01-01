@@ -694,7 +694,7 @@
                 </li>
                 <li>
                   <span class="uno-act-badge c-ink">+2 / +4</span>
-                  <div><strong>叠加或炸弹顺位传牌</strong>：面临 +N 惩罚只能叠 +2/+4 或出炸弹（禁跳过/反转）。出炸弹视为跳过惩罚并将累计 +N <strong>顺位传给下家</strong>：例 <em>A+2 → B+2 → C 炸弹</em>，A 炸不过则 A 抽 4 张，A 反炸则 B 抽 4 张。</div>
+                  <div><strong>叠加或炸弹顺位传牌 · 吃牌者先手</strong>：面临 +N 惩罚只能叠 +2/+4 或出炸弹（禁跳过/反转）。出炸弹将累计 +N <strong>顺位传给下家</strong>：例 <em>A+2 → B+2 → C 炸弹</em>，A 炸不过则 A 抽 4 张，A 反炸则 B 抽 4 张；<strong>吃到 + 牌的人成为新先手</strong>（吃黑 +4 时须按指定花色起手）。</div>
                 </li>
                 <li>
                   <span class="uno-act-badge c-green">停 / 反</span>
@@ -888,12 +888,12 @@
         </div>
         <div id="table-direction-ring" class="table-direction-ring" data-dir="1" aria-hidden="true" hidden>
           <svg viewBox="0 0 1000 420" preserveAspectRatio="none">
-            <rect class="dir-track" x="48" y="34" width="904" height="352" rx="46" fill="none" stroke-width="5" stroke-dasharray="16 14"/>
+            <path class="dir-track" transform="translate(43 33) scale(.914 .843)" d="M162 4H838Q870 4 893 25L973 99Q996 120 996 148V272Q996 300 973 321L893 395Q870 416 838 416H162Q130 416 107 395L27 321Q4 300 4 272V148Q4 120 27 99L107 25Q130 4 162 4Z" fill="none" stroke-width="5.6" stroke-dasharray="18 15" stroke-linecap="round"/>
             <g class="dir-arrows">
-              <polygon points="500,19 476,34 500,49"/>
-              <polygon points="500,401 524,386 500,371"/>
-              <polygon points="967,210 952,186 937,210"/>
-              <polygon points="33,210 48,234 63,210"/>
+              <polygon points="500,22 476,36.4 500,50.8"/>
+              <polygon points="500,398.1 524,383.7 500,369.3"/>
+              <polygon points="967.7,210 953.3,186 938.9,210"/>
+              <polygon points="32.3,210 46.7,234 61.1,210"/>
             </g>
           </svg>
           <div class="dir-pill" id="table-direction-pill">

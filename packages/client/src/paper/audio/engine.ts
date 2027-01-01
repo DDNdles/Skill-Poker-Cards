@@ -220,6 +220,18 @@ export class PaperSoundEngine {
     this.play(won ? "round_win" : "round_loss", { seat, intensity: 1 });
   }
 
+  playUnoReverse(seat: AudioSeat = "center", direction: 1 | -1 = -1): void {
+    if (!this.context || !this.buses || !this.isEnabled) return;
+    const now = this.context.currentTime + 0.008;
+    // Crisp paper flip + directional swoosh + bright non-character 3-note chime
+    this.playAsset("book_flip", "sfx", seat, 0.48, now, 0.08, direction === -1 ? 1.14 : 0.94);
+    this.playAsset("prop_whoosh", "sfx", seat, 0.44, now + 0.025, 0.08, direction === -1 ? 1.18 : 0.88);
+    const notes = direction === -1 ? [659.25, 523.25, 783.99] : [523.25, 659.25, 880.0];
+    notes.forEach((freq, idx) => {
+      this.playInstrumentNote("vibes", freq, now + 0.04 + idx * 0.068, 0.34, 0.14, "stinger", seat);
+    });
+  }
+
   getDiagnostics(): AudioEngineDiagnostics {
     const preferences = this.buses?.currentPreferences ?? this.initialPreferences;
     return {

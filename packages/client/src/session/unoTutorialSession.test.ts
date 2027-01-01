@@ -61,14 +61,14 @@ describe("UnoGuidedTutorialSession (hands-on 6-step playable tutorial)", () => {
     expect(info!.tutorialGuide?.stepIndex).toBe(3);
     expect(snap!.unoState?.pendingDraw).toBe(6);
 
-    // Step 4: Drop 7777 Bomb to forward-pass +6 to Right -> Right eats 6 cards -> Player gets free lead
+    // Step 4: Drop 7777 Bomb to forward-pass +6 to Right -> Right eats 6 cards & becomes lead (plays H-4) -> Left passes
     const s4 = await session.dispatch({ type: "play_cards", cardIds: ["S-7", "H-7", "C-7", "D-7"] });
     expect(s4.ok).toBe(true);
     await waitUntilPlayerTurn();
     expect(info!.tutorialGuide?.stepIndex).toBe(4);
     expect(snap!.unoState?.pendingDraw).toBe(0);
-    expect(snap!.tableCards).toHaveLength(0);
-    expect(snap!.seats[1].handCount).toBeGreaterThanOrEqual(12);
+    expect(snap!.tableCards.map((c) => c.id)).toEqual(["H-4"]);
+    expect(snap!.seats[1].handCount).toBeGreaterThanOrEqual(11);
 
     // Step 5: Lead Red Reverse -> direction flips to -1 -> Left plays Red 3 -> Right passes
     const s5 = await session.dispatch({ type: "play_cards", cardIds: ["UNO-R-REV-1"] });
