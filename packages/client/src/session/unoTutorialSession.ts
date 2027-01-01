@@ -45,7 +45,7 @@ type ScriptedBotMove =
 const TUTORIAL_STEPS: readonly TutorialStepSpec[] = [
   {
     title: "过牌必抽 1 张 UNO 牌",
-    instruction: "左家打出了 ♠2。在 UNO 模式里，每次点「过牌 +1」都会从左上角 UNO 牌堆摸 1 张牌——现在点击右下角「过牌 +1」体验！",
+    instruction: "左家打出了 ♠2。在 UNO 模式里，每次点「过牌 +1」都会额外摸 1 张 UNO 牌——现在点击右下角「过牌 +1」体验！",
     expectedAction: "pass",
     targetCardIds: [],
     wrongHint: "第 1 步先点右下角高亮的「过牌 +1」，体验过牌抽 UNO 牌。",
@@ -120,11 +120,11 @@ const TUTORIAL_STEPS: readonly TutorialStepSpec[] = [
   },
   {
     title: "反转转向：改变出牌顺序",
-    instruction: "你拿回了先手！打出高亮的「红反转」，桌沿方向光环会立即变红并翻转为逆时针，改由左家先接牌。",
+    instruction: "你拿回了先手！打出高亮的「红反转」，桌沿方向光环会立即变红并翻转为顺时针，改由左家先接牌。",
     expectedAction: "play",
     targetCardIds: ["UNO-R-REV-1"],
-    wrongHint: "请选中高亮的「红反转」牌并点击「出牌」，感受逆时针转向！",
-    afterPlayNote: "方向已切换为逆时针！现在轮到左家按红色花色接牌…",
+    wrongHint: "请选中高亮的「红反转」牌并点击「出牌」，感受顺时针转向！",
+    afterPlayNote: "方向已切换为顺时针！现在轮到左家按红色花色接牌…",
     scriptAfterPlayer: [
       {
         seat: 2,
@@ -136,7 +136,7 @@ const TUTORIAL_STEPS: readonly TutorialStepSpec[] = [
       {
         seat: 1,
         type: "pass",
-        note: "逆时针轮到右家过牌抽 1 张 UNO，马上轮到你收官！",
+        note: "顺时针轮到右家过牌抽 1 张 UNO，马上轮到你收官！",
         delayMs: 840,
       },
     ],

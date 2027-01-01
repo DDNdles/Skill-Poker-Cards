@@ -2545,10 +2545,10 @@ export class PaperVfxEngine {
     this.wakeLoop();
   }
 
-  // Red Joker
+  // Red Joker / UNO Reverse: direction 1 (self -> right -> left) is counter-clockwise; -1 is clockwise
   playDirectionReversed(side: VfxSeatSide, direction: 1 | -1): void {
     const anchors = this.getAnchors();
-    const isCcw = direction === -1;
+    const isCcw = direction === 1;
 
     // Giant braking circular directional cardstock arrow ring
     const ring = document.createElement("div");
@@ -3369,7 +3369,7 @@ export class PaperVfxEngine {
     const reduced = this.reduced.matches;
     const sx = sourceRect
       ? sourceRect.left + sourceRect.width * 0.5
-      : anchors.mat.left + anchors.mat.width * 0.14;
+      : anchors.centerX;
     const sy = sourceRect
       ? sourceRect.top + sourceRect.height * 0.5
       : anchors.mat.top + anchors.mat.height * 0.24;

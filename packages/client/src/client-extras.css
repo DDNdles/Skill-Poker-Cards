@@ -3790,7 +3790,7 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
 }
 
-/* Table Direction Ring (Clockwise blue/mint <-> Counter-clockwise red) */
+/* Table Direction Ring (Default Counter-clockwise blue/mint <-> Reversed Clockwise red) */
 .table-direction-ring {
   position: absolute;
   inset: 0;
@@ -3847,53 +3847,14 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   }
   @keyframes uno-dir-flow {
     from { stroke-dashoffset: 0; }
-    to { stroke-dashoffset: -180; }
+    to { stroke-dashoffset: 180; }
   }
   @keyframes uno-dir-flow-rev {
     from { stroke-dashoffset: 0; }
-    to { stroke-dashoffset: 180; }
+    to { stroke-dashoffset: -180; }
   }
 }
 
-/* Physical UNO Draw Pile (Upper-Left of Table Felt, clickable for quick tutorial) */
-.uno-pile {
-  position: absolute;
-  top: 8%;
-  left: 4.2%;
-  z-index: 16;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px 5px 7px;
-  background: rgba(253, 253, 251, 0.94);
-  border: 2px solid #1b1c1e;
-  box-shadow: 3px 4px 0 rgba(16, 24, 41, 0.38);
-  clip-path: polygon(2% 0, 99% 3%, 98% 100%, 0 97%);
-  pointer-events: auto;
-  cursor: pointer;
-  transition: transform .2s var(--spring), background .15s ease;
-}
-.uno-pile:is(:hover, :focus-visible) {
-  transform: translateY(-2px);
-  background: #ffffff;
-}
-.uno-pile:focus-visible {
-  outline: 2.5px solid #ffe88a;
-  outline-offset: 2px;
-}
-.uno-pile-meta span em {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  margin-left: 3px;
-  border-radius: 50%;
-  background: #d63b2f;
-  color: #fdfdfb;
-  font-style: normal;
-  font: 1000 10px/1 var(--mono);
-  vertical-align: middle;
-}
 .uno-guide-pill {
   background: #fff4f2 !important;
   color: #c62820 !important;
@@ -3904,97 +3865,11 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   background: #d63b2f !important;
   color: #fdfdfb !important;
 }
-.uno-pile.has-penalty {
-  border-color: #d63b2f;
-  background: #fff4f2;
-  box-shadow: 0 0 0 2px #d63b2f, 4px 5px 0 #1b1c1e;
-}
-.uno-pile-stack {
-  position: relative;
-  width: clamp(32px, calc(4.2 * var(--sh)), 46px);
-  height: clamp(44px, calc(5.8 * var(--sh)), 64px);
-  flex-shrink: 0;
-}
-.uno-stack-layer {
-  position: absolute;
-  inset: 0;
-  border-radius: 5px;
-  border: 2px solid #1b1c1e;
-}
-.uno-stack-layer.l3 {
-  background: #2457b2;
-  transform: translate(5px, 4px) rotate(6deg);
-}
-.uno-stack-layer.l2 {
-  background: #e7a814;
-  transform: translate(2.5px, 2px) rotate(3deg);
-}
-.uno-stack-layer.l1 {
-  background: #1d2026;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-}
-.uno-stack-layer.l1::before {
-  content: "";
-  position: absolute;
-  width: 118%;
-  height: 54%;
-  background: #d63b2f;
-  border-radius: 50%;
-  transform: rotate(-28deg);
-}
-.uno-stack-layer.l1 em {
-  position: relative;
-  z-index: 1;
-  font-style: normal;
-  font: 1000 clamp(9px, calc(1.25 * var(--sh)), 13px)/1 var(--display);
-  color: #ffe88a;
-  letter-spacing: .04em;
-  text-shadow: 1px 1.5px 0 #1b1c1e;
-  transform: rotate(-16deg);
-}
-.uno-pile-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  line-height: 1.08;
-}
-.uno-pile-meta strong {
-  font: 1000 clamp(15px, calc(2.35 * var(--sh)), 22px)/1 var(--mono);
-  color: #1b1c1e;
-}
-.uno-pile-meta span {
-  font: 800 clamp(9px, calc(1.15 * var(--sh)), 11.5px)/1.15 var(--sans);
-  color: #46576e;
-  white-space: nowrap;
-}
-.uno-penalty-badge {
-  position: absolute;
-  top: -11px;
-  right: -12px;
-  padding: 3px 9px;
-  background: #d63b2f;
-  color: #ffe88a;
-  border: 2px solid #1b1c1e;
-  font: 1000 clamp(12px, calc(1.75 * var(--sh)), 16px)/1 var(--mono);
-  box-shadow: 2px 3px 0 #1b1c1e;
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .uno-pile.has-penalty .uno-penalty-badge {
-    animation: uno-penalty-pulse .75s ease-in-out infinite alternate;
-  }
-  @keyframes uno-penalty-pulse {
-    from { transform: scale(1) rotate(-4deg); }
-    to { transform: scale(1.12) rotate(3deg); }
-  }
-}
 
-/* Live Anchor Color / Extracted DDZ Target Pill under UNO Pile */
+/* Live Anchor Color / Extracted DDZ Target / Penalty Pill (Upper-Left of Table Felt) */
 .uno-anchor-pill {
   position: absolute;
-  top: calc(8% + clamp(58px, calc(7.8 * var(--sh)), 82px));
+  top: 8%;
   left: 4.2%;
   z-index: 16;
   display: inline-flex;
@@ -4007,12 +3882,18 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   font: 800 clamp(10px, calc(1.32 * var(--sh)), 13px)/1.25 var(--sans);
   clip-path: polygon(2% 0, 100% 3%, 98% 100%, 0 97%);
   pointer-events: none;
-  max-width: 34%;
+  max-width: 38%;
 }
 .uno-anchor-pill.is-extracted {
   background: #1e4b8a;
   border-color: #ffe88a;
   color: #ffe88a;
+}
+.uno-anchor-pill.is-penalty {
+  background: #b91c1c;
+  border-color: #ffe88a;
+  color: #ffe88a;
+  box-shadow: 2px 3px 0 rgba(27, 28, 30, 0.65);
 }
 .uno-color-dot {
   display: inline-flex;
