@@ -39,11 +39,10 @@ function c(id: string): Card {
 
 function setupUnoTurnPlay(
   options?: {
-    readonly ruleMode?: "uno" | "skill_uno";
     readonly seed?: number;
   },
 ): GameState {
-  const ruleMode = options?.ruleMode ?? "uno";
+  const ruleMode = "uno" as const;
   let state = createGameState({
     seed: options?.seed ?? 20261231,
     config: { ruleMode },
@@ -170,14 +169,6 @@ describe("UNO deck & mode setup", () => {
     expect(startRes.state.bottomCards.filter((x) => x.unoAction !== undefined).length).toBe(1);
     expect(startRes.state.unoDrawPile.length).toBe(99);
     expect(verifyDeckConservation(startRes.state)).toEqual({ ok: true });
-  });
-
-  it("skill_uno mode enters hero_draft and preserves hero skills alongside UNO deck", () => {
-    const state = createGameState({ seed: 77, config: { ruleMode: "skill_uno" } });
-    const startRes = dispatch(state, { type: "start_round", seed: 77 });
-    expect(startRes.ok).toBe(true);
-    expect(startRes.state.phase).toBe("hero_draft");
-    expect(startRes.state.unoState).not.toBeNull();
   });
 });
 
@@ -699,11 +690,11 @@ describe("UNO pass draw, reshuffle & action cards", () => {
   });
 });
 
-describe("UNO & Skill+UNO AI-vs-AI stress simulation", () => {
-  const runSimulatedMatch = (ruleMode: "uno" | "skill_uno", seed: number): void => {
+describe("UNO AI-vs-AI stress simulation", () => {
+  const runSimulatedMatch = (seed: number): void => {
     let state = createGameState({
       seed,
-      config: { ruleMode },
+      config: { ruleMode: "uno" },
       seats: [
         { isAI: true, name: "AI-0" },
         { isAI: true, name: "AI-1" },
@@ -785,7 +776,7 @@ describe("UNO & Skill+UNO AI-vs-AI stress simulation", () => {
         throw new Error(`Unexpected phase ${state.phase}`);
       }
 
-      expect(res.ok, `mode=${ruleMode} seed=${seed} step=${steps} phase=${state.phase} err=${res.error?.code}:${res.error?.message}`).toBe(true);
+      expect(res.ok, `mode=uno seed=${seed} step=${steps} phase=${state.phase} err=${res.error?.code}:${res.error?.message}`).toBe(true);
       state = res.state;
     }
 
@@ -793,15 +784,9 @@ describe("UNO & Skill+UNO AI-vs-AI stress simulation", () => {
     expect(verifyDeckConservation(state)).toEqual({ ok: true });
   };
 
-  it("completes 20 full pure-UNO AI matches with zero deadlocks, zero rejections, and strict 154-card conservation", () => {
-    for (let i = 1; i <= 20; i += 1) {
-      runSimulatedMatch("uno", 10000 + i * 137);
-    }
-  });
-
-  it("completes 50 full Skill+UNO AI matches with zero deadlocks, zero rejections, and strict conservation", () => {
-    for (let i = 1; i <= 50; i += 1) {
-      runSimulatedMatch("skill_uno", 20000 + i * 193);
+  it("completes 40 full pure-UNO AI matches with zero deadlocks, zero rejections, and strict 154-card conservation", () => {
+    for (let i = 1; i <= 40; i += 1) {
+      runSimulatedMatch(10000 + i * 137);
     }
   });
 });

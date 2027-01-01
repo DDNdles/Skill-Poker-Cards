@@ -306,7 +306,7 @@ function evaluateHandStrength(hand: readonly Card[]): number {
 }
 
 export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): BidValue {
-  if (view.ruleMode === "uno" || view.ruleMode === "skill_uno" || view.unoState !== null) {
+  if (view.ruleMode === "uno" || view.unoState !== null) {
     return decideUnoBid(view, options);
   }
   const score = evaluateHandStrength(view.myHand) + getPersonality(view).ambition * 0.8;
@@ -350,7 +350,7 @@ export function decideBid(view: PlayerViewState, options?: AIDecisionOptions): B
 }
 
 export function decideDouble(view: PlayerViewState, options?: AIDecisionOptions): DoubleFactor {
-  if (view.ruleMode === "uno" || view.ruleMode === "skill_uno" || view.unoState !== null) {
+  if (view.ruleMode === "uno" || view.unoState !== null) {
     return decideUnoDouble(view, options);
   }
   const personality = getPersonality(view);

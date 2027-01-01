@@ -25,7 +25,7 @@ export const PlayableCharacterIdSchema = CharacterIdSchema;
 
 export const ReactionModeSchema = z.enum(["AUTO", "ON", "OFF"]);
 
-export const GameRuleModeSchema = z.enum(["skill", "uno", "skill_uno"]);
+export const GameRuleModeSchema = z.enum(["skill", "uno"]);
 
 export const BidValueSchema = z.union([
   z.literal(0),

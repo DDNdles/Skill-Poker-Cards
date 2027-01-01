@@ -110,10 +110,6 @@
   background: #d63b2f;
   color: var(--card);
 }
-.rule-quick-tabs button[data-rule-mode="skill_uno"][aria-pressed="true"] {
-  background: #1e8855;
-  color: var(--card);
-}
 .round-options button[aria-pressed="true"], .rule-quick-tabs button[aria-pressed="true"], .play-choices button[aria-pressed="true"] {
   background: var(--blue);
   color: var(--card);
@@ -331,7 +327,7 @@ html[data-compact-landscape="1"] #home-title { margin-bottom: calc(2 * var(--u))
 }
 .rule-mode-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .rule-mode-card {
@@ -354,7 +350,6 @@ html[data-compact-landscape="1"] #home-title { margin-bottom: calc(2 * var(--u))
   color: var(--blue);
 }
 .rule-mode-card.is-uno strong { color: #c62820; }
-.rule-mode-card.is-hybrid strong { color: #156c42; }
 .rule-mode-card small {
   font: 600 12px/1.4 var(--sans);
   color: #4a5a70;
@@ -371,9 +366,6 @@ html[data-compact-landscape="1"] #home-title { margin-bottom: calc(2 * var(--u))
 }
 .rule-mode-card.is-uno[aria-pressed="true"] {
   background: #d63b2f;
-}
-.rule-mode-card.is-hybrid[aria-pressed="true"] {
-  background: #1e8855;
 }
 .rule-mode-card[aria-pressed="true"] strong,
 .rule-mode-card[aria-pressed="true"] small {

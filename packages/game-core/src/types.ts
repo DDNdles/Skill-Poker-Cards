@@ -6,14 +6,14 @@ export type UnoActionKind = "skip" | "reverse" | "draw2" | "draw4";
 
 export type UnoCardRank = "UNO_REVERSE" | "UNO_SKIP" | "UNO_DRAW2" | "UNO_DRAW4";
 
-export type GameRuleMode = "skill" | "uno" | "skill_uno";
+export type GameRuleMode = "skill" | "uno";
 
 export function normalizeGameRuleMode(value: unknown): GameRuleMode {
-  return value === "uno" || value === "skill_uno" ? value : "skill";
+  return value === "uno" ? "uno" : "skill";
 }
 
 export function isUnoRuleMode(mode: GameRuleMode | undefined): boolean {
-  return mode === "uno" || mode === "skill_uno";
+  return mode === "uno";
 }
 
 export function areHeroSkillsEnabledForMode(mode: GameRuleMode | undefined): boolean {
@@ -686,7 +686,7 @@ export function standardRoundLimit(value: unknown): RoundLimit {
 export interface MatchConfig {
   /** Omitted for free-running simulations and the replay studio. */
   readonly roundLimit?: RoundLimit;
-  /** Rule mode: "skill" (default), "uno" (no hero skills + UNO deck), "skill_uno" (both) */
+  /** Rule mode: "skill" (default, 14 hero skills) or "uno" (pure UNO deck without hero skills) */
   readonly ruleMode?: GameRuleMode;
   readonly baseScore: number;
   readonly maxMultiplier: number | null;

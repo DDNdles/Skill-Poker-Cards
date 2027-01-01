@@ -66,7 +66,6 @@ export const signedChips = (value: number) => (value > 0 ? "+" : "") + number.fo
 export const RULE_MODE_LABEL: Readonly<Record<GameRuleMode, string>> = {
   skill: "技能模式",
   uno: "UNO 模式",
-  skill_uno: "技能+UNO",
 };
 
 function renderRecord(match: MatchRecord): HTMLDetailsElement {
@@ -194,8 +193,6 @@ export class HomeMenu {
       if (titleEl) {
         if (this.ruleMode === "uno") {
           titleEl.innerHTML = `<span>UNO</span>斗地主`;
-        } else if (this.ruleMode === "skill_uno") {
-          titleEl.innerHTML = `<span>技能</span>UNO`;
         } else {
           titleEl.innerHTML = `<span>技能</span>斗地主`;
         }

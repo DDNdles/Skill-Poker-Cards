@@ -839,7 +839,7 @@ export function decideUnoTurnAction(
     view.doubleReceive.targetSeat === view.viewerSeat &&
     view.doubleReceive.completed === 1;
 
-  // Enforce Rachel mandatory cards on lead if in skill_uno
+  // Enforce mandatory cards on lead if active
   let legalMoves = rawMoves;
   if (ruleCtx.mandatoryCardIds && ruleCtx.mandatoryCardIds.length > 0) {
     const reqSet = new Set(ruleCtx.mandatoryCardIds);
