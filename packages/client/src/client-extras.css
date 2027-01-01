@@ -3769,13 +3769,21 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
 }
 
 /* ============================================================================
-   UNO Mode: Cards, Physical Draw Pile, Direction Halo, Anchor & Skip Counter
+   UNO Mode: Full-Bleed Cards, Direction Halo, Anchor & Skip Counter
    ============================================================================ */
-.card.uno-card .uno-face {
+.uno-card[data-uno-color="red"] { --uno-card-bg: #d63b2f; }
+.uno-card[data-uno-color="yellow"] { --uno-card-bg: #e7a814; }
+.uno-card[data-uno-color="blue"] { --uno-card-bg: #2457b2; }
+.uno-card[data-uno-color="green"] { --uno-card-bg: #1e8855; }
+.uno-card[data-uno-color="wild"] { --uno-card-bg: #1d2026; }
+
+.card.uno-card .uno-face,
+.sample.uno-card .uno-face {
   padding: 0;
   overflow: hidden;
-  border-radius: 7px;
-  background: #fdfdfb;
+  border-radius: inherit;
+  background: var(--uno-card-bg, #1d2026);
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 41, 0.24), 0 0 1.5px #16223555;
 }
 .card.uno-card .uno-face > svg,
 .sample.uno-card .uno-face > svg {
@@ -3785,9 +3793,6 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
 }
 .card.uno-card.selected .face {
   box-shadow: 0 0 0 3px #1b1c1e, 0 0 14px rgba(255, 224, 102, 0.85);
-}
-.card.uno-action-card .face {
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.72);
 }
 
 /* Table Direction Ring (Default Counter-clockwise blue/mint <-> Reversed Clockwise red) */
@@ -4097,12 +4102,41 @@ html[data-landscape-mode="forced"] .paper-dialog { rotate: 90deg; width: min(360
   outline-offset: 2px;
 }
 
-/* UNO Penalty Pass Button State */
+/* Pass Button Text Clearance & UNO Draw / Penalty Badge */
+.action-pass span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  box-sizing: border-box;
+  padding-left: 28%;
+  padding-right: 14%;
+  white-space: nowrap;
+}
+.action-pass.is-uno-draw-pass span,
+.action-pass.is-uno-penalty span {
+  font-size: 0.94em;
+  letter-spacing: 0.01em;
+}
+.action-pass span em {
+  font-style: normal;
+  font: 1000 0.84em/1 var(--mono);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--blue);
+  color: var(--card);
+  box-shadow: 1px 1.5px 0 rgba(16, 24, 41, 0.28);
+}
 .action-pass.is-uno-penalty {
   filter: drop-shadow(0 0 10px rgba(214, 59, 47, 0.78));
 }
 .action-pass.is-uno-penalty span {
   color: #b91c1c;
+}
+.action-pass.is-uno-penalty span em {
+  background: #b91c1c;
+  color: #ffe88a;
 }
 
 /* UNO Draw Card Flight VFX & Action Stamps */

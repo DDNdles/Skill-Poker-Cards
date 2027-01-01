@@ -187,15 +187,16 @@ function buildUnoCardSvg(card: Card): string {
 
   const cornerFontSize = cornerText.length >= 2 ? 17 : 22;
   const cornerSuitPip = isWild
-    ? pip("star", 17.5, 41, 14)
-    : `<use href="#${suitId}" x="10.5" y="33" width="14" height="14" fill="${theme.cornerInk}"/>`;
+    ? pip("star", 16.5, 40, 14)
+    : `<use href="#${suitId}" x="9.5" y="32" width="14" height="14" fill="${theme.cornerInk}"/>`;
   const cornerGroup = `
-    <text x="17.5" y="27" text-anchor="middle" font-size="${cornerFontSize}" font-weight="1000" fill="${theme.cornerInk}" stroke="${theme.bg}" stroke-width="2.4" paint-order="stroke">${cornerText}</text>
+    <text x="16.5" y="26" text-anchor="middle" font-size="${cornerFontSize}" font-weight="1000" fill="${theme.cornerInk}" stroke="${theme.bg}" stroke-width="2.4" paint-order="stroke">${cornerText}</text>
     <g stroke="${theme.bg}" stroke-width="2.2" paint-order="stroke">${cornerSuitPip}</g>`;
 
-  return `<svg viewBox="0 0 120 172" aria-hidden="true">
-    <rect x="4" y="4" width="112" height="164" rx="10" fill="${theme.bg}" stroke="${theme.rim}" stroke-width="2.5"/>
-    <rect x="8.5" y="8.5" width="103" height="155" rx="7" fill="none" stroke="rgba(253,253,251,0.45)" stroke-width="1.5" stroke-dasharray="4 3"/>
+  return `<svg viewBox="0 0 120 172" preserveAspectRatio="none" aria-hidden="true">
+    <rect x="0" y="0" width="120" height="172" fill="${theme.bg}"/>
+    <rect x="1.25" y="1.25" width="117.5" height="169.5" rx="5" fill="none" stroke="${theme.rim}" stroke-width="2.5"/>
+    <rect x="6" y="6" width="108" height="160" rx="5" fill="none" stroke="rgba(253,253,251,0.48)" stroke-width="1.5" stroke-dasharray="4 3"/>
     <ellipse cx="60" cy="86" rx="38" ry="55" fill="#FDFDFB" stroke="#1B1C1E" stroke-width="2.2" transform="rotate(-26 60 86)"/>
     <g fill="${theme.cornerInk}">${cornerGroup}</g>
     <g fill="${theme.cornerInk}" transform="rotate(180 60 86)">${cornerGroup}</g>

@@ -3970,12 +3970,13 @@ export class SkillPokerApp {
     if (this.roomInfo) this.syncUnoCoachBar(this.roomInfo);
     passBtn.classList.toggle("is-zxf-danger", isMyTurn && isZxfActive && !isLead && !allCardsDying);
     passBtn.classList.toggle("is-uno-penalty", isMyTurn && unoPenalty > 0);
+    passBtn.classList.toggle("is-uno-draw-pass", snapshot.unoState !== null && !isLead && unoPenalty === 0);
     const passLabelSpan = passBtn.querySelector("span");
     if (passLabelSpan) {
       if (snapshot.unoState !== null && unoPenalty > 0) {
-        passLabelSpan.innerHTML = `领罚 +${unoPenalty} <small>DRAW</small>`;
+        passLabelSpan.innerHTML = `领罚 <em>+${unoPenalty}</em>`;
       } else if (snapshot.unoState !== null && !isLead) {
-        passLabelSpan.innerHTML = `过牌 +1 <small>PASS</small>`;
+        passLabelSpan.innerHTML = `过牌 <em>+1</em>`;
       } else {
         passLabelSpan.innerHTML = `过牌 <small>PASS</small>`;
       }
