@@ -5,8 +5,10 @@ import {
   UNO_AI_POLICIES,
   UNO_FEATURE_COUNT,
   UNO_TRAINING_SUMMARY,
+  analyzeCombo,
   canMatchPureUnoCards,
   chooseUnoBlackDraw4Color,
+  createEmptyUnoTableState,
   createGameState,
   decideBid,
   decideBluffChallenge,
@@ -23,6 +25,7 @@ import {
   extractHighestWeightCombo,
   getCardById,
   getUnoAIPolicy,
+  hasAnyUnoLegalMove,
   projectStateForSeat,
   sanitizeEventsForSeat,
   verifyDeckConservation,
@@ -687,6 +690,80 @@ describe("UNO pass draw, reshuffle & action cards", () => {
     expect(res.ok).toBe(true);
     expect(res.state.phase).toBe("round_end");
     expect(res.events.some((e) => e.type === "SEAT_ELIMINATED" && e.seat === 1)).toBe(true);
+  });
+
+  it("never false-negatives hasAnyUnoLegalMove when lower-rank pure-UNO cards fail UNO-track matching before a higher Poker card or Bomb", () => {
+    const unoState = createEmptyUnoTableState(80, 10);
+    // Table has Spade 4 (blue). Hand has lower-rank Red UNO 5 (invalid pure-UNO follow) PLUS Poker C-K (valid DDZ single)!
+    const handSingle = [c("UNO-R-5-2"), c("C-K")];
+    expect(
+      hasAnyUnoLegalMove(handSingle, {
+        tableCards: [c("S-4")],
+        tableCombo: analyzeCombo([c("S-4")]),
+        beatTarget: analyzeCombo([c("S-4")]),
+        unoState,
+      }),
+    ).toBe(true);
+
+    // Table has Pair 5 (S-5, UNO-B-5-1). Hand has non-matching UNO pair 7 + valid Poker pair 2!
+    const handPair = [c("UNO-R-7-1"), c("UNO-G-7-1"), c("S-2"), c("D-2")];
+    expect(
+      hasAnyUnoLegalMove(handPair, {
+        tableCards: [c("S-5"), c("UNO-B-5-1")],
+        tableCombo: analyzeCombo([c("S-5"), c("UNO-B-5-1")]),
+        beatTarget: analyzeCombo([c("S-5"), c("UNO-B-5-1")]),
+        unoState,
+      }),
+    ).toBe(true);
+
+    // Table has Straight 3-7; hand has non-matching lower UNO cards + a mixed Bomb 6666!
+    const straight = [c("S-3"), c("S-4"), c("S-5"), c("S-6"), c("S-7")];
+    const handBomb = [c("UNO-R-3-1"), c("S-6"), c("D-6"), c("C-6"), c("UNO-G-6-1")];
+    expect(
+      hasAnyUnoLegalMove(handBomb, {
+        tableCards: straight,
+        tableCombo: analyzeCombo(straight),
+        beatTarget: analyzeCombo(straight),
+        unoState,
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps penalty eater as next actor with preceding +2/+4 color lock when failing a Fog-of-War blind play", () => {
+    let state = setupUnoTurnPlay({ seed: 555 });
+    giveCardsToSeat(state, 0, ["UNO-G-D2-1", "H-3"]);
+    giveCardsToSeat(state, 1, ["H-4", "D-5", "S-6"]);
+    state.seats[0].itemInventory.fog_of_war = 1;
+
+    // Cast Fog of War on Seat 1
+    let res = dispatch(state, {
+      type: "use_tactical_item",
+      seat: 0,
+      targetSeat: 1,
+      item: "fog_of_war",
+    });
+    expect(res.ok).toBe(true);
+    state = res.state;
+
+    // Seat 0 plays Green +2 -> pendingDraw=2, tableActionColor="green", currentSeat=1
+    res = dispatch(state, { type: "play_cards", seat: 0, cardIds: ["UNO-G-D2-1"] });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(state.currentSeat).toBe(1);
+    expect(state.unoState?.pendingDraw).toBe(2);
+
+    // Seat 1 attempts an invalid blind play under Fog of War -> eats +2 AND remains currentSeat with green color lock!
+    const beforeHandLen = state.seats[1].hand.length;
+    res = dispatch(state, { type: "play_cards", seat: 1, cardIds: ["H-4"] });
+    expect(res.ok).toBe(true);
+    state = res.state;
+    expect(res.events.some((e) => e.type === "FOG_PLAY_FAILED" && e.seat === 1 && !e.trickCleared)).toBe(true);
+    expect(state.seats[1].hand.length).toBe(beforeHandLen + 2);
+    expect(state.unoState?.pendingDraw).toBe(0);
+    expect(state.currentSeat).toBe(1);
+    expect(state.unoState?.tableActionCard).toBe("draw2");
+    expect(state.unoState?.tableActionColor).toBe("green");
+    expect(verifyDeckConservation(state)).toEqual({ ok: true });
   });
 });
 

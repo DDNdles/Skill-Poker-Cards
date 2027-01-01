@@ -1175,32 +1175,10 @@ function handleFogBlindPlayMiss(
   }
 
   if (state.unoState !== null && state.unoState.pendingDraw > 0) {
-    const drawCount = state.unoState.pendingDraw;
-    const wasBombPass = state.unoState.pendingDrawKind === "bomb";
-    const bombWinner = state.lastPlaySeat;
-    drawUnoCardsForSeat(
-      state,
-      seat,
-      drawCount,
-      wasBombPass ? "bomb_penalty" : "penalty",
-      events,
-    );
-    clearTrickState(state);
-    events.push({
-      type: "FOG_PLAY_FAILED",
-      seat,
+    resolveUnoPenaltyAcceptance(state, seat, events, false, {
       reason,
       attemptedCount,
-      wasLead: false,
-      trickCleared: true,
     });
-    tickSeatStatusEffectsAfterTurn(state, seat, events);
-    const nextSeatAfterPenalty =
-      wasBombPass && bombWinner !== null ? bombWinner : stepSeat(seat, state.turnDirection);
-    state.phase = "turn_advance";
-    state.currentSeat = nextSeatAfterPenalty;
-    state.phase = "turn_play";
-    triggerSkillHook(state, "onTurn", nextSeatAfterPenalty, events);
     return;
   }
 
@@ -1409,6 +1387,7 @@ function resolveUnoPenaltyAcceptance(
   seat: SeatIndex,
   events: GameEvent[],
   fireOnPassHook: boolean,
+  fogFailure?: { readonly reason: string; readonly attemptedCount: number },
 ): void {
   const unoState = state.unoState;
   if (!unoState || unoState.pendingDraw <= 0) return;
@@ -1458,18 +1437,40 @@ function resolveUnoPenaltyAcceptance(
     unoState.extractedComboActive = false;
     unoState.anchorColors = [penaltyColor];
     syncUnoCounts(state);
-    events.push({
-      type: "PASSED",
-      seat,
-      trickCleared: false,
-    });
+    events.push(
+      fogFailure
+        ? {
+            type: "FOG_PLAY_FAILED",
+            seat,
+            reason: fogFailure.reason,
+            attemptedCount: fogFailure.attemptedCount,
+            wasLead: false,
+            trickCleared: false,
+          }
+        : {
+            type: "PASSED",
+            seat,
+            trickCleared: false,
+          },
+    );
   } else {
     clearTrickState(state);
-    events.push({
-      type: "PASSED",
-      seat,
-      trickCleared: true,
-    });
+    events.push(
+      fogFailure
+        ? {
+            type: "FOG_PLAY_FAILED",
+            seat,
+            reason: fogFailure.reason,
+            attemptedCount: fogFailure.attemptedCount,
+            wasLead: false,
+            trickCleared: true,
+          }
+        : {
+            type: "PASSED",
+            seat,
+            trickCleared: true,
+          },
+    );
   }
 
   tickSeatStatusEffectsAfterTurn(state, seat, events);

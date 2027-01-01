@@ -939,8 +939,12 @@ export function generateUnoLegalMoves(
 
   // 4a. DDZ moves (pure poker / mixed poker+UNO / bombs & rockets)
   if (target) {
+    // Do NOT cap raw DDZ generation by small `maxMoves` (e.g. maxMoves=1 in hasAnyUnoLegalMove),
+    // because low-rank pure-UNO candidates can be rejected by UNO-track validation and mask
+    // higher-rank Poker moves or Bombs!
+    const rawLimit = Math.max(64, maxMoves * 2);
     const rawDdz = generateLegalMoves(numericHand, target, {
-      maxMoves: Math.min(maxMoves, 64),
+      maxMoves: rawLimit,
       ruleCtx,
     });
     for (const move of rawDdz) {
@@ -948,9 +952,11 @@ export function generateUnoLegalMoves(
     }
     // Note: if numericHand has a same-rank poker card that generateLegalMoves didn't pick (because groupByRank picked an UNO card first!),
     // ensure we also try swapping 1 UNO card with a poker card of the same rank so pure-poker / mixed DDZ moves are never missed!
+    const pokerOnlyHand: Card[] = [];
     const pokerByRank = new Map<number, Card[]>();
     for (const c of numericHand) {
       if (c.isUno) continue;
+      pokerOnlyHand.push(c);
       const list = pokerByRank.get(c.rankValue);
       if (list) list.push(c);
       else pokerByRank.set(c.rankValue, [c]);
@@ -965,6 +971,22 @@ export function generateUnoLegalMoves(
           if (pushValidated(swapped)) return results;
           break;
         }
+      }
+    }
+    // Pure-poker fallback: guarantees pure-Poker DDZ plays are never crowded out by many invalid pure-UNO combos
+    if (pokerOnlyHand.length > 0 && results.length < maxMoves) {
+      const purePokerDdz = generateLegalMoves(pokerOnlyHand, target, {
+        maxMoves: Math.max(32, maxMoves),
+        ruleCtx,
+      });
+      for (const move of purePokerDdz) {
+        if (pushValidated(move)) return results;
+      }
+    }
+    // Explicit Bomb / Rocket pass: guarantees bombs & rockets (including mixed Poker+UNO bombs) are never missed
+    if (results.length < maxMoves) {
+      for (const bomb of findBombsAndRockets(numericHand)) {
+        if (pushValidated(bomb)) return results;
       }
     }
   }
