@@ -16,7 +16,9 @@
 .room-hud {
   display: flex;
   align-items: center;
-  gap: calc(.45 * var(--sw));
+  flex-wrap: wrap;
+  gap: clamp(6px, calc(.45 * var(--sw)), 10px);
+  max-width: calc(35 * var(--sw));
 }
 
 .paper-pill {
@@ -510,6 +512,104 @@
 
 .tools:not(.sandbox-enabled) {
   justify-content: center;
+}
+
+/* Unobstructed bottom-card fan for both 3-card classic (底牌) and 4-card UNO (底牌+UNO) */
+.tools #deck {
+  width: auto;
+  min-width: 20%;
+}
+
+.stock-fan {
+  gap: calc(.34 * var(--sh));
+  align-items: center;
+  padding-bottom: calc(.2 * var(--sh));
+}
+
+.stock-fan .sample {
+  height: 90%;
+  margin-inline: 0;
+  font-size: calc(.8 * var(--sh));
+  flex: 0 0 auto;
+}
+
+.stock-fan .sample:nth-child(1) {
+  z-index: 1;
+  rotate: -6deg;
+  translate: 0 calc(.12 * var(--sh));
+}
+
+.stock-fan .sample:nth-child(2) {
+  z-index: 2;
+  rotate: 0deg;
+  translate: 0 calc(-.26 * var(--sh));
+}
+
+.stock-fan .sample:nth-child(3) {
+  z-index: 3;
+  rotate: 6deg;
+  translate: 0 calc(.12 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) {
+  gap: calc(.38 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) .sample {
+  height: 86%;
+  font-size: calc(.76 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) .sample:nth-child(1) {
+  z-index: 1;
+  rotate: -6deg;
+  translate: 0 calc(.16 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) .sample:nth-child(2) {
+  z-index: 2;
+  rotate: -2deg;
+  translate: 0 calc(-.2 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) .sample:nth-child(3) {
+  z-index: 3;
+  rotate: 2deg;
+  translate: 0 calc(-.2 * var(--sh));
+}
+
+.stock-fan:has(.sample:nth-child(4)) .sample:nth-child(4) {
+  z-index: 4;
+  rotate: 6deg;
+  translate: 0 calc(.16 * var(--sh));
+}
+
+#deck .caption {
+  z-index: 6;
+}
+
+.revealed-bottom:has(.sample:nth-child(4)) {
+  gap: .82em;
+}
+
+.revealed-bottom:has(.sample:nth-child(4)) .sample:nth-child(1) {
+  rotate: -6deg;
+  translate: 0 .1em;
+}
+
+.revealed-bottom:has(.sample:nth-child(4)) .sample:nth-child(2) {
+  rotate: -2deg;
+  translate: 0 -.32em;
+}
+
+.revealed-bottom:has(.sample:nth-child(4)) .sample:nth-child(3) {
+  rotate: 2deg;
+  translate: 0 -.32em;
+}
+
+.revealed-bottom:has(.sample:nth-child(4)) .sample:nth-child(4) {
+  rotate: 6deg;
+  translate: 0 .1em;
 }
 
 /* Seat stacking & unobstructed opponent count / player purse spacing */
@@ -3364,7 +3464,7 @@ html:not([data-compact-landscape="1"]) .selection-heading h2 {
   letter-spacing: normal;
 }
 #app :is(.table-status, .double-receive) > #toast::before { display: none; }
-#app .room-hud { gap: max(12px, 1.2em); }
+#app .room-hud { gap: clamp(6px, .65em, 10px); row-gap: 6px; }
 #app .room-hud button { min-height: 28px; }
 #app[data-hero="caesar"] .skill-ticket { width: 72%; white-space: nowrap; letter-spacing: 0; }
 #app #reaction-help, #double-rules, #score-details {
