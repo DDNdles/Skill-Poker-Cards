@@ -1415,11 +1415,12 @@ function resolveUnoPenaltyAcceptance(
 
   const drawCount = unoState.pendingDraw;
   const wasBombPass = unoState.pendingDrawKind === "bomb";
-  const wasDraw4WithColor =
-    !wasBombPass && unoState.pendingDrawKind === "draw4" && unoState.tableActionColor !== null;
-  const declaredColor = wasDraw4WithColor ? unoState.tableActionColor : null;
-  const draw4Card = wasDraw4WithColor ? state.tableCards[0] ?? null : null;
-  const draw4Owner = state.lastPlaySeat;
+  const penaltyColor = unoState.tableActionColor;
+  const penaltyAction: "draw2" | "draw4" =
+    unoState.tableActionCard === "draw4" || unoState.pendingDrawKind === "draw4"
+      ? "draw4"
+      : "draw2";
+  const prevOwner = state.lastPlaySeat;
 
   drawUnoCardsForSeat(
     state,
@@ -1432,29 +1433,31 @@ function resolveUnoPenaltyAcceptance(
     triggerSkillHook(state, "onPass", seat, events);
   }
 
-  // Rule: Whoever eats the '+' penalty cards becomes the lead (next active seat)!
-  // - For +2 or bomb-passed +N: trick clears and `seat` leads freely.
-  // - For Black +4 with declared color: `seat` acts immediately under the declared color/suit.
+  // Rule: Whoever eats the '+' penalty cards acts immediately next and MUST follow
+  // the color/suit of the preceding +2 or +4 (not an unrestricted free lead).
   const nextSeatAfterPenalty: SeatIndex = seat;
 
-  if (
-    wasDraw4WithColor &&
-    declaredColor &&
-    draw4Card &&
-    draw4Owner !== null &&
-    seat !== draw4Owner
-  ) {
-    state.tableCards = [draw4Card];
+  if (penaltyColor !== null && prevOwner !== null && seat !== prevOwner) {
+    if (wasBombPass && state.tableCards.length > 0) {
+      pushCardsToDiscard(state, state.tableCards);
+      state.tableCards = [];
+    }
     state.tableCombo = null;
-    state.lastPlaySeat = draw4Owner;
+    state.lastPlaySeat = prevOwner;
     state.passCount = 0;
+    state.doubleReceive = null;
+    state.activeTableTrap = null;
+    state.tableBluff = null;
+    state.tableRuleState.lockedColorPattern = null;
+    state.tableRuleState.lockedOutSeats = [];
     unoState.pendingDraw = 0;
     unoState.pendingDrawKind = null;
-    unoState.tableActionCard = "draw4";
-    unoState.tableActionColor = declaredColor;
+    unoState.tableActionCard = penaltyAction;
+    unoState.tableActionColor = penaltyColor;
     unoState.reverseCancellable = false;
     unoState.extractedComboActive = false;
-    unoState.anchorColors = [declaredColor];
+    unoState.anchorColors = [penaltyColor];
+    syncUnoCounts(state);
     events.push({
       type: "PASSED",
       seat,
@@ -2830,14 +2833,16 @@ export function dispatch(
             };
 
             if (actionKind === "draw2") {
+              const col = (actionCard.unoColor && actionCard.unoColor !== "wild"
+                ? actionCard.unoColor
+                : "red") as ConcreteUnoColor;
               unoState.pendingDraw += 2;
               unoState.pendingDrawKind = "draw2";
-              unoState.tableActionCard = null;
-              unoState.tableActionColor = null;
+              unoState.tableActionCard = "draw2";
+              unoState.tableActionColor = col;
               unoState.reverseCancellable = false;
               unoState.extractedComboActive = false;
-              unoState.anchorColors =
-                actionCard.unoColor && actionCard.unoColor !== "wild" ? [actionCard.unoColor] : [];
+              unoState.anchorColors = [col];
             } else if (actionKind === "draw4") {
               const chosenColor: ConcreteUnoColor =
                 command.options?.unoChosenColor ?? pickPreferredUnoColorForHand(remainingHand);
@@ -3087,14 +3092,18 @@ export function dispatch(
       }
 
       if (state.unoState !== null) {
-        state.unoState.tableActionCard = null;
-        state.unoState.tableActionColor = null;
         state.unoState.reverseCancellable = false;
         if (unoPassesPenaltyBomb) {
+          // Preserve tableActionCard ("draw2"|"draw4") and tableActionColor so whoever eats +N
+          // must follow the color/suit of the preceding +2 or +4.
           state.unoState.pendingDrawKind = "bomb";
           state.unoState.extractedComboActive = false;
-          state.unoState.anchorColors = [];
+          state.unoState.anchorColors = state.unoState.tableActionColor
+            ? [state.unoState.tableActionColor]
+            : [];
         } else {
+          state.unoState.tableActionCard = null;
+          state.unoState.tableActionColor = null;
           state.unoState.pendingDraw = 0;
           state.unoState.pendingDrawKind = null;
           state.unoState.extractedComboActive = !keepFirstOnTable && unoValidatedExtracted;

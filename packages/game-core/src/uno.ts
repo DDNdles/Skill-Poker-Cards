@@ -647,7 +647,9 @@ export function validateUnoPlay(
           message:
             unoState.tableActionCard === "draw4"
               ? `黑 +4 已指定${colorZh}色花色：请出${colorZh}色单牌、${colorZh}色功能牌、+4 或炸弹`
-              : `不炸需按花色接牌：请出${colorZh}色 UNO 牌、对应花色扑克单牌或炸弹`,
+              : unoState.tableActionCard === "draw2"
+                ? `须接上一个 +2 的${colorZh}色花色：请出${colorZh}色单牌、${colorZh}色功能牌、+2/+4 或炸弹`
+                : `不炸需按花色接牌：请出${colorZh}色 UNO 牌、对应花色扑克单牌或炸弹`,
         };
       }
       if (card.suit === reqSuit && combo) {
@@ -663,7 +665,9 @@ export function validateUnoPlay(
         message:
           unoState.tableActionCard === "draw4"
             ? `黑 +4 已指定${colorZh}色花色：请出${colorZh}色（对应花色）单牌、+4 或炸弹`
-            : `不炸需按花色接牌：请出${colorZh}色（对应花色）单牌、+4 或炸弹`,
+            : unoState.tableActionCard === "draw2"
+              ? `须接上一个 +2 的${colorZh}色花色：请出${colorZh}色（对应花色）单牌、+2/+4 或炸弹`
+              : `不炸需按花色接牌：请出${colorZh}色（对应花色）单牌、+4 或炸弹`,
       };
     }
 
@@ -673,7 +677,9 @@ export function validateUnoPlay(
       message:
         unoState.tableActionCard === "draw4"
           ? `黑 +4 已指定${colorZh}色花色：只能出${colorZh}色单牌、${colorZh}色功能牌、+4 或炸弹`
-          : `接功能牌只能出${colorZh}色单牌、同功能牌、+4 或炸弹`,
+          : unoState.tableActionCard === "draw2"
+            ? `须接上一个 +2 的${colorZh}色花色：只能出${colorZh}色单牌、${colorZh}色功能牌、+2/+4 或炸弹`
+            : `接功能牌只能出${colorZh}色单牌、同功能牌、+4 或炸弹`,
     };
   }
 

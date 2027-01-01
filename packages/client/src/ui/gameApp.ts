@@ -3402,13 +3402,18 @@ export class SkillPokerApp {
         setAnchorBadge(
           "penalty",
           "#uno-anchor-burst",
-          `炸弹传 +${uno.pendingDraw} · 出更大炸弹传下家或领罚`,
+          uno.tableActionColor
+            ? `炸弹传 +${uno.pendingDraw} · 吃牌须接`
+            : `炸弹传 +${uno.pendingDraw} · 出更大炸弹传下家或领罚`,
+          uno.tableActionColor ? [uno.tableActionColor] : [],
         );
-      } else if (uno.pendingDrawKind === "draw4" && uno.tableActionColor) {
+      } else if (uno.tableActionColor) {
         setAnchorBadge(
           "penalty",
           "#uno-anchor-burst",
-          `必须接 +${uno.pendingDraw} · 指定花色`,
+          uno.pendingDrawKind === "draw4"
+            ? `必须接 +${uno.pendingDraw} · 指定花色`
+            : `必须接 +${uno.pendingDraw} · 吃牌须接`,
           [uno.tableActionColor],
         );
       } else {
@@ -3422,7 +3427,9 @@ export class SkillPokerApp {
       const label =
         uno.tableActionCard === "draw4"
           ? "黑 +4 指定花色"
-          : `不炸按花色接${uno.reverseCancellable ? "（炸弹撤反转）" : ""}`;
+          : uno.tableActionCard === "draw2"
+            ? "须接 +2 花色"
+            : `不炸按花色接${uno.reverseCancellable ? "（炸弹撤反转）" : ""}`;
       setAnchorBadge("color", "#uno-anchor-fan", label, [uno.tableActionColor]);
     } else if (uno.extractedComboActive && snapshot.tableCombo) {
       setAnchorBadge(
@@ -4071,7 +4078,9 @@ export class SkillPokerApp {
           this.statusEl.textContent =
             snapshot.unoState.tableActionCard === "draw4"
               ? `轮到你接牌 · 黑 +4 指定 ${cZh}${sSym}，不炸请出 ${cZh}${sSym} 牌、同色功能牌、+4 或炸弹`
-              : `轮到你接牌 · 不炸按花色出 ${cZh}${sSym} 牌、同功能牌、+4 或炸弹`;
+              : snapshot.unoState.tableActionCard === "draw2"
+                ? `轮到你接牌 · 须接上一个 +2 的 ${cZh}${sSym} 花色（或出 +2/+4/炸弹）`
+                : `轮到你接牌 · 不炸按花色出 ${cZh}${sSym} 牌、同功能牌、+4 或炸弹`;
         } else {
           this.statusEl.textContent = isLead
             ? "轮到你先手出牌"

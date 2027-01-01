@@ -114,14 +114,14 @@ const TUTORIAL_STEPS: readonly TutorialStepSpec[] = [
       {
         seat: 1,
         type: "pass",
-        note: "右家没有更大炸弹，连吃 6 张 UNO 罚牌！吃到 + 牌的人成为新先手…",
+        note: "右家没有更大炸弹，连吃 6 张 UNO 罚牌！吃 + 牌后须接上一个「红 +2」的红色/红桃花色…",
         delayMs: 1120,
       },
       {
         seat: 1,
         type: "play_cards",
         cardIds: ["H-4"],
-        note: "右家先手打出 ♥4（红桃），轮到左家…",
+        note: "右家按红桃/红色花色打出 ♥4，轮到左家…",
         delayMs: 920,
       },
       {
